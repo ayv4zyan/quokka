@@ -141,7 +141,7 @@ private fun BottomBar(state: ChromeState, page: Color, onLibrary: () -> Unit, ac
                         modifier = Modifier.testTag(TAG_TITLE),
                     )
                     Text(
-                        timeLeft(state.minutesLeft, wholeBook = state.sections.size == 1),
+                        if (state.finished) stringResource(R.string.book_finished) else timeLeft(state.minutesLeft, wholeBook = state.sections.size == 1),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

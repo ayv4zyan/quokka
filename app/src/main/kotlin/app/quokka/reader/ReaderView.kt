@@ -102,8 +102,11 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         fun onLibrary()
     }
 
-    /** The book on screen: from the reader's line to [next], the first line below the screen, null when the book ends on screen. */
-    class Shown(val first: Position, val next: Position?)
+    /**
+     * The book on screen: from the reader's line to [next], the first line below the screen, null
+     * when the book ends on screen. [finished] when the card that ends the book shows its message.
+     */
+    class Shown(val first: Position, val next: Position?, val finished: Boolean)
 
     var listener: Listener? = null
 
@@ -365,8 +368,12 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     fun shown(): Shown? {
         val session = session ?: return null
         if (session.cache.factory == null) return null
-        val first = session.viewport.lineBelow(systemInsets.top) ?: return null
-        return Shown(first, session.viewport.lineBelow(height))
+        // Past the book's last line, only the card that ends it shows: the reader is on that line.
+        val first = session.viewport.lineBelow(systemInsets.top) ?: session.stream.size.minus(1).let { last ->
+            val block = session.cache.get(last)
+            session.stream.position(last, if (block.lineCount == 0) 0 else block.lineStart(block.lineCount - 1))
+        }
+        return Shown(first, session.viewport.lineBelow(height), endShown)
     }
 
     /** Whether the screen shows the end of the book: the finish card's message, at least. */

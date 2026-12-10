@@ -61,6 +61,7 @@
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="pinch_hint">Pinch the text to make it larger or smaller.</string>
+    <string name="book_finished">Book finished</string>
 
     <string name="library">Library</string>
     <string name="scrubber">Place in the book</string>

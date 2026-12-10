@@ -38,6 +38,10 @@ class ChromeState(private val progress: Progress, density: Float) {
     var minutesLeft by mutableIntStateOf(0)
         private set
 
+    /** Whether the card that ends the book shows: there is no time left, the book is finished. */
+    var finished by mutableStateOf(false)
+        private set
+
     /** Where the scrubber's handle sits, from 0 at the start of the book to 1 at its end. */
     var handle by mutableFloatStateOf(0f)
         private set
@@ -99,6 +103,7 @@ class ChromeState(private val progress: Progress, density: Float) {
         first = shown.first
         section = place.section
         minutesLeft = TextStats.minutes(place.wordsLeft)
+        finished = shown.finished
         if (scrubbing < 0) handle = place.handle
         ready = true
     }
