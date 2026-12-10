@@ -16,4 +16,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "quokka"
 include(":engine")
+include(":dictionary")
 include(":app")

@@ -1,0 +1,125 @@
+package app.quokka.dictionary.compiler
+
+import app.quokka.dictionary.Format
+import app.quokka.dictionary.PartOfSpeech
+import app.quokka.dictionary.code
+import app.quokka.dictionary.keyOf
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+
+/** Writes [wordNet] in the layout that [Format] describes. */
+internal fun writeDictionary(wordNet: WordNet): ByteArray {
+    val headwords = headwords(wordNet)
+    val keys = keys(wordNet, headwords)
+    val writtenForms = wordNet.entries.mapValues { it.value.writtenForm }
+    val out = Output()
+    out.write(ByteArray(Format.HEADER_SIZE))
+
+    val strings = HashMap<String, Int>()
+    for (string in keys.keys + headwords.keys) {
+        if (string !in strings) {
+            strings[string] = out.size()
+            out.string(string)
+        }
+    }
+
+    val synsets = HashMap<String, Int>()
+    for ((id, synset) in wordNet.synsets) {
+        synsets[id] = out.size()
+        out.string(synset.definition)
+        out.varint(synset.examples.size)
+        synset.examples.forEach(out::string)
+        out.varint(synset.members.size)
+        for (member in synset.members) out.varint(strings.getValue(checkNotNull(writtenForms[member]) { "$id lists unknown member $member" }))
+    }
+
+    val sortedKeys = keys.keys.map { it.toByteArray(Charsets.UTF_8) to it }.sortedWith { a, b -> compareUnsigned(a.first, b.first) }
+    val records = IntArray(sortedKeys.size)
+    for ((index, key) in sortedKeys.withIndex()) {
+        val record = keys.getValue(key.second)
+        records[index] = out.size()
+        out.varint(strings.getValue(key.second))
+        out.varint(record.headwords.size)
+        for (headword in record.headwords) {
+            out.varint(strings.getValue(headword))
+            val groups = headwords.getValue(headword)
+            out.varint(groups.size)
+            for ((partOfSpeech, senses) in groups) {
+                out.write(partOfSpeech.code)
+                out.varint(senses.size)
+                for (synset in senses) out.varint(checkNotNull(synsets[synset]) { "$headword has a sense in unknown synset $synset" })
+            }
+        }
+        out.varint(record.inflections.size)
+        for ((partOfSpeech, base) in record.inflections) {
+            out.write(partOfSpeech.code)
+            out.varint(strings.getValue(base))
+        }
+    }
+
+    val keyTable = out.size()
+    val table = ByteBuffer.allocate(4 * records.size)
+    records.forEach(table::putInt)
+    out.write(table.array())
+
+    val bytes = out.toByteArray()
+    ByteBuffer.wrap(bytes).putInt(Format.MAGIC).putInt(Format.VERSION).putInt(records.size).putInt(keyTable)
+    return bytes
+}
+
+/**
+ * Each written form's senses by part of speech. Homographs (two "bass" nouns) merge in file
+ * order. Parts of speech run from the most senses to the fewest, WordNet's order breaking ties:
+ * OEWN has no usage counts, and a word's commonest part of speech usually has the most senses.
+ */
+private fun headwords(wordNet: WordNet): Map<String, List<Pair<PartOfSpeech, List<String>>>> {
+    val groups = LinkedHashMap<String, MutableMap<PartOfSpeech, LinkedHashSet<String>>>()
+    for (entry in wordNet.entries.values) {
+        groups.getOrPut(entry.writtenForm) { sortedMapOf() }.getOrPut(entry.partOfSpeech) { LinkedHashSet() } += entry.synsets
+    }
+    return groups.mapValues { (_, byPartOfSpeech) ->
+        byPartOfSpeech.entries.sortedByDescending { it.value.size }.map { it.key to it.value.toList() }
+    }
+}
+
+private class Key {
+    val headwords = ArrayList<String>()
+    val inflections = LinkedHashSet<Pair<PartOfSpeech, String>>()
+}
+
+/** Every headword and irregular form, lowercased. */
+private fun keys(wordNet: WordNet, headwords: Map<String, *>): Map<String, Key> {
+    val keys = HashMap<String, Key>()
+    for (headword in headwords.keys) keys.getOrPut(keyOf(headword)) { Key() }.headwords += headword
+    for (entry in wordNet.entries.values) {
+        for (form in entry.forms) {
+            if (form != entry.writtenForm) keys.getOrPut(keyOf(form)) { Key() }.inflections += entry.partOfSpeech to entry.writtenForm
+        }
+    }
+    return keys
+}
+
+private fun compareUnsigned(a: ByteArray, b: ByteArray): Int {
+    for (i in 0 until minOf(a.size, b.size)) {
+        val difference = (a[i].toInt() and 0xFF) - (b[i].toInt() and 0xFF)
+        if (difference != 0) return difference
+    }
+    return a.size - b.size
+}
+
+private class Output : ByteArrayOutputStream(1 shl 24) {
+    fun varint(value: Int) {
+        var rest = value
+        while (rest >= 0x80) {
+            write((rest and 0x7F) or 0x80)
+            rest = rest ushr 7
+        }
+        write(rest)
+    }
+
+    fun string(value: String) {
+        val bytes = value.toByteArray(Charsets.UTF_8)
+        varint(bytes.size)
+        write(bytes)
+    }
+}
