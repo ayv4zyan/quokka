@@ -9,6 +9,7 @@ import app.quokka.engine.model.Book
 import app.quokka.engine.position.Contents
 import app.quokka.engine.position.ReadingStream
 import app.quokka.engine.position.WordIndex
+import app.quokka.engine.search.BookSearch
 import app.quokka.engine.storage.BookCodec
 import java.io.Closeable
 import java.io.File
@@ -29,6 +30,9 @@ class OpenBook(val id: String, val book: Book, val archive: EpubArchive) : Close
     val stream = ReadingStream(book)
     val words = WordIndex(stream)
     val contents = Contents(stream)
+
+    /** The book's text folded for search; built on first use, which the reader makes in the background once the book shows. */
+    val search by lazy { BookSearch(stream, contents) }
 
     override fun close() = archive.close()
 }

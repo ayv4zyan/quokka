@@ -63,6 +63,10 @@ import app.quokka.reader.notes.Notes
 import app.quokka.reader.notes.PassageView
 import app.quokka.reader.pictures.OpenPicture
 import app.quokka.reader.pictures.PictureViewer
+import app.quokka.reader.search.Destination
+import app.quokka.reader.search.SearchButton
+import app.quokka.reader.search.SearchSheet
+import app.quokka.reader.search.SearchState
 import app.quokka.reader.selection.Mark
 import app.quokka.reader.selection.SelectionSheet
 import app.quokka.reader.selection.SelectionState
@@ -92,6 +96,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     var viewed by remember { mutableStateOf<OpenPicture?>(null) }
     val highlights = remember(book) { BookHighlights(book, app.highlights, app.diskScope) }
     val placed by highlights.placed.collectAsState()
+    val search = remember(book) { SearchState(book.stream) { book.search } }
 
     SystemBars(shown = chrome.shown)
     // Back undoes a jump first, then hides the chrome, then leaves the book: the handler added last runs first.
@@ -101,6 +106,10 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     LaunchedEffect(view, placed) { view?.showHighlights(placed.marks()) }
     // Mapping the dictionary and loading its code now makes the reader's first lookup as quick as any other.
     LaunchedEffect(book) { withContext(Dispatchers.IO) { app.dictionary.lookup("reading") } }
+    // Folding the book's text now, once it shows, makes the first search as quick as any other.
+    LaunchedEffect(book) { withContext(Dispatchers.Default) { book.search } }
+    // While the search sheet is up, the matches on screen are marked.
+    LaunchedEffect(view, search.isOpen, search.results) { view?.showMatches(search.results?.inStream?.takeIf { search.isOpen }) }
 
     SelectionSheet(
         selection = if (inNote) noteSelection else selection,
@@ -174,6 +183,10 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
                 )
                 // Over the text, under the sheets.
                 ReaderChrome(chrome, page = Color(colors.page), onLibrary = onLibrary) {
+                    SearchButton(onClick = {
+                        view?.clearSelection()
+                        search.open()
+                    })
                     HighlightsButton(onClick = viewModel::openHighlights)
                 }
             }
@@ -181,6 +194,22 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     }
     // Over everything, the sheets too.
     viewed?.let { open -> PictureViewer(open, onClosed = { viewed = null }) }
+
+    if (search.isOpen) {
+        SearchSheet(search) { destination ->
+            when (destination) {
+                is Destination.InText -> view?.run {
+                    jumpFromSearch(destination.range.start)
+                    markFound(destination.range)
+                }
+                is Destination.InSheet -> {
+                    // The note opens over the text that refers to it.
+                    destination.reference?.let { view?.jumpFromSearch(it) }
+                    notes.open(destination.excerpt, destination.found)
+                }
+            }
+        }
+    }
 
     if (viewModel.highlightsOpen.collectAsState().value) {
         HighlightsSheet(

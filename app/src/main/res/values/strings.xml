@@ -43,6 +43,16 @@
     <string name="highlights">Highlights</string>
     <string name="no_highlights">Nothing highlighted yet. Press and hold a word, drag to the end of the passage, and tap Highlight.</string>
 
+    <string name="search">Search</string>
+    <string name="search_placeholder">Search this book</string>
+    <string name="search_clear">Clear</string>
+    <plurals name="search_matches">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$,d matches</item>
+    </plurals>
+    <string name="search_nothing">“%1$s” isn’t in this book.</string>
+    <string name="search_in_note">Note</string>
+
     <string name="library">Library</string>
     <string name="scrubber">Place in the book</string>
     <string name="duration_minutes">%1$d min</string>
