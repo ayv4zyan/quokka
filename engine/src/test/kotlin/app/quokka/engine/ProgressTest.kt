@@ -86,10 +86,11 @@ class ProgressTest {
         ).convert()
         val contents = Contents(ReadingStream(book))
         assertEquals(listOf("Test Book", "Chapter One"), contents.sections.map { it.title })
+        assertEquals(listOf(null, null), contents.sections.map { it.parent })
     }
 
     @Test
-    fun `nested entries flatten, and the most specific of entries at one place wins`() {
+    fun `nested entries flatten under their parent's title, and the most specific of entries at one place wins`() {
         val book = epub3(
             "part.xhtml" to "<h1>Part One</h1>",
             "one.xhtml" to """<h2>One</h2><p>a</p><h3 id="later">Later</h3><p>b</p>""",
@@ -106,6 +107,8 @@ class ProgressTest {
         val stream = ReadingStream(book)
         val contents = Contents(stream)
         assertEquals(listOf("Part One", "Chapter One", "Later on", "Two again"), contents.sections.map { it.title })
+        // The immediate parent only: "Later on" is in "Chapter One", not "Part One".
+        assertEquals(listOf(null, "Part One", "Chapter One", "Chapter Two"), contents.sections.map { it.parent })
         assertEquals("Later on", contents.sections[contents.sectionAt(stream.indexOf(1, 3)!!)].title)
     }
 
