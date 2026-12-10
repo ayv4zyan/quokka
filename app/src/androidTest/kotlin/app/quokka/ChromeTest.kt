@@ -150,6 +150,29 @@ class ChromeTest {
     }
 
     @Test
+    fun aSelectionLeavesTheChromeAsItIs() {
+        val view = openAt(Position(8, 2))
+        val before = settled(view)
+        // A word low on the screen, where the rising sheet would cover it, so the text moves up to keep it in sight.
+        val book = view.book!!
+        val x = ui.displayWidth / 2f
+        val y = (ui.displayHeight * 3 / 4 until ui.displayHeight * 9 / 10 step 20).first { y ->
+            val position = onMain { view.positionAt(x, y.toFloat()) } ?: return@first false
+            val text = book.chapters[position.chapter].blocks[position.block].plainText()
+            position.offset < text.length && text[position.offset].isLetter()
+        }
+        Device.longPress(x, y.toFloat())
+        Selecting.sheet()
+        assertTrue("The text didn't move for the sheet", settled(view).position != before.position)
+        // The sheet covers the bar; the system bars, which go with it, show the chrome stayed.
+        assertTrue("The chrome hid for the selection", Device.statusBarVisible())
+
+        ui.pressBack()
+        Selecting.sheetGone()
+        assertChrome(shown = true)
+    }
+
+    @Test
     fun leavingTheReaderBringsTheSystemBarsBack() {
         openAt(Position(8, 2))
         flingForward()

@@ -484,8 +484,19 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         if (dy == 0 || session.cache.factory == null) return 0
         val used = session.viewport.scrollBy(dy)
         if (used != 0) scrolled()
-        mark.scrolled(used, height)
-        listener?.onScrolled(dy, used)
+        return used
+    }
+
+    /**
+     * Scrolls by [dy] pixels because the reader dragged or flung the text. The chrome and the
+     * re-entry mark follow only these scrolls, not the text moving to keep a selection in sight.
+     */
+    private fun scrollByReader(dy: Int): Int {
+        val used = scrollContent(dy)
+        if (dy != 0 && session?.cache?.factory != null) {
+            mark.scrolled(used, height)
+            listener?.onScrolled(dy, used)
+        }
         return used
     }
 
@@ -514,7 +525,7 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         if (!scroller.computeScrollOffset()) return
         val dy = scroller.currY - flingY
         flingY = scroller.currY
-        val used = scrollContent(dy)
+        val used = scrollByReader(dy)
         if (used != dy) {
             // The fling hit an end of the book: the edge stretches with what's left of its speed.
             val velocity = scroller.currVelocity.roundToInt()
@@ -571,7 +582,7 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
                     var dy = (lastY - y).toInt()
                     lastY -= dy
                     dy -= releaseEdges(dy, event.getX(pointer))
-                    val used = scrollContent(dy)
+                    val used = scrollByReader(dy)
                     pullEdges(dy - used, event.getX(pointer))
                 }
             }
