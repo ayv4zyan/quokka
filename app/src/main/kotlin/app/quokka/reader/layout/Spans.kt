@@ -67,7 +67,12 @@ internal class Spans(private val typography: Typography, private val pictures: P
                     },
                     block,
                 )
-                is NoteRef -> LinkSpan(Tap.Note(style.target), block)
+                is NoteRef -> {
+                    // A note reference reads as one, raised and smaller, even where the book sets it on the line.
+                    val raised = styled.spans.any { it.style == Superscript && it.start <= span.start && it.end >= span.end }
+                    if (!raised) text.setSpan(ScriptSpan(up = true), span.start, span.end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    LinkSpan(Tap.Note(style.target), block)
+                }
                 is Language -> LocaleSpan(Locale.forLanguageTag(style.tag))
                 is InlineImage -> InlinePictureSpan(pictures.inline(style.source, paint.textSize), style.alt, paint.textSize)
             }
