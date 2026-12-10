@@ -31,6 +31,7 @@ books=(
   corpus/gutenberg/pg33283.epub3.epub
   corpus/idpf/epub30-spec.epub
   corpus/idpf/jlreq-in-english.epub
+  corpus/idpf/jlreq-in-japanese.epub
 )
 
 cd "$root"

@@ -1,5 +1,6 @@
 package app.quokka
 
+import android.graphics.PointF
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
@@ -95,9 +96,12 @@ class WideTableTour {
                 val place = settled(view)
                 val shot = "table-$name-${rank + 1}-${table.second}-columns"
                 screenshot(shot)
-                // A tap on the first cell of its first row below the head, which is on screen.
+                // A tap on the first cell of its first row below the head, which is on screen; on a table
+                // drawn smaller than its words, whose text can't be selected, a tap on its top.
                 val secondRow = stream.block(table.first).plainText().indexOf('\n') + 1
-                val cell = onMain { view.centerOf(Position(position.chapter, position.block, secondRow)) } ?: continue
+                val cell = onMain { view.centerOf(Position(position.chapter, position.block, secondRow)) }
+                    ?: onMain { view.lineTopOf(position) }?.let { PointF(Device.ui.displayWidth / 2f, it + Device.px(12f)) }
+                    ?: continue
                 Device.ui.click(cell.x.toInt(), cell.y.toInt())
                 if (Device.ui.wait(Until.findObject(By.res("picture-viewer")), 1_500) != null) {
                     SystemClock.sleep(800)
@@ -132,6 +136,7 @@ object Tour {
         "GhV-oeb-page.epub" to "Guide Hachette",
         "epub30-spec.epub" to "EPUB 3.0 Specification",
         "jlreq-in-english.epub" to "Requirements for Japanese",
+        "jlreq-in-japanese.epub" to "日本語組版処理の要件",
         "internallinks.epub" to "IDに漢字",
     )
 }

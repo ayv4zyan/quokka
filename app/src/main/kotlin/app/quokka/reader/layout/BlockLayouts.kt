@@ -201,7 +201,7 @@ private class OrnamentBlock(
  * break; a tap opens it at its natural width.
  */
 private class TableBlock(
-    private val squeezed: Table?,
+    val squeezed: Table?,
     private val cells: Array<StaticLayout>,
     /** Left and top of each cell's text. */
     private val cellX: FloatArray,
@@ -252,6 +252,58 @@ private class TableBlock(
         val table = squeezed ?: return null
         if (x < left || x > right || y < rowY.first() || y > rowY.last()) return null
         return Tap.Table(table, RectF(left, rowY.first().toFloat(), right, rowY.last().toFloat()))
+    }
+}
+
+/**
+ * A table too narrow for its words, drawn like a picture of it: [natural], laid out as wide as its
+ * words want, scaled down by [scale] to the column from [left], [gap] below the block's top. Its
+ * words aren't broken, its text is too small to select, and a tap opens it at reading size.
+ */
+private class FittedTable(
+    private val natural: TableBlock,
+    private val table: Table,
+    private val scale: Float,
+    private val left: Float,
+    private val gap: Int,
+    end: Int,
+) : BlockLayout() {
+    private val drawnHeight = (natural.height * scale).roundToInt()
+    private val bounds = RectF(left, gap.toFloat(), left + natural.right * scale, (gap + drawnHeight).toFloat())
+    override val height = gap + drawnHeight + end
+    override val lineCount = 1
+    override fun lineTop(line: Int) = gap
+    override fun lineBottom(line: Int) = gap + drawnHeight
+    override fun lineStart(line: Int) = 0
+    override fun lineOf(offset: Int) = 0
+
+    override fun draw(canvas: Canvas, top: Float) {
+        canvas.withTranslation(left, top + gap) {
+            scale(scale, scale)
+            natural.draw(this, 0f)
+        }
+    }
+
+    override fun tap(x: Float, y: Int, slop: Int): Tap? {
+        val inside = x >= bounds.left - slop && x <= bounds.right + slop && y >= bounds.top - slop && y <= bounds.bottom + slop
+        return if (inside) Tap.Table(table, RectF(bounds)) else null
+    }
+
+    /** TalkBack reads it cell by cell as it does any table, where the cells are drawn. */
+    override val readables by lazy {
+        natural.readables.map { readable ->
+            val drawn = Rect(
+                (left + readable.bounds.left * scale).roundToInt(),
+                gap + (readable.bounds.top * scale).roundToInt(),
+                (left + readable.bounds.right * scale).roundToInt(),
+                gap + (readable.bounds.bottom * scale).roundToInt(),
+            )
+            when (readable) {
+                is Readable.Table -> Readable.Table(drawn, readable.rows, readable.columns, Tap.Table(table, RectF(bounds)))
+                is Readable.Text -> Readable.Text(drawn, readable.piece, selectable = false, cell = readable.cell)
+                else -> readable
+            }
+        }
     }
 }
 
@@ -367,7 +419,7 @@ class BlockFactory(
                 }
             }
             is SceneBreak -> OrnamentBlock(left + measure / 2f, gap + typography.lineHeight / 2, gap + typography.lineHeight + end, typography)
-            is Table -> table(index, block, gap, end)
+            is Table -> fittedTable(index, block, gap, end)
         }
     }
 
@@ -462,8 +514,22 @@ class BlockFactory(
         return drawing
     }
 
-    /** [table], block [index], in the column, or, when [wide], at its natural width from the margin. */
-    private fun table(index: Int, table: Table, gap: Int, end: Int, wide: Boolean = false): TableBlock {
+    /**
+     * [table], block [index], in the column; when the column is narrower than its words, at its
+     * natural width scaled down to fit, so no word breaks.
+     */
+    private fun fittedTable(index: Int, table: Table, gap: Int, end: Int): BlockLayout {
+        val inColumn = table(index, table, gap, end)
+        if (inColumn.squeezed == null) return inColumn
+        val natural = table(index, table, 0, 0, wide = true, wideLeft = 0)
+        val (x, width) = box(table.nesting, bookRtl)
+        val scale = min(1f, width / natural.right)
+        val drawn = natural.right * scale
+        return FittedTable(natural, table, scale, if (bookRtl) x + width - drawn else x.toFloat(), gap, end)
+    }
+
+    /** [table], block [index], in the column, or, when [wide], at its natural width from [wideLeft]. */
+    private fun table(index: Int, table: Table, gap: Int, end: Int, wide: Boolean = false, wideLeft: Int = typography.margin): TableBlock {
         val (boxX, boxWidth) = box(table.nesting, bookRtl)
         val padX = (typography.textSize * 0.5f).roundToInt()
         val padY = (typography.textSize * 0.4f).roundToInt()
@@ -518,7 +584,7 @@ class BlockFactory(
         }
         val sumMin = minWidth.sum()
         val sumMax = maxWidth.sum()
-        val x = if (wide) typography.margin else boxX
+        val x = if (wide) wideLeft else boxX
         val width = if (wide) min(sumMax, max(sumMin, measure * WIDE_MEASURES)) else boxWidth.toFloat()
         val columnWidth = FloatArray(columnCount) { c ->
             when {
