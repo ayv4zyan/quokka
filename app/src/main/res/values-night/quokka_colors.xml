@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark-theme twins of values/quokka_colors.xml: the light tones come down so nothing glows,
+         and the fur stays light enough to stand out from a dark surface. -->
+    <color name="quokka_fur">#8F7868</color>
+    <color name="quokka_fur_shade">#735E50</color>
+    <color name="quokka_fur_light">#C4B3A2</color>
+    <color name="quokka_ear">#B98674</color>
+    <color name="quokka_ink">#2C1F1A</color>
+    <color name="quokka_shine">#F2EAE3</color>
+    <color name="quokka_blush">#CF8371</color>
+    <color name="quokka_mouth">#5E2F29</color>
+    <color name="quokka_paper">#C7BCAD</color>
+    <color name="quokka_paper_shade">#A69989</color>
+    <color name="quokka_sage">#6B9284</color>
+    <color name="quokka_sage_shade">#527468</color>
+    <color name="quokka_sun">#D9AA45</color>
+    <color name="quokka_coral">#D27C64</color>
+    <color name="quokka_sky">#7099BA</color>
+</resources>

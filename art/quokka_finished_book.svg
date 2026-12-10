@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 240 240">
+  <title>Quokka cheering, hugging the book you just finished</title>
+  <g id="confetti">
+    <rect x="-5" y="-2.5" width="10" height="5" rx="2" fill="#F2BF4E" transform="translate(48 58) rotate(-30)"/>
+    <rect x="-5" y="-2.5" width="10" height="5" rx="2" fill="#86B6DA" transform="translate(196 52) rotate(25)"/>
+    <rect x="-5" y="-2.5" width="10" height="5" rx="2" fill="#EC8D72" transform="translate(206 112) rotate(-55)"/>
+    <rect x="-5" y="-2.5" width="10" height="5" rx="2" fill="#7FA898" transform="translate(30 120) rotate(40)"/>
+    <rect x="-5" y="-2.5" width="10" height="5" rx="2" fill="#EC8D72" transform="translate(84 22) rotate(15)"/>
+    <rect x="-5" y="-2.5" width="10" height="5" rx="2" fill="#7FA898" transform="translate(160 18) rotate(-20)"/>
+    <circle cx="214" cy="80" r="3.5" fill="#F2BF4E"/>
+    <circle cx="24" cy="88" r="3" fill="#86B6DA"/>
+    <circle cx="124" cy="10" r="3" fill="#F2BF4E"/>
+    <circle cx="186" cy="140" r="2.5" fill="#86B6DA"/>
+  </g>
+  <g id="sparkles" fill="#F2BF4E">
+    <path transform="translate(182 84) scale(0.8)" d="M0,-10C1.5,-1.5 1.5,-1.5 10,0C1.5,1.5 1.5,1.5 0,10C-1.5,1.5 -1.5,1.5 -10,0C-1.5,-1.5 -1.5,-1.5 0,-10Z"/>
+    <path transform="translate(40 30) scale(0.6)" d="M0,-10C1.5,-1.5 1.5,-1.5 10,0C1.5,1.5 1.5,1.5 0,10C-1.5,1.5 -1.5,1.5 -10,0C-1.5,-1.5 -1.5,-1.5 0,-10Z"/>
+  </g>
+  <path id="tail" d="M150,196C180,200 204,194 214,176C218,170 224,172 222,180C214,204 184,214 150,210Z" fill="#7F6858"/>
+  <path id="body" d="M120,104C148,104 166,130 170,160C174,192 152,212 120,212C88,212 66,192 70,160C74,130 92,104 120,104Z" fill="#9C8473"/>
+  <path id="belly" d="M120,128C137,128 149,146 149,170C149,192 137,206 120,206C103,206 91,192 91,170C91,146 103,128 120,128Z" fill="#EADCCB"/>
+  <g id="feet" fill="#7F6858">
+    <ellipse cx="94" cy="212" rx="22" ry="9"/>
+    <ellipse cx="146" cy="212" rx="22" ry="9"/>
+  </g>
+  <path id="arm_up" d="M92,124C82,114 74,100 70,84" fill="none" stroke="#9C8473" stroke-width="14" stroke-linecap="round"/>
+  <ellipse id="paw_up" cx="69" cy="78" rx="8.5" ry="9.5" fill="#7F6858"/>
+  <g id="book" transform="rotate(-10 136 166)">
+    <path id="ribbon" d="M146,184V200L150,196L154,200V184Z" fill="#EC8D72"/>
+    <rect x="116" y="138" width="44" height="56" rx="4" fill="#628B7C"/>
+    <rect x="119" y="141" width="40" height="50" rx="2" fill="#E6D8C6"/>
+    <rect x="113" y="136" width="42" height="56" rx="4" fill="#7FA898"/>
+    <rect x="121" y="150" width="26" height="5" rx="2.5" fill="#FFFAF2"/>
+  </g>
+  <path id="arm_hug" d="M152,128C164,142 162,164 140,174" fill="none" stroke="#9C8473" stroke-width="14" stroke-linecap="round"/>
+  <ellipse id="paw_hug" cx="136" cy="175" rx="9" ry="7.5" fill="#7F6858"/>
+  <g id="face" transform="translate(120 86) scale(0.62)">
+    <g id="ear_left" transform="rotate(-24 -32 -52)">
+      <ellipse cx="-32" cy="-52" rx="14.5" ry="18.5" fill="#9C8473"/>
+      <ellipse cx="-32" cy="-50" rx="8" ry="11" fill="#DDA08E"/>
+    </g>
+    <g id="ear_right" transform="rotate(24 32 -52)">
+      <ellipse cx="32" cy="-52" rx="14.5" ry="18.5" fill="#9C8473"/>
+      <ellipse cx="32" cy="-50" rx="8" ry="11" fill="#DDA08E"/>
+    </g>
+    <path id="head" d="M0,-58C36,-58 60,-34 64,-4C68,28 48,60 0,62C-48,60 -68,28 -64,-4C-60,-34 -36,-58 0,-58Z" fill="#9C8473"/>
+    <ellipse cx="-46" cy="20" rx="11" ry="7.5" fill="#EE9C88" fill-opacity="0.9"/>
+    <ellipse cx="46" cy="20" rx="11" ry="7.5" fill="#EE9C88" fill-opacity="0.9"/>
+    <path id="eyes" d="M-34,-10C-31,-20 -21,-20 -18,-10M18,-10C21,-20 31,-20 34,-10" fill="none" stroke="#3B2A23" stroke-width="4.5" stroke-linecap="round"/>
+    <path id="mouth" d="M-26,26C-17,31 -8,32 0,29C8,32 17,31 26,26C24,44 13,52 0,52C-13,52 -24,44 -26,26Z" fill="#7A3F36"/>
+    <path id="tongue" d="M-12,46C-8,39 8,39 12,46C8,50 -8,50 -12,46Z" fill="#EE9C88"/>
+    <path id="smile" d="M0,18V29M-29,23C-19,31 -8,32 0,29C8,32 19,31 29,23" fill="none" stroke="#3B2A23" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="nose" d="M-13,8C-13,2 13,2 13,8C13,14.5 5.5,19 0,19C-5.5,19 -13,14.5 -13,8Z" fill="#3B2A23"/>
+  </g>
+</svg>

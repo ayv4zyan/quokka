@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 240 240">
+  <title>Quokka peeking over an open, empty book</title>
+  <path id="tail" d="M204,214C218,210 228,198 231,182C232.5,174 233,168 230.5,165C228,162.5 225.5,164.5 225.5,168.5C225,182 216,194 202,199Z" fill="#7F6858"/>
+  <path id="body" d="M120,104C150,104 170,124 176,150L180,200L60,200L64,150C70,124 90,104 120,104Z" fill="#9C8473"/>
+  <ellipse id="chest" cx="120" cy="146" rx="26" ry="20" fill="#EADCCB"/>
+  <g id="face" transform="translate(120 84) scale(0.72)">
+    <g id="ear_left" transform="rotate(-24 -32 -52)">
+      <ellipse cx="-32" cy="-52" rx="14.5" ry="18.5" fill="#9C8473"/>
+      <ellipse cx="-32" cy="-50" rx="8" ry="11" fill="#DDA08E"/>
+    </g>
+    <g id="ear_right" transform="rotate(24 32 -52)">
+      <ellipse cx="32" cy="-52" rx="14.5" ry="18.5" fill="#9C8473"/>
+      <ellipse cx="32" cy="-50" rx="8" ry="11" fill="#DDA08E"/>
+    </g>
+    <path id="head" d="M0,-58C36,-58 60,-34 64,-4C68,28 48,60 0,62C-48,60 -68,28 -64,-4C-60,-34 -36,-58 0,-58Z" fill="#9C8473"/>
+    <ellipse cx="-46" cy="20" rx="10.5" ry="7" fill="#EE9C88" fill-opacity="0.8"/>
+    <ellipse cx="46" cy="20" rx="10.5" ry="7" fill="#EE9C88" fill-opacity="0.8"/>
+    <ellipse cx="-26" cy="-14" rx="7.5" ry="8.5" fill="#3B2A23"/>
+    <ellipse cx="26" cy="-14" rx="7.5" ry="8.5" fill="#3B2A23"/>
+    <circle cx="-23.4" cy="-17.4" r="2.8" fill="#FFFFFF"/>
+    <circle cx="28.6" cy="-17.4" r="2.8" fill="#FFFFFF"/>
+    <path id="mouth" d="M-24,27C-16,31 -8,32 0,29C8,32 16,31 24,27C22,42 12,49 0,49C-12,49 -22,42 -24,27Z" fill="#7A3F36"/>
+    <path id="tongue" d="M-11,44C-7,38 7,38 11,44C7,48 -7,48 -11,44Z" fill="#EE9C88"/>
+    <path id="smile" d="M0,18V29M-27,24C-18,31 -8,32 0,29C8,32 18,31 27,24" fill="none" stroke="#3B2A23" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="nose" d="M-13,8C-13,2 13,2 13,8C13,14.5 5.5,19 0,19C-5.5,19 -13,14.5 -13,8Z" fill="#3B2A23"/>
+  </g>
+  <g id="book">
+    <path id="cover" d="M120,160C100,150 60,144 22,148L22,218C60,214 100,218 120,228C140,218 180,214 218,218L218,148C180,144 140,150 120,160Z" fill="#7FA898"/>
+    <path id="page_edges" d="M120,156C100,146 62,140 28,144L28,212C62,208 100,212 120,222C140,212 178,208 212,212L212,144C178,140 140,146 120,156Z" fill="#E6D8C6"/>
+    <path id="page_left" d="M120,154C100,143 64,137 31,141L31,206C64,202 100,206 120,216Z" fill="#FFFAF2"/>
+    <path id="page_right" d="M120,154C140,143 176,137 209,141L209,206C176,202 140,206 120,216Z" fill="#FFFAF2"/>
+    <path id="gutter_shade" d="M120,154C116,151.5 113,150 109,148.4C105.5,170 105.5,192 109,210.6C113,212.2 116,214 120,216C124,214 127,212.2 131,210.6C134.5,192 134.5,170 131,148.4C127,150 124,151.5 120,154Z" fill="#E6D8C6" fill-opacity="0.6"/>
+    <path id="gutter" d="M120,155V215" fill="none" stroke="#E6D8C6" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <path id="arms" d="M84,124C76,128 70,134 68,141M156,124C164,128 170,134 172,141" fill="none" stroke="#9C8473" stroke-width="15" stroke-linecap="round"/>
+  <g id="paws" fill="#7F6858">
+    <ellipse cx="68" cy="143" rx="11" ry="8"/>
+    <ellipse cx="172" cy="143" rx="11" ry="8"/>
+  </g>
+  <g id="sparkles" fill="#F2BF4E">
+    <path transform="translate(42 66) scale(0.9)" d="M0,-10C1.5,-1.5 1.5,-1.5 10,0C1.5,1.5 1.5,1.5 0,10C-1.5,1.5 -1.5,1.5 -10,0C-1.5,-1.5 -1.5,-1.5 0,-10Z"/>
+    <path transform="translate(198 88) scale(0.6)" d="M0,-10C1.5,-1.5 1.5,-1.5 10,0C1.5,1.5 1.5,1.5 0,10C-1.5,1.5 -1.5,1.5 -10,0C-1.5,-1.5 -1.5,-1.5 0,-10Z"/>
+    <path transform="translate(190 44) scale(1.1)" d="M0,-10C1.5,-1.5 1.5,-1.5 10,0C1.5,1.5 1.5,1.5 0,10C-1.5,1.5 -1.5,1.5 -10,0C-1.5,-1.5 -1.5,-1.5 0,-10Z"/>
+  </g>
+</svg>

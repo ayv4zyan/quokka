@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 240 240">
+  <title>Quokka scratching its head over a book it can't open</title>
+  <g id="question" transform="translate(186 46) rotate(12)">
+    <path d="M-9,-7C-9,-18 9,-19 9,-7C9,0 0,1 0,9" fill="none" stroke="#86B6DA" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="0" cy="20" r="3.8" fill="#86B6DA"/>
+  </g>
+  <path id="tail" d="M90,196C60,200 36,194 26,176C22,170 16,172 18,180C26,204 56,214 90,210Z" fill="#7F6858"/>
+  <path id="body" d="M120,104C148,104 166,130 170,160C174,192 152,212 120,212C88,212 66,192 70,160C74,130 92,104 120,104Z" fill="#9C8473"/>
+  <path id="belly" d="M120,128C137,128 149,146 149,170C149,192 137,206 120,206C103,206 91,192 91,170C91,146 103,128 120,128Z" fill="#EADCCB"/>
+  <g id="feet" fill="#7F6858">
+    <ellipse cx="94" cy="212" rx="22" ry="9"/>
+    <ellipse cx="146" cy="212" rx="22" ry="9"/>
+  </g>
+  <g id="book" transform="rotate(8 168 178)">
+    <rect x="149" y="152" width="40" height="52" rx="4" fill="#628B7C"/>
+    <rect x="152" y="155" width="36" height="46" rx="2" fill="#E6D8C6"/>
+    <rect x="146" y="150" width="38" height="52" rx="4" fill="#7FA898"/>
+    <rect x="153" y="163" width="24" height="5" rx="2.5" fill="#FFFAF2"/>
+  </g>
+  <path id="arm_book" d="M150,126C160,134 162,146 160,154" fill="none" stroke="#9C8473" stroke-width="14" stroke-linecap="round"/>
+  <ellipse id="paw_book" cx="160" cy="157" rx="9" ry="7.5" fill="#7F6858"/>
+  <g id="face" transform="translate(120 88) rotate(-10) scale(0.62)">
+    <g id="ear_left" transform="rotate(-24 -32 -52)">
+      <ellipse cx="-32" cy="-52" rx="14.5" ry="18.5" fill="#9C8473"/>
+      <ellipse cx="-32" cy="-50" rx="8" ry="11" fill="#DDA08E"/>
+    </g>
+    <g id="ear_right" transform="rotate(24 32 -52)">
+      <ellipse cx="32" cy="-52" rx="14.5" ry="18.5" fill="#9C8473"/>
+      <ellipse cx="32" cy="-50" rx="8" ry="11" fill="#DDA08E"/>
+    </g>
+    <path id="head" d="M0,-58C36,-58 60,-34 64,-4C68,28 48,60 0,62C-48,60 -68,28 -64,-4C-60,-34 -36,-58 0,-58Z" fill="#9C8473"/>
+    <ellipse cx="-46" cy="20" rx="10.5" ry="7" fill="#EE9C88" fill-opacity="0.8"/>
+    <ellipse cx="46" cy="20" rx="10.5" ry="7" fill="#EE9C88" fill-opacity="0.8"/>
+    <path id="brows" d="M-37,-31C-31,-34 -24,-36 -17,-38M17,-38C24,-36 31,-34 37,-31" fill="none" stroke="#3B2A23" stroke-width="3.5" stroke-linecap="round"/>
+    <ellipse cx="-26" cy="-14" rx="7.5" ry="8.5" fill="#3B2A23"/>
+    <ellipse cx="26" cy="-14" rx="7.5" ry="8.5" fill="#3B2A23"/>
+    <circle cx="-23.4" cy="-17.4" r="2.8" fill="#FFFFFF"/>
+    <circle cx="28.6" cy="-17.4" r="2.8" fill="#FFFFFF"/>
+    <path id="smile" d="M0,18V27M-16,26C-11,32 -4,32 0,27C4,32 11,32 16,26" fill="none" stroke="#3B2A23" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="nose" d="M-13,8C-13,2 13,2 13,8C13,14.5 5.5,19 0,19C-5.5,19 -13,14.5 -13,8Z" fill="#3B2A23"/>
+  </g>
+  <path id="arm_scratch" d="M94,124C82,116 72,102 74,84" fill="none" stroke="#9C8473" stroke-width="14" stroke-linecap="round"/>
+  <ellipse id="paw_scratch" cx="76" cy="78" rx="8.5" ry="9.5" fill="#7F6858"/>
+</svg>

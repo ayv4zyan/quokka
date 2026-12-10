@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="432" height="432" viewBox="0 0 108 108">
+  <title>Quokka launcher icon, monochrome layer for themed icons</title>
+  <!-- One color only: the launcher tints it. The eyes, the nose with the smile, and the inner
+       ears are holes, so the face reads in any tint. -->
+  <g id="face" transform="translate(54 57) scale(0.44)">
+    <g id="ear_left" transform="rotate(-24 -32 -52)">
+      <path d="M-46.5,-52a14.5,18.5 0 1,0 29,0a14.5,18.5 0 1,0 -29,0ZM-40,-50a8,11 0 1,0 16,0a8,11 0 1,0 -16,0Z" fill="#FFFFFF" fill-rule="evenodd"/>
+    </g>
+    <g id="ear_right" transform="rotate(24 32 -52)">
+      <path d="M17.5,-52a14.5,18.5 0 1,0 29,0a14.5,18.5 0 1,0 -29,0ZM24,-50a8,11 0 1,0 16,0a8,11 0 1,0 -16,0Z" fill="#FFFFFF" fill-rule="evenodd"/>
+    </g>
+    <path id="head" fill="#FFFFFF" fill-rule="evenodd" d="
+      M0,-58C36,-58 60,-34 64,-4C68,28 48,60 0,62C-48,60 -68,28 -64,-4C-60,-34 -36,-58 0,-58Z
+      M-33.5,-14a7.5,8.5 0 1,0 15,0a7.5,8.5 0 1,0 -15,0Z
+      M18.5,-14a7.5,8.5 0 1,0 15,0a7.5,8.5 0 1,0 -15,0Z
+      M-26.2,-17.4a2.8,2.8 0 1,0 5.6,0a2.8,2.8 0 1,0 -5.6,0Z
+      M25.8,-17.4a2.8,2.8 0 1,0 5.6,0a2.8,2.8 0 1,0 -5.6,0Z
+      M-13,8C-13,2 13,2 13,8C13,13 7,17.2 2,18.6L2,28.6C9,31.5 18,30.5 27.5,23C26.5,26 25,28 23.8,30C21,43 12,49 0,49C-12,49 -21,43 -23.8,30C-25,28 -26.5,26 -27.5,23C-18,30.5 -9,31.5 -2,28.6L-2,18.6C-7,17.2 -13,13 -13,8Z
+      M-11,44C-7,38 7,38 11,44C7,48 -7,48 -11,44Z"/>
+  </g>
+</svg>
