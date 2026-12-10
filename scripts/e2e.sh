@@ -100,8 +100,12 @@ echo "== Highlights survive the process being killed, and can be listed and remo
 instrument -e class app.quokka.HighlightTest#keep -e highlights keep
 "$adb" shell am force-stop "$package"
 instrument -e class app.quokka.HighlightTest#returnAfterKill -e highlights return
+echo "== Search: results as you type, a tap goes to the match, back returns; a note's match opens the note"
+instrument -e class app.quokka.SearchTest
 
 "$adb" pull "$remote/." "$out" >/dev/null
+echo "Search times in the debug build (scripts/search-times.sh measures what ships):"
+cat "$out/search-times.txt"
 echo "Screenshots: $out"
 ls "$out"
 exit "$failed"
