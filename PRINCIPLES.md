@@ -1,0 +1,121 @@
+# Quokka — Product Principles
+
+> **Quokka reads like your phone works.** Scroll, pinch, done.
+
+Quokka is an EPUB reader for Android. It is not a better version of existing
+readers. It contradicts them.
+
+## Scope: a finished app, not an MVP
+
+Quokka is never an MVP, a prototype or a "first version" to improve later. Those
+words are a road to half-baked apps, for people and for agents alike. Everything
+Quokka does, it does completely and polished from the first release.
+
+The first release includes everything in this document. The only thing that comes
+later is **cross-device sync**, which is the second release. Nothing else is
+"for later".
+
+## The core idea: reading apps are still in their iOS 6 era
+
+Before iOS 7, apps imitated physical objects: leather calendars, a compass that
+looked like a compass, iBooks with wooden shelves and page-curl animations. That
+made sense while people were learning touchscreens. iOS 7 dropped the imitation,
+because people no longer needed it, and built what was actually best for the
+screen.
+
+Reading apps flattened the *visuals* but kept the imitation at the core:
+
+| Paper imitation (skeuomorphism) | Quokka |
+|---|---|
+| Pages and page turns | One continuous scroll |
+| Page numbers, "locations", percentages | Time left and scroll position |
+| Tap zones to turn the page | Thumb gestures, one hand |
+| A bookshelf of covers | Opens straight into your book |
+| Publisher's print layout | Your layout, on every book |
+
+**The page is the last skeuomorph. Quokka removes it.**
+
+Competitors can't follow. Kindle, Kobo and KOReader are tied to e-ink, where
+scrolling doesn't work. Stores need the page for publisher deals and pricing.
+Power-user apps would lose their users if they removed options.
+
+## Principles
+
+### 1. Scroll is the only reading UI
+There is no page mode, no toggle and no setting for it. Scrolling isn't a feature
+of Quokka; it's what Quokka is.
+
+### 2. Built for two-minute bursts
+Phone reading happens in a queue, on the bus, while waiting for coffee. Quokka is
+optimized for **coming back**, not for long sessions:
+- Opening the app takes you straight to your line, with zero taps.
+- The last line you read is gently marked, so you never wonder "where was I?"
+- Position is saved continuously and restored exactly.
+
+### 3. Your files, no store
+Quokka never sells books. An EPUB opened from Files, Downloads or a messenger just
+opens. There is no import wizard and no "all files access" permission.
+
+### 4. Your style belongs to you, not to the book
+Set it up once, and it's right in every book. Quokka keeps what a book *means*
+(italics, bold, headings, quotes, images) and replaces how it *looks*
+(fonts, sizes, colors, margins, spacing) with your style. Users should never
+need an "override book styles" switch, because there's nothing to override.
+
+### 5. Every setting is a decision we didn't make
+We care about the person reading, not about the number of options. The settings
+budget:
+1. **Text size:** pinch the text.
+2. **Typeface:** 3–4 curated fonts, previewed live on the page you're reading.
+3. **Light/dark:** follows the system and can be overridden.
+
+Before adding anything, ask: *Would a great native app (Photos, X, Chrome) have a
+setting for this?* If not, Quokka doesn't either.
+
+**Not in Quokka, by design (these are decisions, not things postponed):** tap
+zones, page animations, margin and spacing sliders, font import, custom gestures,
+reading statistics, TTS, OPDS, dictionary plugins. Dictionaries and translation
+come through Android's own text-selection toolbar instead.
+
+### 6. Thumb-native, one-hand-native
+- All controls are in reach of the thumb, at the bottom of the screen.
+- Adjust by touching, not by configuring: no numbers, units or file names.
+- Anything extra opens as a bottom sheet, never a dialog.
+
+### 7. Use Android, don't replace it
+- Android's own scroll physics: fling and overscroll stretch.
+- Text is edge-to-edge. System bars hide as you scroll down and come back as you
+  scroll up.
+- Android's own text-selection toolbar (Copy, Share, Translate, Search).
+- Predictive back gesture. Material You colors for app controls.
+- A fast scrubber like Google Photos, showing chapter names instead of dates.
+  That's the table of contents.
+
+### 8. Progress is time, not paper
+"6 min left in chapter", not "page 143 of 412".
+
+### 9. Joy at the edges, never in the text
+The quokka is the brand. Joy lives in the moments around reading: opening the app,
+finishing a chapter, finishing a book, empty states. It never interrupts a
+sentence. No guilt streaks: the quokka celebrates you; it doesn't nag you.
+
+### 10. Every tiny thing is wonderful
+The goal is that after Quokka, opening another reader feels impossible.
+That comes from details, for example:
+- When you pinch, the sentence under your fingers stays exactly where it is.
+- Changing the font or theme doesn't lose your place by even one line.
+- Chapter boundaries scroll seamlessly with no loading jumps.
+- Opening a book is instant.
+
+## Known risks
+
+- **Spatial memory.** Pages help people remember where things were, and scrolling
+  can make it easier to get lost. Answer: chapter markers on the scrubber, the
+  "you were here" mark and exact position restore.
+- **Engineering.** Smooth continuous scrolling across chapters, with a stable
+  position when the size or font changes, is much harder than pagination. It is
+  the technical moat and the biggest risk, so it gets built first, to full
+  quality.
+- **The "just add a page mode" trap.** Adding a toggle turns Quokka into
+  "a reader with options" like everyone else. The contradiction only works if we
+  keep saying no.
