@@ -1,6 +1,7 @@
 package app.quokka.reader
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -50,8 +51,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.quokka.QuokkaApp
 import app.quokka.R
-import app.quokka.engine.model.BlockRange
-import app.quokka.engine.model.Stream
+import app.quokka.engine.position.Excerpt
 import app.quokka.engine.position.Position
 import app.quokka.library.OpenBook
 import app.quokka.reader.chrome.ChromeState
@@ -62,6 +62,9 @@ import app.quokka.reader.highlights.HighlightsButton
 import app.quokka.reader.highlights.HighlightsSheet
 import app.quokka.reader.highlights.PlacedHighlight
 import app.quokka.reader.layout.Typography
+import app.quokka.reader.notes.NoteSheet
+import app.quokka.reader.notes.Notes
+import app.quokka.reader.notes.PassageView
 import app.quokka.reader.selection.Mark
 import app.quokka.reader.selection.SelectionSheet
 import app.quokka.reader.selection.SelectionState
@@ -99,6 +102,11 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
     var view by remember { mutableStateOf<ReaderView?>(null) }
     var jumpedAway by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf<SelectionState>(SelectionState.None) }
+    val notes = remember(book) { Notes() }
+    var noteView by remember { mutableStateOf<PassageView?>(null) }
+    var noteSelection by remember { mutableStateOf<SelectionState>(SelectionState.None) }
+    // One selection at a time: in the text or in a note. A note's can't be highlighted.
+    val inNote = noteSelection != SelectionState.None
     val highlights = remember(book) { BookHighlights(book, app.highlights, app.diskScope) }
     val placed by highlights.placed.collectAsState()
 
@@ -112,25 +120,72 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
     LaunchedEffect(book) { withContext(Dispatchers.IO) { app.dictionary.lookup("reading") } }
 
     SelectionSheet(
-        selection = selection,
+        selection = if (inNote) noteSelection else selection,
         book = book,
         // The view gets the new highlights in the same frame the selection clears, so the text never flashes.
-        onHighlight = { range ->
-            highlights.add(range)
-            view?.showHighlights(highlights.placed.value.marks())
+        onHighlight = if (inNote) {
+            null
+        } else {
+            { range ->
+                highlights.add(range)
+                view?.showHighlights(highlights.placed.value.marks())
+            }
         },
         onRemoveHighlight = { id ->
             highlights.remove(id)
             view?.showHighlights(highlights.placed.value.marks())
         },
-        onDone = { view?.clearSelection() },
-        onSheetTop = { view?.keepSelectionAbove(it) },
+        onDone = { if (inNote) noteView?.clearSelection() else view?.clearSelection() },
+        onSheetTop = { if (inNote) noteView?.keepSelectionAbove(it) else view?.keepSelectionAbove(it) },
     ) {
-        Box(Modifier.fillMaxSize()) {
-            ReaderSurface(book, viewModel, colors, chrome, onView = { view = it }, onJumpedAway = { jumpedAway = it }, onSelection = { selection = it })
-            // Over the text, under the sheets.
-            ReaderChrome(chrome, page = Color(colors.page), onLibrary = viewModel::close) {
-                HighlightsButton(onClick = viewModel::openHighlights)
+        NoteSheet(
+            notes = notes,
+            book = book,
+            textSizeSp = app.textSizeSp,
+            colors = colors,
+            selecting = inNote,
+            listener = object : PassageView.Listener {
+                override fun onExcerpt(excerpt: Excerpt) = notes.push(excerpt)
+
+                override fun onJump(position: Position) {
+                    notes.close()
+                    view?.jumpTo(position)
+                }
+
+                override fun onExternalLink(url: String) = openLink(context, url)
+
+                override fun onSelection(state: SelectionState) {
+                    noteSelection = state
+                    if (state != SelectionState.None) view?.clearSelection()
+                }
+            },
+            onView = { noteView = it },
+            onViewReleased = { if (noteView === it) noteView = null },
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                ReaderSurface(
+                    book,
+                    viewModel,
+                    colors,
+                    chrome,
+                    onView = { view = it },
+                    // A jump leaves the place an open note belongs to.
+                    onJumpedAway = {
+                        jumpedAway = it
+                        notes.close()
+                    },
+                    onSelection = {
+                        selection = it
+                        if (it != SelectionState.None) noteView?.clearSelection()
+                    },
+                    onExcerpt = notes::open,
+                    // A tap on the text closes an open note; otherwise it shows or hides the chrome.
+                    onTextTapped = { if (notes.isOpen) notes.close() else chrome.tapped() },
+                )
+                // Over the text, under the sheets.
+                ReaderChrome(chrome, page = Color(colors.page), onLibrary = viewModel::close) {
+                    HighlightsButton(onClick = viewModel::openHighlights)
+                }
             }
         }
     }
@@ -170,6 +225,15 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
 
 private fun List<PlacedHighlight>.marks() = map { Mark(it.highlight.id, it.range) }
 
+/** Opens [url] in the app the phone uses for it. */
+private fun openLink(context: Context, url: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+    } catch (_: ActivityNotFoundException) {
+        // No app on this phone opens this kind of link; the tap does nothing.
+    }
+}
+
 @Composable
 private fun ReaderSurface(
     book: OpenBook,
@@ -179,6 +243,8 @@ private fun ReaderSurface(
     onView: (ReaderView) -> Unit,
     onJumpedAway: (Boolean) -> Unit,
     onSelection: (SelectionState) -> Unit,
+    onExcerpt: (Excerpt) -> Unit,
+    onTextTapped: () -> Unit,
 ) {
     val context = LocalContext.current
     val app = QuokkaApp.of(context)
@@ -187,17 +253,11 @@ private fun ReaderSurface(
             ReaderView(viewContext, colors).apply {
                 id = R.id.reader
                 listener = object : ReaderView.Listener {
-                    override fun onExternalLink(url: String) {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-                        } catch (_: ActivityNotFoundException) {
-                            // No app on this phone opens this kind of link; the tap does nothing.
-                        }
-                    }
+                    override fun onExternalLink(url: String) = openLink(context, url)
 
-                    override fun onNote(target: BlockRange) {
-                        if (target.stream == Stream.MAIN) jumpTo(Position(target.chapter, target.start))
-                    }
+                    override fun onExcerpt(excerpt: Excerpt) = onExcerpt(excerpt)
+
+                    override fun onTextTapped() = onTextTapped()
 
                     override fun onPicture(source: String) = Unit
 
@@ -210,8 +270,6 @@ private fun ReaderSurface(
                     override fun onBackStackChanged(canGoBack: Boolean) = onJumpedAway(canGoBack)
 
                     override fun onScrolled(requested: Int, moved: Int) = chrome.scrolled(requested, moved)
-
-                    override fun onTextTapped() = chrome.tapped()
 
                     override fun onMoved() = chrome.moved()
                 }

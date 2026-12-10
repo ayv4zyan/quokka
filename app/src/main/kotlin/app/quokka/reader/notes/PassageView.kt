@@ -1,0 +1,236 @@
+package app.quokka.reader.notes
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Insets
+import android.graphics.PointF
+import android.util.TypedValue
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.View
+import app.quokka.engine.epub.EpubArchive
+import app.quokka.engine.model.BlockRange
+import app.quokka.engine.model.Image
+import app.quokka.engine.position.Excerpt
+import app.quokka.engine.position.Position
+import app.quokka.engine.position.ReadingStream
+import app.quokka.engine.position.excerptFor
+import app.quokka.reader.layout.BlockFactory
+import app.quokka.reader.layout.BlockLayout
+import app.quokka.reader.layout.Pictures
+import app.quokka.reader.layout.Tap
+import app.quokka.reader.layout.Typography
+import app.quokka.reader.selection.SelectionState
+import app.quokka.reader.selection.SelectionSurface
+import app.quokka.reader.selection.TextSelection
+import app.quokka.reader.selection.caret
+import app.quokka.reader.viewport.Viewport
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * An [Excerpt] shown whole, as tall as its text, in a sheet that scrolls it: a note, or a
+ * document outside the reading order. It has the reader's typography and selection, and its
+ * links lead where the reader's do.
+ */
+@SuppressLint("ViewConstructor") // Made in code for one excerpt; never inflated from a layout.
+class PassageView(
+    context: Context,
+    /** The book's reading stream, where links lead. */
+    private val stream: ReadingStream,
+    val excerpt: Excerpt,
+    /** The book's EPUB, open while reading, for the passage's pictures. */
+    archive: EpubArchive,
+    private val textSizeSp: Float,
+    private val colors: Typography.Colors,
+) : View(context) {
+    interface Listener {
+        /** A note, or a document outside the reading order, that the passage links to. */
+        fun onExcerpt(excerpt: Excerpt)
+
+        /** A link into the reading stream. */
+        fun onJump(position: Position)
+
+        fun onExternalLink(url: String)
+
+        fun onSelection(state: SelectionState)
+    }
+
+    /** The sheet's scroll, which moves this whole view. */
+    interface Scroll {
+        /** The rows of this view the sheet shows. */
+        val shownTop: Int
+        val shownBottom: Int
+
+        /** Scrolls the sheet by [dy] pixels toward the passage's end and returns how far it moved. */
+        fun scrollBy(dy: Int): Int
+    }
+
+    var listener: Listener? = null
+    var scroll: Scroll? = null
+
+    private val pictures = Pictures(archive, resources.displayMetrics.density) { postInvalidateOnAnimation() }
+    private val tapSlop = (12 * resources.displayMetrics.density).roundToInt()
+
+    private var laidOutWidth = 0
+    private var typography: Typography? = null
+    private var blocks: Array<BlockLayout> = emptyArray()
+
+    /** Top of each block, plus the passage's bottom. */
+    private var tops = IntArray(1)
+
+    private val selection = TextSelection(
+        this,
+        object : SelectionSurface {
+            override val passage get() = excerpt
+            override val colors get() = this@PassageView.colors
+            override val insetTop get() = scroll?.shownTop ?: 0
+            override val insetBottom get() = max(0, height - (scroll?.shownBottom ?: height))
+            override fun hit(y: Int) = blockAt(y).let { Viewport.Hit(it, y - tops[it]) }
+            override fun layout(index: Int) = blocks[index]
+            override fun topOf(index: Int) = tops[index]
+            override fun scroll(dy: Int) = scroll?.scrollBy(dy) ?: 0
+            override val scrollMovesView get() = true
+        },
+    ) { listener?.onSelection(it) }
+
+    private val gestures = GestureDetector(
+        context,
+        object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                performClick()
+                tap(e.x, e.y)
+                return true
+            }
+
+            override fun onLongPress(e: MotionEvent) {
+                selection.selectWordAt(e.x, e.y, tapSlop)
+            }
+        },
+    )
+
+    init {
+        contentDescription = (0 until excerpt.size).map { excerpt.block(it) }
+            .joinToString("\n\n") { if (it is Image) it.alt else it.plainText() }
+            .trim()
+    }
+
+    /** Where block [index] starts, in pixels from the passage's top. */
+    fun topOf(index: Int): Int = tops[index.coerceIn(0, tops.size - 1)]
+
+    /** How far to scroll the passage so block [index] reads first: its first line, as far below the top as a passage's first line is. */
+    fun scrollTo(index: Int): Int {
+        val block = blocks.getOrNull(index) ?: return 0
+        val typography = typography ?: return 0
+        val first = if (block.lineCount > 0) block.lineTop(0) else 0
+        return max(0, tops[index] + first - firstLine(typography))
+    }
+
+    private fun firstLine(typography: Typography) = typography.lineHeight / 3
+
+    /** What is selected in the passage, or null. */
+    val selected get() = selection.range
+
+    fun clearSelection() {
+        if (selection.range != null) selection.clear()
+    }
+
+    /** Scrolls the sheet, if it must, so the selection ends above row [y] of the window, where the selection sheet's top is. */
+    fun keepSelectionAbove(y: Int) {
+        val location = IntArray(2)
+        getLocationInWindow(location)
+        selection.keepAbove(y - location[1])
+    }
+
+    /** The middle of character [offset] of block [index], in this view, or null when it isn't selectable text. */
+    internal fun centerOf(index: Int, offset: Int): PointF? {
+        val pieces = blocks.getOrNull(index)?.pieces ?: return null
+        val start = pieces.caret(offset, end = false) ?: return null
+        val end = pieces.caret(offset + 1, end = true) ?: return null
+        return PointF((start.x + end.x) / 2, tops[index] + (start.top + start.bottom) / 2f)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        if (width != laidOutWidth) layOut(width)
+        setMeasuredDimension(width, tops.last())
+    }
+
+    /** Lays the whole passage out at [width]; a note is short, so all of it at once. */
+    private fun layOut(width: Int) {
+        laidOutWidth = width
+        val metrics = resources.displayMetrics
+        val typography = Typography(
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, textSizeSp, metrics),
+            density = metrics.density,
+            locale = stream.book.metadata.language?.let(Locale::forLanguageTag),
+            colors = colors,
+        )
+        this.typography = typography
+        // Pictures fit in the sheet, which takes at most part of the screen.
+        val factory = BlockFactory(
+            excerpt, typography, pictures, width, metrics.heightPixels / 2, Insets.NONE,
+            topPadding = firstLine(typography),
+            bottomPadding = typography.lineHeight,
+        )
+        blocks = Array(excerpt.size) { factory.layout(it) }
+        tops = IntArray(blocks.size + 1)
+        for (i in blocks.indices) tops[i + 1] = tops[i] + blocks[i].height
+    }
+
+    /** The block at row [y], the first or last one beyond the passage's ends. */
+    private fun blockAt(y: Int): Int {
+        var index = 0
+        while (index < blocks.size - 1 && y >= tops[index + 1]) index++
+        return index
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (typography == null) return
+        selection.beginFrame()
+        for (i in blocks.indices) {
+            val top = tops[i].toFloat()
+            selection.paintBehind(canvas, i, blocks[i], top)
+            blocks[i].draw(canvas, top)
+        }
+        selection.drawHandles(canvas)
+    }
+
+    @SuppressLint("ClickableViewAccessibility") // Taps call performClick from the gesture detector.
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (typography == null) return false
+        if (selection.onTouchEvent(event)) return true
+        gestures.onTouchEvent(event)
+        return true
+    }
+
+    private fun tap(x: Float, y: Float) {
+        if (selection.range != null) {
+            selection.clear()
+            return
+        }
+        val index = blockAt(y.roundToInt())
+        when (val tap = blocks[index].tap(x, y.roundToInt() - tops[index], tapSlop)) {
+            is Tap.Jump -> follow(tap.range, note = false, index)
+            is Tap.Note -> follow(tap.range, note = true, index)
+            is Tap.Web -> listener?.onExternalLink(tap.url)
+            is Tap.Picture, null -> Unit
+        }
+    }
+
+    /** Opens what a link from block [index] to [target] leads to: another excerpt in the sheet, or a place in the text. */
+    private fun follow(target: BlockRange, note: Boolean, index: Int) {
+        val next = stream.excerptFor(target, note, excerpt.source(index))
+        if (next != null) listener?.onExcerpt(next) else listener?.onJump(Position(target.chapter, target.start))
+    }
+
+    /** The sheet let this passage go: its selection ends and its pictures are released. */
+    fun close() {
+        clearSelection()
+        pictures.close()
+    }
+}

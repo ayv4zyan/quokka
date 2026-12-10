@@ -79,6 +79,13 @@ class SheetPlanTest {
         assertEquals(listOf(REMOVE_HIGHLIGHT, COPY, SHARE, TRANSLATE), plan.actions)
     }
 
+    @Test
+    fun `text that can't be highlighted is copied and shared, and still defined`() {
+        val plan = SheetPlan.of(words = 1, language = "en", phone = englishPhone, highlighted = false, canTranslate = true, canHighlight = false)
+        assertEquals(LookUp.WORD, plan.lookUp)
+        assertEquals(listOf(Action.COPY, Action.SHARE, Action.TRANSLATE), plan.actions)
+    }
+
     private fun entry(vararg parts: Pair<PartOfSpeech, Int>) =
         DictionaryEntry("word", parts.flatMap { (part, count) -> List(count) { Sense(part, "$part ${it + 1}", emptyList(), emptyList()) } })
 

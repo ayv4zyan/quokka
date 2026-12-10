@@ -85,15 +85,16 @@ class SheetContent(val selection: SelectionState.Settled, val plan: SheetPlan, v
  * while a finger moves the selection's ends, and shows what the reader most likely wants once
  * the finger lifts. The text above it stays scrollable.
  *
- * [onHighlight] and [onRemoveHighlight] change the book's highlights; [onDone] clears the
- * selection, after any action and when the reader swipes the sheet away or goes back. [onSheetTop]
- * follows the row of the screen where the sheet's top is while it is up.
+ * [onHighlight] and [onRemoveHighlight] change the book's highlights; without [onHighlight] the
+ * selection can't be highlighted, as in a note. [onDone] clears the selection, after any action
+ * and when the reader swipes the sheet away or goes back. [onSheetTop] follows the row of the
+ * screen where the sheet's top is while it is up.
  */
 @Composable
 fun SelectionSheet(
     selection: SelectionState,
     book: OpenBook,
-    onHighlight: (TextRange) -> Unit,
+    onHighlight: ((TextRange) -> Unit)?,
     onRemoveHighlight: (String) -> Unit,
     onDone: () -> Unit,
     onSheetTop: (Int) -> Unit,
@@ -102,17 +103,18 @@ fun SelectionSheet(
     val context = LocalContext.current
     val resources = LocalResources.current
     val iconSize = with(LocalDensity.current) { 24.dp.roundToPx() }
-    val content by produceState<SheetContent?>(null, selection) {
+    val canHighlight = onHighlight != null
+    val content by produceState<SheetContent?>(null, selection, canHighlight) {
         value = null
         val settled = selection as? SelectionState.Settled ?: return@produceState
-        value = withContext(Dispatchers.IO) { sheetContent(context, settled, iconSize) }
+        value = withContext(Dispatchers.IO) { sheetContent(context, settled, iconSize, canHighlight) }
     }
     SheetScaffold(
         content = content,
         onAction = { sheet, action ->
             val text = sheet.selection.text
             when (action) {
-                Action.HIGHLIGHT -> onHighlight(sheet.selection.range)
+                Action.HIGHLIGHT -> onHighlight?.invoke(sheet.selection.range)
                 Action.REMOVE_HIGHLIGHT -> sheet.selection.highlight?.let(onRemoveHighlight)
                 Action.COPY -> TextApps.copy(context, book.book.metadata.title, text)
                 Action.SHARE -> TextApps.share(context, resources.getString(R.string.shared_from, text, source(resources, book)), book.book.metadata.title)
@@ -131,10 +133,17 @@ fun SelectionSheet(
 }
 
 /** Looks the selection up and asks which apps act on text. Off the main thread. */
-private fun sheetContent(context: Context, selection: SelectionState.Settled, iconSize: Int): SheetContent {
+private fun sheetContent(context: Context, selection: SelectionState.Settled, iconSize: Int, canHighlight: Boolean): SheetContent {
     val apps = TextApps.query(context, iconSize)
     val phone = context.resources.configuration.locales[0]
-    val plan = SheetPlan.of(selection.words, selection.language, phone, highlighted = selection.highlight != null, canTranslate = apps.canTranslate)
+    val plan = SheetPlan.of(
+        selection.words,
+        selection.language,
+        phone,
+        highlighted = selection.highlight != null,
+        canTranslate = apps.canTranslate,
+        canHighlight = canHighlight,
+    )
     val lookup = if (plan.lookUp == LookUp.NEVER) null else QuokkaApp.of(context).dictionary.lookup(selection.text)
     return SheetContent(selection, plan, lookup, apps)
 }

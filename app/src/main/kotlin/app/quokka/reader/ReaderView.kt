@@ -23,12 +23,13 @@ import androidx.core.graphics.withTranslation
 import app.quokka.engine.epub.EpubArchive
 import app.quokka.engine.model.BlockRange
 import app.quokka.engine.model.Book
-import app.quokka.engine.model.Stream
 import app.quokka.engine.model.TextDirection
+import app.quokka.engine.position.Excerpt
 import app.quokka.engine.position.Locator
 import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
+import app.quokka.engine.position.excerptFor
 import app.quokka.reader.layout.BlockFactory
 import app.quokka.reader.layout.LayoutCache
 import app.quokka.reader.layout.Pictures
@@ -58,8 +59,8 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
     interface Listener {
         fun onExternalLink(url: String)
 
-        /** A note reference, or a link to content outside the reading stream. */
-        fun onNote(target: BlockRange)
+        /** A note, or a document outside the reading order, that the text links to. */
+        fun onExcerpt(excerpt: Excerpt)
 
         fun onPicture(source: String)
 
@@ -707,16 +708,19 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         }
         val hit = session.viewport.hit(y.roundToInt())
         when (val tap = session.cache.get(hit.index).tap(x, hit.y, tapSlop)) {
-            is Tap.Jump -> {
-                val jumped = tap.range.stream == Stream.MAIN && jumpTo(Position(tap.range.chapter, tap.range.start))
-                if (!jumped) listener?.onNote(tap.range)
-            }
+            is Tap.Jump -> follow(session, tap.range, note = false, hit.index)
+            is Tap.Note -> follow(session, tap.range, note = true, hit.index)
             is Tap.Web -> listener?.onExternalLink(tap.url)
-            is Tap.Note -> listener?.onNote(tap.range)
             is Tap.Picture -> listener?.onPicture(tap.source)
             null -> if (!selection.selectMarkAt(x, y, tapSlop)) listener?.onTextTapped()
         }
         return true
+    }
+
+    /** Follows a link from stream block [from] to [target]: to a place in the text, with back returning, or to what a sheet shows. */
+    private fun follow(session: Session, target: BlockRange, note: Boolean, from: Int) {
+        val excerpt = session.stream.excerptFor(target, note, session.stream.source(from))
+        if (excerpt != null) listener?.onExcerpt(excerpt) else jumpTo(Position(target.chapter, target.start))
     }
 
     companion object {

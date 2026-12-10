@@ -57,6 +57,12 @@ internal interface SelectionSurface {
 
     /** Scrolls the text by [dy] pixels toward the end and returns how far it moved. */
     fun scroll(dy: Int): Int
+
+    /**
+     * Whether scrolling moves this whole view under a finger held still, as a passage in a
+     * scrolling sheet does, rather than the text inside the view.
+     */
+    val scrollMovesView: Boolean get() = false
 }
 
 /**
@@ -306,6 +312,8 @@ internal class TextSelection(
             autoScrolling = false
             return
         }
+        // The finger stayed where it was on screen, so over a view that moved it is further along.
+        if (surface.scrollMovesView) drag.y += moved
         follow(drag)
         view.postOnAnimation(autoScroll)
     }

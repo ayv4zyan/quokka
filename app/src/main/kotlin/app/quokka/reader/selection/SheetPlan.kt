@@ -40,9 +40,10 @@ data class SheetPlan(val lookUp: LookUp, val actions: List<Action>) {
          * A word is looked up; a passage is kept or passed on. Text in another language than the
          * phone's leads with Translate. [language] is the selection's BCP 47 tag, null when the book
          * doesn't say, which reads as English. [highlighted] offers to remove the highlight instead
-         * of adding one. [canTranslate] is false when no app on the phone translates.
+         * of adding one. [canTranslate] is false when no app on the phone translates, and
+         * [canHighlight] is false for text outside the reading stream, such as a note in a sheet.
          */
-        fun of(words: Int, language: String?, phone: Locale, highlighted: Boolean, canTranslate: Boolean): SheetPlan {
+        fun of(words: Int, language: String?, phone: Locale, highlighted: Boolean, canTranslate: Boolean, canHighlight: Boolean = true): SheetPlan {
             val spoken = language?.let { Locale.forLanguageTag(it).language }
             val lookUp = when {
                 spoken != null && spoken != ENGLISH -> LookUp.NEVER
@@ -50,7 +51,11 @@ data class SheetPlan(val lookUp: LookUp, val actions: List<Action>) {
                 words in 2..PHRASE_WORDS -> LookUp.PHRASE
                 else -> LookUp.NEVER
             }
-            val keep = listOf(if (highlighted) Action.REMOVE_HIGHLIGHT else Action.HIGHLIGHT, Action.COPY, Action.SHARE)
+            val keep = listOfNotNull(
+                if (!canHighlight) null else if (highlighted) Action.REMOVE_HIGHLIGHT else Action.HIGHLIGHT,
+                Action.COPY,
+                Action.SHARE,
+            )
             val actions = when {
                 !canTranslate -> keep
                 spoken != null && spoken != phone.language -> listOf(Action.TRANSLATE) + keep

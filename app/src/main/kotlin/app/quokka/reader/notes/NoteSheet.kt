@@ -1,0 +1,220 @@
+package app.quokka.reader.notes
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.BottomSheetScaffold
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetScaffoldState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import app.quokka.R
+import app.quokka.engine.position.Excerpt
+import app.quokka.library.OpenBook
+import app.quokka.reader.layout.Typography
+import kotlinx.coroutines.flow.first
+import kotlin.math.roundToInt
+
+/** An excerpt open in the note sheet, and how far the reader scrolled it. */
+class NotePage(val excerpt: Excerpt) {
+    val scroll = ScrollState(0)
+
+    /** Whether the sheet has scrolled a document to its target yet. */
+    internal var placed = excerpt.focus == 0
+}
+
+/**
+ * The notes open over the text, the top one last. A note reference in the text opens one; a
+ * reference inside a note opens the next one over it, and back steps back through them.
+ */
+@Stable
+class Notes {
+    var pages by mutableStateOf(emptyList<NotePage>())
+        private set
+
+    val isOpen get() = pages.isNotEmpty()
+
+    /** Opens [excerpt] from the text, in place of anything open. */
+    fun open(excerpt: Excerpt) {
+        pages = listOf(NotePage(excerpt))
+    }
+
+    /** Opens [excerpt] from the page on top, over it. */
+    fun push(excerpt: Excerpt) {
+        pages = pages + NotePage(excerpt)
+    }
+
+    /** Goes back to the page under the top one, or closes the sheet when there is none. */
+    fun back() {
+        pages = pages.dropLast(1)
+    }
+
+    fun close() {
+        pages = emptyList()
+    }
+}
+
+/**
+ * The reading surface with the note sheet over it: [notes]' top page in a standard sheet, so the
+ * text stays in sight and scrollable above it. Long notes scroll inside the sheet, a swipe down
+ * closes it, and back steps back through the pages, unless [selecting] text in one, which back
+ * clears first.
+ *
+ * [listener] hears what the page's links and selection ask for; the page's view comes and goes
+ * through [onView] and [onViewReleased].
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
+@Composable
+fun NoteSheet(
+    notes: Notes,
+    book: OpenBook,
+    textSizeSp: Float,
+    colors: Typography.Colors,
+    selecting: Boolean,
+    listener: PassageView.Listener,
+    onView: (PassageView) -> Unit,
+    onViewReleased: (PassageView) -> Unit,
+    body: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    // A standard sheet with no half-open state, like the selection sheet: it is up or down.
+    val sheet = remember(density) {
+        SheetState(
+            skipPartiallyExpanded = true,
+            positionalThreshold = { with(density) { 56.dp.toPx() } },
+            velocityThreshold = { with(density) { 125.dp.toPx() } },
+            initialValue = SheetValue.Hidden,
+            confirmValueChange = { true },
+            skipHiddenState = false,
+        )
+    }
+    // The last pages stay on the sheet while it slides away.
+    var shown by remember { mutableStateOf(notes.pages) }
+    LaunchedEffect(notes.pages) {
+        if (notes.isOpen) {
+            shown = notes.pages
+            snapshotFlow { sheet.hasExpandedState }.first { it }
+            sheet.expand()
+        } else {
+            sheet.hide()
+        }
+    }
+    // Swiped away or closed: nothing stays open under a hidden sheet.
+    LaunchedEffect(sheet) {
+        var up = false
+        snapshotFlow { sheet.currentValue }.collect { value ->
+            if (value == SheetValue.Expanded) {
+                up = true
+            } else if (up) {
+                up = false
+                notes.close()
+                shown = emptyList()
+            }
+        }
+    }
+    BackHandler(enabled = notes.isOpen && !selecting, onBack = notes::back)
+
+    BottomSheetScaffold(
+        sheetContent = {
+            val page = shown.lastOrNull() ?: return@BottomSheetScaffold
+            AnimatedContent(
+                targetState = page,
+                transitionSpec = { fadeIn(tween(220, delayMillis = 90)) togetherWith fadeOut(tween(90)) using SizeTransform(clip = false) },
+                label = "note",
+                modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("note-sheet"),
+            ) { shownPage ->
+                Page(shownPage, book, textSizeSp, colors, listener, onView, onViewReleased)
+            }
+        },
+        scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheet),
+        sheetPeekHeight = 0.dp,
+        sheetShadowElevation = 8.dp,
+        sheetDragHandle = { BottomSheetDefaults.DragHandle() },
+        containerColor = Color.Transparent,
+        content = { body() },
+    )
+}
+
+/** One page of the sheet: its excerpt in a scroll that takes at most part of the screen, so the text it belongs to stays in sight. */
+@Composable
+private fun Page(
+    page: NotePage,
+    book: OpenBook,
+    textSizeSp: Float,
+    colors: Typography.Colors,
+    listener: PassageView.Listener,
+    onView: (PassageView) -> Unit,
+    onViewReleased: (PassageView) -> Unit,
+) {
+    val scroll = page.scroll
+    val maxHeight = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * MAX_HEIGHT).toDp() }
+    var view by remember { mutableStateOf<PassageView?>(null) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .verticalScroll(scroll)
+            .navigationBarsPadding(),
+    ) {
+        AndroidView(
+            factory = { context ->
+                PassageView(context, book.stream, page.excerpt, book.archive, textSizeSp, colors).apply {
+                    id = R.id.note
+                    this.listener = listener
+                    this.scroll = object : PassageView.Scroll {
+                        override val shownTop get() = scroll.value
+                        override val shownBottom get() = scroll.value + scroll.viewportSize
+                        override fun scrollBy(dy: Int) = scroll.dispatchRawDelta(dy.toFloat()).roundToInt()
+                    }
+                    view = this
+                    onView(this)
+                }
+            },
+            onRelease = { released ->
+                released.close()
+                onViewReleased(released)
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    // A document opens at what the link pointed at, once the sheet knows how far it scrolls.
+    LaunchedEffect(page, view) {
+        val laidOut = view ?: return@LaunchedEffect
+        if (page.placed) return@LaunchedEffect
+        snapshotFlow { scroll.maxValue }.first { it in 1 until Int.MAX_VALUE }
+        scroll.scrollTo(laidOut.scrollTo(page.excerpt.focus))
+        page.placed = true
+    }
+}
+
+/** The sheet takes at most this share of the screen's height. */
+private const val MAX_HEIGHT = 0.6f
