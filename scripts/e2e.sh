@@ -67,27 +67,12 @@ for book in "${books[@]}"; do put "$book" "$(basename "$book")"; done
 head -c 4096 /dev/urandom > "$out/damaged.epub"
 put "$out/damaged.epub" damaged.epub
 rm "$out/damaged.epub"
-# The Waste Land locked the way Adobe's DRM locks a book: its text encrypted, beside a rights file.
-python3 - corpus/idpf/wasteland.epub "$out/locked.epub" <<'EOF'
-import sys, zipfile
-
-source, target = sys.argv[1:]
-with zipfile.ZipFile(source) as book, zipfile.ZipFile(target, "w") as locked:
-    text = next(name for name in book.namelist() if name.endswith(".xhtml") and "nav" not in name)
-    for item in book.infolist():
-        locked.writestr(item, book.read(item))
-    locked.writestr("META-INF/encryption.xml", f"""<?xml version="1.0" encoding="UTF-8"?>
-<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#">
-  <enc:EncryptedData>
-    <enc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"/>
-    <enc:CipherData><enc:CipherReference URI="{text}"/></enc:CipherData>
-  </enc:EncryptedData>
-</encryption>
-""", zipfile.ZIP_DEFLATED)
-    locked.writestr("META-INF/rights.xml", '<adept:rights xmlns:adept="http://ns.adobe.com/adept"/>', zipfile.ZIP_DEFLATED)
-EOF
-put "$out/locked.epub" locked.epub
-rm "$out/locked.epub"
+# Books the corpus lacks, made from books it has: one locked by DRM, one with a see-through picture.
+python3 scripts/test-books.py "$out"
+for book in locked.epub see-through.epub; do
+  put "$out/$book" "$book"
+  rm "$out/$book"
+done
 
 # First start, before any book: the library's empty state.
 "$adb" shell am start -W -n "$package/app.quokka.MainActivity" >/dev/null
