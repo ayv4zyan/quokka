@@ -298,6 +298,9 @@ class BlockFactory(
     /** Width of the text column. */
     val measure = min(available, typography.maxMeasure)
 
+    /** How the column's prose is set: one decision for the whole column, so quotes and lists match the text around them. */
+    val setting = typography.setting(measure)
+
     /** Left edge of the text column. */
     val left = insets.left + typography.margin + (available - measure) / 2
     private val bookRtl = passage.book.metadata.direction == TextDirection.RTL
@@ -359,7 +362,14 @@ class BlockFactory(
     ): BlockLayout {
         val text = spans.spannable(styled, paint, lineHeight, lang)
         val width = box(nesting, rtl = false).second
-        val justified = style == Style.PROSE && align == Align.START
+        val wide = setting == LineSetting.JUSTIFIED
+        val justified = style == Style.PROSE && align == Align.START && wide
+        val hyphenation = when {
+            style != Style.PROSE -> Layout.HYPHENATION_FREQUENCY_NONE
+            wide -> Layout.HYPHENATION_FREQUENCY_FULL_FAST
+            // A short line keeps its words whole unless one would leave a gaping edge.
+            else -> Layout.HYPHENATION_FREQUENCY_NORMAL_FAST
+        }
         val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
             .setAlignment(
                 when (align) {
@@ -370,7 +380,7 @@ class BlockFactory(
             )
             .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
             .setBreakStrategy(if (style == Style.CODE) LineBreaker.BREAK_STRATEGY_SIMPLE else LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
-            .setHyphenationFrequency(if (style == Style.PROSE) Layout.HYPHENATION_FREQUENCY_FULL_FAST else Layout.HYPHENATION_FREQUENCY_NONE)
+            .setHyphenationFrequency(hyphenation)
             .setJustificationMode(
                 if (justified) LineBreaker.JUSTIFICATION_MODE_INTER_WORD else LineBreaker.JUSTIFICATION_MODE_NONE,
             )

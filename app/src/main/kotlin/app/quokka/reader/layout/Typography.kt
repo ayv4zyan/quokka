@@ -107,6 +107,12 @@ class Typography(
     val ornamentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colors.muted }
     val picturePaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
+    /** How wide an average character of running text is in the body face. */
+    private val characterWidth = body.measureText(RUNNING_TEXT) / RUNNING_TEXT.length
+
+    /** How prose is set in a column [width] pixels wide. */
+    fun setting(width: Int): LineSetting = LineSetting.of(width / characterWidth)
+
     /** Paint for headings of [level] 1 to 6; levels 4 to 6 look alike. */
     fun heading(level: Int): TextPaint = headings[(level - 1).coerceIn(0, headings.size - 1)]
 
@@ -128,5 +134,24 @@ class Typography(
 
     private companion object {
         val HEADING_SCALE = floatArrayOf(1.5f, 1.3f, 1.15f, 1f)
+
+        /** Ordinary prose, whose average character width stands for any book's. */
+        const val RUNNING_TEXT = "It was on a dreary night of November that I beheld the accomplishment of my toils."
+    }
+}
+
+/** How lines of prose are set: justified and hyphenated when a line holds enough characters, ragged-right otherwise. */
+enum class LineSetting {
+    JUSTIFIED,
+    RAGGED;
+
+    companion object {
+        /**
+         * Below this many characters a line has too few spaces to stretch: justification opens
+         * rivers, and hyphenation chops a word every other line.
+         */
+        const val MIN_JUSTIFIED_CHARACTERS = 34f
+
+        fun of(charactersPerLine: Float) = if (charactersPerLine >= MIN_JUSTIFIED_CHARACTERS) JUSTIFIED else RAGGED
     }
 }
