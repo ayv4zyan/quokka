@@ -49,7 +49,9 @@ internal class Spans(private val typography: Typography, private val pictures: P
      */
     fun spannable(styled: StyledText, paint: TextPaint, lineHeight: Int, lang: String?, block: Int, width: Int): Spannable {
         val text = SpannableString(styled.text)
-        val units = TextUnits(paint.textSize, xHeight(paint))
+        // Measured only for text that holds pictures, which are sized by it.
+        val units by lazy(LazyThreadSafetyMode.NONE) { TextUnits(paint.textSize, xHeight(paint)) }
+        val holdsPictures = styled.spans.any { it.style is InlineImage }
         for (span in styled.spans) {
             if (span.start >= span.end || span.start < 0 || span.end > styled.text.length) continue
             val android: Any = when (val style = span.style) {
@@ -87,7 +89,8 @@ internal class Spans(private val typography: Typography, private val pictures: P
             text.setSpan(android, span.start, span.end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         if (lang != null) text.setSpan(LocaleSpan(Locale.forLanguageTag(lang)), 0, text.length, Spannable.SPAN_INCLUSIVE_INCLUSIVE)
-        text.setSpan(LineHeight(lineHeight, roomAround = paint.textSize * 0.15f), 0, text.length, Spannable.SPAN_INCLUSIVE_INCLUSIVE)
+        val height = if (holdsPictures) LineHeight(lineHeight, roomAround = paint.textSize * 0.15f) else LineHeightSpan.Standard(lineHeight)
+        text.setSpan(height, 0, text.length, Spannable.SPAN_INCLUSIVE_INCLUSIVE)
         return text
     }
 
@@ -100,9 +103,9 @@ internal class Spans(private val typography: Typography, private val pictures: P
 }
 
 /**
- * Every line is [height] pixels tall, so a superscript never makes one line taller than the others;
- * only a picture taller than the line, as a formula with a fraction, makes its line taller, with
- * [roomAround] pixels of air above and below it.
+ * Every line of text that holds pictures is [height] pixels tall, as every other line is, so a
+ * superscript never makes one line taller than the others; only a picture taller than the line, as
+ * a formula with a fraction, makes its line taller, with [roomAround] pixels of air above and below it.
  */
 internal class LineHeight(private val height: Int, private val roomAround: Float) : LineHeightSpan {
     private val standard = LineHeightSpan.Standard(height)
