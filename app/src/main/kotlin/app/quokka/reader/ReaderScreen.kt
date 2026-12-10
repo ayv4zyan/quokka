@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.fadeIn
@@ -108,6 +109,8 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     val exploring = touchExplorationEnabled()
     LaunchedEffect(exploring) { chrome.pinned = exploring }
     SystemBars(shown = chrome.shown)
+    // The book's lines are laid out: what starting the app, or opening a book, waited for.
+    ReportDrawnWhen { chrome.ready }
     // Back undoes a jump first, then hides the chrome, then leaves the book: the handler added last runs first.
     ChromeBackHandler(chrome)
     BackHandler(enabled = jumpedAway) { view?.goBack() }

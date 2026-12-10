@@ -1,5 +1,6 @@
 package app.quokka.library
 
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -76,6 +77,7 @@ import app.quokka.readingTime
 @Composable
 fun LibraryScreen(shelf: Shelf, grid: LazyGridState, onOpen: (Shelved) -> Unit, onAdd: () -> Unit, modifier: Modifier = Modifier) {
     val state by shelf.state.collectAsState()
+    ReportDrawnWhen { state.books != null }
     var held by remember { mutableStateOf<Shelved?>(null) }
     val context = LocalContext.current
 
