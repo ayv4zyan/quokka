@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -38,6 +39,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.quokka.R
+import app.quokka.reader.access.touchExplorationEnabled
 import app.quokka.engine.position.Excerpt
 import app.quokka.library.OpenBook
 import app.quokka.reader.layout.Typography
@@ -226,6 +228,14 @@ private fun Page(
         snapshotFlow { scroll.maxValue }.first { it in 1 until Int.MAX_VALUE }
         scroll.scrollTo(laidOut.scrollTo(page.focus))
         page.placed = true
+    }
+    // With TalkBack, the note is read as it opens, from where it opened.
+    val exploring = touchExplorationEnabled()
+    LaunchedEffect(page, view, exploring) {
+        val laidOut = view ?: return@LaunchedEffect
+        if (!exploring) return@LaunchedEffect
+        while (!laidOut.isLaidOut || !page.placed) withFrameNanos { }
+        laidOut.readFrom(page.focus)
     }
 }
 

@@ -29,6 +29,13 @@ class SegmentsTest {
     }
 
     @Test
+    fun theWordACursorRestsOnIsWhole() {
+        assertEquals("dark", segments.at(Granularity.WORD, 10).text())
+        assertEquals("dark", segments.at(Granularity.WORD, 13).text())
+        assertNull(segments.at(Granularity.WORD, 14))
+    }
+
+    @Test
     fun charactersKeepClustersWhole() {
         val accented = Segments("été", Locale.FRENCH, intArrayOf(0))
         assertEquals(Segment(0, 2), accented.following(Granularity.CHARACTER, 0))

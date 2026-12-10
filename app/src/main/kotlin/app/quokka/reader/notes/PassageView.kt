@@ -10,15 +10,19 @@ import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
+import androidx.core.view.ViewCompat
 import app.quokka.engine.epub.EpubArchive
 import app.quokka.engine.model.BlockRange
-import app.quokka.engine.model.Image
 import app.quokka.engine.position.Excerpt
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
 import app.quokka.engine.position.excerptFor
 import app.quokka.reader.layout.BlockFactory
+import app.quokka.reader.access.ReadingAccess
+import app.quokka.reader.access.ReadingSurface
 import app.quokka.reader.layout.BlockLayout
+import app.quokka.reader.layout.LinkFollower
+import app.quokka.reader.layout.LinkSpan
 import app.quokka.reader.layout.Pictures
 import app.quokka.reader.layout.Tap
 import app.quokka.reader.layout.Typography
@@ -30,6 +34,7 @@ import app.quokka.reader.selection.SelectionSurface
 import app.quokka.reader.selection.TextRange
 import app.quokka.reader.selection.TextSelection
 import app.quokka.reader.selection.caret
+import app.quokka.reader.selection.languageOf
 import app.quokka.reader.viewport.Viewport
 import app.quokka.style.FaceFonts
 import java.util.Locale
@@ -52,7 +57,7 @@ class PassageView(
     private val textSizeSp: Float,
     private var colors: Typography.Colors,
     private var fonts: FaceFonts,
-) : View(context) {
+) : View(context), LinkFollower {
     interface Listener {
         /** A note, or a document outside the reading order, that the passage links to. */
         fun onExcerpt(excerpt: Excerpt)
@@ -124,11 +129,33 @@ class PassageView(
         },
     )
 
+    /** The passage as TalkBack reads it; the sheet scrolls it. */
+    private val access = ReadingAccess(
+        this,
+        object : ReadingSurface {
+            override val count get() = blocks.size
+            override fun layout(index: Int) = blocks[index]
+            override fun topOf(index: Int) = tops[index]
+            override fun hit(y: Int) = blockAt(y).let { Viewport.Hit(it, y - tops[it]) }
+            override val shown get() = blocks.indices
+            override val readingTop = 0
+            override val readingBottom get() = height
+            override fun locale(index: Int): Locale = excerpt.languageOf(index)?.let(Locale::forLanguageTag) ?: Locale.getDefault()
+            override fun perform(tap: Tap, index: Int) = this@PassageView.perform(tap, index)
+            override val selected get() = selection.range
+            override fun select(range: TextRange?) = if (range == null) clearSelection() else selection.select(range)
+            override val scrolls = false
+            override fun scroll(dy: Int) = 0
+            override fun canScroll(forward: Boolean) = false
+        },
+    )
+
     init {
-        contentDescription = (0 until excerpt.size).map { excerpt.block(it) }
-            .joinToString("\n\n") { if (it is Image) it.alt else it.plainText() }
-            .trim()
+        ViewCompat.setAccessibilityDelegate(this, access)
     }
+
+    /** Moves TalkBack's focus to block [index], where the passage opened. */
+    fun readFrom(index: Int) = access.focusFrom(index)
 
     /** Where block [index] starts, in pixels from the passage's top. */
     fun topOf(index: Int): Int = tops[index.coerceIn(0, tops.size - 1)]
@@ -212,6 +239,7 @@ class PassageView(
         blocks = Array(excerpt.size) { factory.layout(it) }
         tops = IntArray(blocks.size + 1)
         for (i in blocks.indices) tops[i + 1] = tops[i] + blocks[i].height
+        access.reset()
     }
 
     /** The block at row [y], the first or last one beyond the passage's ends. */
@@ -233,6 +261,9 @@ class PassageView(
         selection.drawHandles(canvas)
     }
 
+    /** A finger exploring the passage with TalkBack on. */
+    override fun dispatchHoverEvent(event: MotionEvent) = access.hover(event) || super.dispatchHoverEvent(event)
+
     @SuppressLint("ClickableViewAccessibility") // Taps call performClick from the gesture detector.
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (typography == null) return false
@@ -247,7 +278,12 @@ class PassageView(
             return
         }
         val index = blockAt(y.roundToInt())
-        when (val tap = blocks[index].tap(x, y.roundToInt() - tops[index], tapSlop)) {
+        blocks[index].tap(x, y.roundToInt() - tops[index], tapSlop)?.let { perform(it, index) }
+    }
+
+    /** Does what a tap on block [index] reaching [tap] does. */
+    private fun perform(tap: Tap, index: Int) {
+        when (tap) {
             is Tap.Jump -> follow(tap.range, note = false, index)
             is Tap.Note -> follow(tap.range, note = true, index)
             is Tap.Web -> listener?.onExternalLink(tap.url)
@@ -257,9 +293,12 @@ class PassageView(
                 listener?.onPicture(OpenPicture(Viewable.Drawing(wide), tap.table.plainText(), inWindow(tap.bounds, index)))
             }
             // A note's passage ends with its text, never with the book's finish card.
-            is Tap.Library, null -> Unit
+            is Tap.Library -> Unit
         }
     }
+
+    /** TalkBack followed a link it found in the passage. */
+    override fun follow(link: LinkSpan) = perform(link.tap, link.block)
 
     /** [bounds] in block [index], moved into the window. */
     private fun inWindow(bounds: RectF, index: Int): RectF {

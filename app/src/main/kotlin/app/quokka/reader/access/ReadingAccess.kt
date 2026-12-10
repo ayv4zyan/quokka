@@ -121,6 +121,16 @@ internal class ReadingAccess(private val host: View, private val surface: Readin
         invalidateRoot()
     }
 
+    /** Moves TalkBack's focus to the first thing block [index], or a block after it, reads: where a note that just opened starts. */
+    fun focusFrom(index: Int) {
+        for (block in index until surface.count) {
+            val item = surface.layout(block).readables.indexOfFirst { it.isTopLevel }
+            if (item < 0) continue
+            getAccessibilityNodeProvider(host).performAction(idOf(block, item), AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+            return
+        }
+    }
+
     /** Hover events from the host: a finger exploring the page. */
     fun hover(event: MotionEvent): Boolean {
         lastHover = SystemClock.uptimeMillis()
@@ -513,8 +523,7 @@ internal class ReadingAccess(private val host: View, private val surface: Readin
     private fun selectAtCursor(id: Int, placed: Placed, text: Readable.Text): Boolean {
         val content = textOf(text).toString()
         val word = if (id == cursorNode && cursor >= 0) {
-            val segments = segments ?: Segments(content, surface.locale(placed.index), lineStarts(text))
-            segments.preceding(Granularity.WORD, cursor)?.takeIf { it.end == cursor } ?: segments.following(Granularity.WORD, cursor)
+            (segments ?: Segments(content, surface.locale(placed.index), lineStarts(text))).at(Granularity.WORD, cursor)
         } else {
             null
         }

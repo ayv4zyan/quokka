@@ -3,7 +3,6 @@ package app.quokka.reader
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
@@ -50,6 +49,7 @@ import app.quokka.R
 import app.quokka.engine.position.Excerpt
 import app.quokka.engine.position.Position
 import app.quokka.library.OpenBook
+import app.quokka.reader.access.touchExplorationEnabled
 import app.quokka.reader.chrome.ChromeState
 import app.quokka.reader.chrome.Progress
 import app.quokka.reader.chrome.ReaderChrome
@@ -105,7 +105,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     val search = remember(book) { SearchState(book.stream) { book.search } }
     var styleOpen by rememberSaveable { mutableStateOf(false) }
 
-    val exploring = touchExploration()
+    val exploring = touchExplorationEnabled()
     LaunchedEffect(exploring) { chrome.pinned = exploring }
     SystemBars(shown = chrome.shown)
     // Back undoes a jump first, then hides the chrome, then leaves the book: the handler added last runs first.
@@ -370,20 +370,6 @@ private fun ChromeBackHandler(chrome: ChromeState) {
             throw e
         }
     }
-}
-
-/** Whether TalkBack, or another service that explores the screen by touch, is on. */
-@Composable
-private fun touchExploration(): Boolean {
-    val context = LocalContext.current
-    val manager = remember(context) { checkNotNull(context.getSystemService(AccessibilityManager::class.java)) }
-    var on by remember(manager) { mutableStateOf(manager.isTouchExplorationEnabled) }
-    DisposableEffect(manager) {
-        val listener = AccessibilityManager.TouchExplorationStateChangeListener { on = it }
-        manager.addTouchExplorationStateChangeListener(listener)
-        onDispose { manager.removeTouchExplorationStateChangeListener(listener) }
-    }
-    return on
 }
 
 /** "Opening your book…", shown only if copying or converting a book takes long enough to notice. */

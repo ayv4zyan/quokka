@@ -103,8 +103,16 @@ object Noting {
         settled(view)
     }
 
-    /** What the note's view says to TalkBack: its text. */
-    fun text(note: PassageView): String = onMain { note.contentDescription.toString() }
+    /** What the note on screen says to TalkBack: its blocks' text, one after another. */
+    fun text(): String {
+        val passage = Device.waitFor {
+            Device.instrumentation.uiAutomation.rootInActiveWindow
+                ?.findAccessibilityNodeInfosByViewId("app.quokka.reader:id/note")?.firstOrNull()
+                ?.takeIf { it.childCount > 0 }
+        }
+        return (0 until passage.childCount).mapNotNull { passage.getChild(it) }
+            .joinToString("\n\n") { (it.text ?: it.contentDescription).toString() }
+    }
 
     /** The middle of character [offset] of block [index] of [note], on screen. */
     fun centerOf(note: PassageView, index: Int, offset: Int): PointF = onMain {

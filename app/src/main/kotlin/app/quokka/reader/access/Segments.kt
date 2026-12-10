@@ -29,6 +29,9 @@ class Segments(private val text: String, private val locale: Locale, private val
         return Segment(previous.start, minOf(previous.end, offset))
     }
 
+    /** The segment [offset] is in or at the end of, as the word a cursor rests on; null between segments. */
+    fun at(granularity: Granularity, offset: Int): Segment? = of(granularity).firstOrNull { offset in it.start..it.end }
+
     private fun of(granularity: Granularity) = cache.getOrPut(granularity) {
         when (granularity) {
             Granularity.CHARACTER -> broken(BreakIterator.getCharacterInstance(locale)) { true }

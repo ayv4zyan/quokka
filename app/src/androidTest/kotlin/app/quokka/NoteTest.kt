@@ -31,7 +31,7 @@ class NoteTest {
         Noting.tap(view, ref)
         val (sheet, note) = Noting.sheet()
         val place = settled(view)
-        val text = Noting.text(note)
+        val text = Noting.text()
         assertTrue(text, text.startsWith("1 According to the usual nomenclature, the branch flowing S.W. is called the Chattooga"))
         assertTrue("The sheet covers the reference", sheet.visibleBounds.top > onMain { view.centerOf(ref.at) }!!.y)
         screenshot("note-aside")
@@ -50,7 +50,7 @@ class NoteTest {
         val three = Noting.find(view.book!!) { style, label -> style is NoteRef && label == "[3]" }
         Noting.tap(view, three)
         var (sheet, note) = Noting.sheet()
-        val text = Noting.text(note)
+        val text = Noting.text()
         assertTrue(text, text.startsWith("N.B.—This ratio"))
         screenshot("note-footnote")
 
@@ -64,7 +64,7 @@ class NoteTest {
         Noting.tap(view, four)
         note = Noting.sheet().second
         val here = settled(view)
-        val link = Noting.text(note).indexOf("p. 76")
+        val link = Noting.text().indexOf("p. 76")
         assertTrue(link >= 0)
         val target = Noting.centerOf(note, 0, link + 2)
         ui.click(target.x.toInt(), target.y.toInt())
@@ -86,7 +86,7 @@ class NoteTest {
         Noting.tap(view, ref)
         val note = Noting.sheet().second
         // Without its own "[1]", which only leads back.
-        assertEquals("Readium 0.19 update adds MathML support", Noting.text(note))
+        assertEquals("Readium 0.19 update adds MathML support", Noting.text())
         screenshot("note-endnote")
         ui.pressBack()
         Noting.sheetGone()
@@ -134,7 +134,7 @@ class NoteTest {
         val ref = Noting.find(view.book!!) { style, label -> style is NoteRef && style.target.stream == Stream.NOTES && label == "1" }
         Noting.tap(view, ref)
         val note = Noting.sheet().second
-        val word = Noting.text(note).indexOf("nomenclature")
+        val word = Noting.text().indexOf("nomenclature")
         val middle = Noting.centerOf(note, 0, word + 5)
         Device.longPress(middle.x, middle.y)
 

@@ -9,6 +9,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +49,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -64,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quokka.QuokkaApp
 import app.quokka.R
+import app.quokka.reader.access.touchExplorationEnabled
 import app.quokka.dictionary.DictionaryEntry
 import app.quokka.dictionary.Lookup
 import app.quokka.dictionary.PartOfSpeech
@@ -180,11 +184,15 @@ private fun SheetScaffold(
     // The last content stays on the sheet while it slides away.
     var shown by remember { mutableStateOf(content) }
     val latest by rememberUpdatedState(content)
+    // With TalkBack, the sheet takes its focus as it opens, so the reader hears it, as a dialog would be heard.
+    val exploring = touchExplorationEnabled()
+    val first = remember { FocusRequester() }
     LaunchedEffect(content) {
         if (content != null) {
             shown = content
             snapshotFlow { sheet.hasExpandedState }.first { it }
             sheet.expand()
+            if (exploring) first.requestFocus()
         } else {
             sheet.hide()
         }
@@ -208,7 +216,7 @@ private fun SheetScaffold(
     BackHandler(enabled = content != null, onBack = onDismiss)
 
     BottomSheetScaffold(
-        sheetContent = { shown?.let { SheetBody(it, { action -> onAction(it, action) }, { app -> onApp(it, app) }) } },
+        sheetContent = { shown?.let { SheetBody(it, first, { action -> onAction(it, action) }, { app -> onApp(it, app) }) } },
         scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheet),
         sheetPeekHeight = 0.dp,
         sheetShadowElevation = 8.dp,
@@ -220,7 +228,7 @@ private fun SheetScaffold(
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun SheetBody(content: SheetContent, onAction: (Action) -> Unit, onApp: (TextApp) -> Unit) {
+private fun SheetBody(content: SheetContent, first: FocusRequester, onAction: (Action) -> Unit, onApp: (TextApp) -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -230,8 +238,10 @@ private fun SheetBody(content: SheetContent, onAction: (Action) -> Unit, onApp: 
             .navigationBarsPadding()
             .padding(bottom = 8.dp),
     ) {
-        if (content.defines) Definition(content.selection.text, content.lookup)
-        ActionRow(content.plan.actions, onAction)
+        // The sheet's first thing is where its focus goes: the word looked up, or else the first action.
+        val lead = Modifier.focusRequester(first)
+        if (content.defines) Definition(content.selection.text, content.lookup, lead.focusable())
+        ActionRow(content.plan.actions, onAction, if (content.defines) Modifier else lead)
         if (content.apps.others.isNotEmpty()) {
             HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
             for (app in content.apps.others) {
@@ -248,24 +258,24 @@ private fun SheetBody(content: SheetContent, onAction: (Action) -> Unit, onApp: 
 
 /** The definition: the likeliest entry's top senses, the other entries in a line each, and the rest a tap away. */
 @Composable
-private fun Definition(query: String, lookup: Lookup?) {
+private fun Definition(query: String, lookup: Lookup?, lead: Modifier) {
     if (lookup == null) {
         Text(
             stringResource(R.string.no_definition, query),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).testTag("no-definition"),
+            modifier = lead.padding(horizontal = 24.dp, vertical = 8.dp).testTag("no-definition"),
         )
         return
     }
     var expanded by remember(lookup) { mutableStateOf(false) }
-    val lead = lookup.entries.first()
+    val likeliest = lookup.entries.first()
     val others = lookup.entries.drop(1)
-    val compact = lead.compactSenses()
+    val compact = likeliest.compactSenses()
     Column(Modifier.fillMaxWidth().animateContentSize().padding(horizontal = 24.dp)) {
-        Text(lead.headword, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("headword"))
+        Text(likeliest.headword, style = MaterialTheme.typography.headlineSmall, modifier = lead.testTag("headword"))
         if (expanded) {
-            Senses(lead, examples = true)
+            Senses(likeliest, examples = true)
             for (entry in others) {
                 Spacer(Modifier.height(16.dp))
                 Text(entry.headword, style = MaterialTheme.typography.titleLarge)
@@ -284,7 +294,7 @@ private fun Definition(query: String, lookup: Lookup?) {
             }
             for (entry in others) OtherEntry(entry)
         }
-        if (others.isNotEmpty() || lead.senses.size > compact.size || lead.senses.any { it.examples.isNotEmpty() }) {
+        if (others.isNotEmpty() || likeliest.senses.size > compact.size || likeliest.senses.any { it.examples.isNotEmpty() }) {
             TextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("more-meanings")) {
                 Text(stringResource(if (expanded) R.string.fewer_meanings else R.string.more_meanings))
             }
@@ -350,11 +360,11 @@ private fun OtherEntry(entry: DictionaryEntry) {
 }
 
 @Composable
-private fun ActionRow(actions: List<Action>, onAction: (Action) -> Unit) {
+private fun ActionRow(actions: List<Action>, onAction: (Action) -> Unit, lead: Modifier) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        for (action in actions) {
+        for ((i, action) in actions.withIndex()) {
             Column(
-                Modifier
+                (if (i == 0) lead else Modifier)
                     .weight(1f)
                     .clip(MaterialTheme.shapes.large)
                     .clickable(role = Role.Button) { onAction(action) }
