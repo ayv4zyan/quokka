@@ -106,6 +106,63 @@ internal class TextBuilder {
         add(StyledText.OBJECT_REPLACEMENT.toString(), style)
     }
 
+    /**
+     * Cuts a heading's text into its words and the illustration it holds. A paragraph of the
+     * heading (text between blank lines) that holds a picture is the illustration, cut further into
+     * each picture and the caption around it; those pieces are marked true. Null when the heading
+     * holds no illustration or has no words besides it, so it stays whole.
+     */
+    fun splitIllustration(): List<Pair<TextBuilder, Boolean>>? {
+        val paragraphs = mutableListOf<Pair<Int, Int>>()
+        var start = 0
+        var i = 0
+        while (i < text.length) {
+            if (text[i] == '\n' && text.getOrNull(i + 1) == '\n') {
+                paragraphs += start to i
+                while (i < text.length && text[i] == '\n') i++
+                start = i
+            } else {
+                i++
+            }
+        }
+        paragraphs += start to text.length
+
+        val pieces = mutableListOf<Pair<TextBuilder, Boolean>>()
+        var words: Pair<Int, Int>? = null
+        for ((from, to) in paragraphs) {
+            val pictures = images.filter { it.offset in from until to }
+            if (pictures.isEmpty()) {
+                words = (words?.first ?: from) to to
+                continue
+            }
+            words?.let { pieces += slice(it.first, it.second) to false }
+            words = null
+            var cut = from
+            for (picture in pictures) {
+                pieces += slice(cut, picture.offset) to true
+                pieces += slice(picture.offset, picture.offset + 1) to true
+                cut = picture.offset + 1
+            }
+            pieces += slice(cut, to) to true
+        }
+        words?.let { pieces += slice(it.first, it.second) to false }
+        val kept = pieces.filter { (piece, _) -> piece.hasText() || piece.images.isNotEmpty() }
+        if (kept.none { it.second } || kept.none { !it.second }) return null
+        return kept
+    }
+
+    private fun slice(from: Int, to: Int): TextBuilder {
+        val piece = TextBuilder()
+        piece.text.append(text, from, to)
+        for ((start, end, style) in runs) {
+            val s = maxOf(start, from)
+            val e = minOf(end, to)
+            if (s < e) piece.runs += Triple(s - from, e - from, style)
+        }
+        for (image in images) if (image.offset in from until to) piece.images += image.copy(offset = image.offset - from)
+        return piece
+    }
+
     private fun addWord(word: String, style: RunStyle) {
         flushSpace(style, word.codePointAt(0))
         add(word, style)

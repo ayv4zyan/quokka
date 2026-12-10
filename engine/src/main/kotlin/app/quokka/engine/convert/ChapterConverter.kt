@@ -438,7 +438,18 @@ internal class ChapterConverter(
         owner = null
         if (current.isEmpty) return
 
-        val nesting = context.nesting.copy(marker = takeMarker(context))
+        var nesting = context.nesting.copy(marker = takeMarker(context))
+        // A heading can hold the chapter's illustration and its caption, set apart from its words
+        // by a blank line. They are not the heading's words: the pictures and captions come first.
+        val pieces = context.headingLevel?.let { current.splitIllustration() } ?: listOf(current to false)
+        for ((piece, illustration) in pieces) {
+            emitText(piece, context, nesting, illustration)
+            nesting = nesting.copy(marker = null)
+        }
+    }
+
+    /** Emits the block built in [current]; [caption] marks the caption of a heading's illustration. */
+    private fun emitText(current: TextBuilder, context: Context, nesting: Nesting, caption: Boolean) {
         if (!current.hasText()) {
             val images = current.pendingImages()
             if (images.isEmpty()) {
@@ -457,18 +468,18 @@ internal class ChapterConverter(
 
         val blockLang = context.lang
         val lang = blockLang?.takeIf { !TextBuilder.sameLanguage(it, bookLanguage) }
+        val headingBase = RunStyle(bold = true, italic = context.style.italic, smallCaps = context.style.smallCaps)
         val block: Block = when {
             context.style.preformatted -> Preformatted(current.build(blockLang = blockLang), nesting)
-            context.headingLevel != null -> {
-                val base = RunStyle(bold = true, italic = context.style.italic, smallCaps = context.style.smallCaps)
-                Heading(context.headingLevel, current.build(base, blockLang), lang, nesting)
-            }
+            caption -> Paragraph(current.build(headingBase, blockLang), context.style.align.toAlign(), lang, nesting)
+            context.headingLevel != null -> Heading(context.headingLevel, current.build(headingBase, blockLang), lang, nesting)
             else -> {
                 val text = current.build(blockLang = blockLang)
                 if (isSceneBreakText(text.text)) SceneBreak(nesting) else Paragraph(text, context.style.align.toAlign(), lang, nesting)
             }
         }
-        emit(block, context.stream, if (block is Paragraph) ownerFontSize else null)
+        // A caption keeps its heading's text size, which must not make it a heading again.
+        emit(block, context.stream, if (block is Paragraph && !caption) ownerFontSize else null)
     }
 
     private fun takeMarker(context: Context): ListMarker? {

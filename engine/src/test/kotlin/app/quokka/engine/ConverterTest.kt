@@ -230,6 +230,45 @@ class ConverterTest {
     }
 
     @Test
+    fun `a heading's illustration and its caption are set apart, and the contents name the heading alone`() {
+        // As Project Gutenberg's Pride and Prejudice: the picture and its caption sit in the heading,
+        // and the navigation labels were made from the heading's whole text.
+        val epub = epub3(
+            "ch.xhtml" to """
+                <h2 id="two"><img alt="" src="head.png"/><span class="caption">I hope he will like it.</span><br/><br/>CHAPTER II.</h2>
+                <p>Text.</p>
+                <h2 id="three"><img alt="" src="head.png"/><br/><span class="caption">“On the Stairs.”</span><br/><br/>CHAPTER III.<br/><br/>The Visit</h2>
+                <p>Text.</p>
+                <h2 id="four"><img alt="" src="head.png"/><br/>The Ball<br/><br/>CHAPTER IV.</h2>
+                <p>Text.</p>
+                <h2 id="five"><img alt="" src="star.png"/> CHAPTER V.</h2>
+                <p>Text.</p>""",
+            css = "h2 { font-size: 1.5em; font-weight: bold; text-align: center }",
+            nav = """<nav epub:type="toc"><ol>
+                <li><a href="ch.xhtml#two">I hope he will like it. CHAPTER II.</a></li>
+                <li><a href="ch.xhtml#three">“On the Stairs.” CHAPTER III. The Visit</a></li>
+                <li><a href="ch.xhtml#four">Chapter Four: The Ball</a></li>
+                <li><a href="ch.xhtml#five">CHAPTER V.</a></li>
+            </ol></nav>""",
+        ).file("OEBPS/head.png", byteArrayOf(1)).file("OEBPS/star.png", byteArrayOf(2))
+        val book = epub.convert()
+        val blocks = book.chapters.single().blocks
+        val picture = Image("OEBPS/head.png")
+        assertEquals(picture, blocks[0])
+        assertEquals(Paragraph(StyledText("I hope he will like it."), Align.CENTER), blocks[1])
+        assertEquals(Heading(2, StyledText("CHAPTER II.")), blocks[2])
+        assertEquals(listOf(picture, Paragraph(StyledText("“On the Stairs.”"), Align.CENTER)), blocks.subList(4, 6))
+        // Words apart from the picture stay one heading, blank line and all.
+        assertEquals(Heading(2, StyledText("CHAPTER III.\n\nThe Visit")), blocks[6])
+        assertEquals(listOf(picture, Paragraph(StyledText("The Ball"), Align.CENTER), Heading(2, StyledText("CHAPTER IV."))), blocks.subList(8, 11))
+        // A picture on the heading's own line is part of it.
+        assertEquals("${StyledText.OBJECT_REPLACEMENT} CHAPTER V.", assertIs<Heading>(blocks[12]).text.text)
+        // A label that only repeats the whole heading loses the caption; one the book wrote itself stays.
+        assertEquals(listOf("CHAPTER II.", "CHAPTER III. The Visit", "Chapter Four: The Ball", "CHAPTER V."), book.toc.map { it.title })
+        assertEquals(listOf(0, 4, 8, 12), book.toc.map { it.target?.start })
+    }
+
+    @Test
     fun `missing images are dropped`() {
         assertEquals(listOf("text"), texts(blocks("<p><img src=\"nope.png\"/></p><p>text</p>")))
     }

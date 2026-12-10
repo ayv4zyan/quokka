@@ -17,6 +17,7 @@ import app.quokka.engine.model.ExternalTarget
 import app.quokka.engine.model.Fallback
 import app.quokka.engine.model.Heading
 import app.quokka.engine.model.Image
+import app.quokka.engine.model.InlineImage
 import app.quokka.engine.model.InternalTarget
 import app.quokka.engine.model.Link
 import app.quokka.engine.model.NoteRef
@@ -176,7 +177,23 @@ object EpubConverter {
             target?.let { range -> chapters.getOrNull(range.chapter)?.blocks?.firstOrNull { it is Heading }?.plainText() }.orEmpty()
         }
         if (title.isBlank()) return if (children.isEmpty()) null else TocEntry(children.first().title, target ?: children.first().target, children)
-        return TocEntry(title.replace(Regex("\\s+"), " ").trim(), target, children)
+        return TocEntry(withoutCaption(oneLine(title), target, chapters), target, children)
+    }
+
+    private fun oneLine(text: String) = text.replace(StyledText.OBJECT_REPLACEMENT, ' ').replace(Regex("\\s+"), " ").trim()
+
+    /**
+     * A label made from the whole text of a heading that held an illustration repeats the
+     * illustration's caption. When the label is exactly the text of the blocks it points to, and
+     * those are one heading with its illustration, the heading alone names the section.
+     */
+    private fun withoutCaption(title: String, target: BlockRange?, chapters: List<Chapter>): String {
+        if (target == null || target.stream != Stream.MAIN) return title
+        val blocks = chapters[target.chapter].blocks.subList(target.start, target.end)
+        val heading = blocks.singleOrNull { it is Heading } ?: return title
+        val pictured = blocks.any { block -> block is Image || block is Paragraph && block.text.spans.any { it.style is InlineImage } }
+        if (!pictured || oneLine(blocks.joinToString(" ") { it.plainText() }) != title) return title
+        return oneLine(heading.plainText())
     }
 
     private fun tocFromHeadings(chapters: List<Chapter>): List<TocEntry> = chapters.filter { it.linear }.mapNotNull { chapter ->
