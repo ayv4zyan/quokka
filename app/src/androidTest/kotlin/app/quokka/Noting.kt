@@ -5,15 +5,18 @@ import android.graphics.Rect
 import android.os.SystemClock
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
 import app.quokka.Device.onMain
 import app.quokka.Device.settled
 import app.quokka.Device.ui
 import app.quokka.engine.model.Book
 import app.quokka.engine.model.Paragraph
 import app.quokka.engine.model.SpanStyle
+import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
 import app.quokka.reader.ReaderView
+import app.quokka.reader.chrome.TAG_BAR
 import app.quokka.reader.notes.PassageView
 
 /** Notes and the sheet they open in, reached the way a reader does: by tapping the text. */
@@ -77,6 +80,28 @@ object Noting {
 
     /** A hidden sheet keeps its last page below the screen; a short note shows only a line or two above its bottom. */
     private fun shown(bounds: Rect) = !bounds.isEmpty && bounds.height() > Device.px(18f)
+
+    /**
+     * Whether the reader's chrome is up, once it has settled. The system bars come and go with it,
+     * and unlike its bottom bar, a sheet never covers the status bar.
+     */
+    fun chromeShown(): Boolean {
+        SystemClock.sleep(600)
+        return Device.statusBarVisible()
+    }
+
+    /** Shows the line holding [at] at the top, with nothing for back to undo, and the chrome up. */
+    fun showWithChrome(view: ReaderView, at: Position) {
+        onMain {
+            while (view.goBack()) Unit
+            view.restore(Locators.locate(view.book!!, at))
+        }
+        settled(view)
+        // A short drag back down the page, as a reader looks back, brings the chrome.
+        if (!chromeShown()) ui.swipe(ui.displayWidth / 2, ui.displayHeight / 3, ui.displayWidth / 2, ui.displayHeight / 3 + ui.displayHeight / 10, 40)
+        check(ui.wait(Until.hasObject(By.res(TAG_BAR)), 5_000)) { "The chrome never came" }
+        settled(view)
+    }
 
     /** What the note's view says to TalkBack: its text. */
     fun text(note: PassageView): String = onMain { note.contentDescription.toString() }

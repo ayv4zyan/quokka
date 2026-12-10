@@ -153,6 +153,41 @@ class NoteTest {
         assertFalse(onMain { note.isAttachedToWindow && note.selected != null })
     }
 
+    @Test
+    fun aNoteTapLeavesTheChromeAndBackClosesTheNoteBeforeTheChrome() {
+        openFromAnotherApp(Books.GEORGIA)
+        val view = reader(Books.GEORGIA_TITLE)
+        val ref = Noting.find(view.book!!) { style, label -> style is NoteRef && style.target.stream == Stream.NOTES && label == "1" }
+        Noting.showWithChrome(view, ref.at)
+        val center = checkNotNull(onMain { view.centerOf(ref.at) })
+        ui.click(center.x.toInt(), center.y.toInt())
+        Noting.sheet()
+        assertTrue("The note tap toggled the chrome", Noting.chromeShown())
+        screenshot("note-over-chrome")
+
+        // Back closes the note first; the next back hides the chrome.
+        ui.pressBack()
+        Noting.sheetGone()
+        assertTrue("Back hid the chrome before the note", Noting.chromeShown())
+        ui.pressBack()
+        assertFalse("Back left the chrome up", Noting.chromeShown())
+    }
+
+    @Test
+    fun aTapOnTheTextClosesANoteAndLeavesTheChrome() {
+        openFromAnotherApp(Books.GEORGIA)
+        val view = reader(Books.GEORGIA_TITLE)
+        val ref = Noting.find(view.book!!) { style, label -> style is NoteRef && style.target.stream == Stream.NOTES && label == "1" }
+        Noting.showWithChrome(view, ref.at)
+        val center = checkNotNull(onMain { view.centerOf(ref.at) })
+        ui.click(center.x.toInt(), center.y.toInt())
+        Noting.sheet()
+        // Plain text, a line below the reference.
+        ui.click(ui.displayWidth / 2, center.y.toInt() + Device.px(18f * 1.5f * 3).toInt())
+        Noting.sheetGone()
+        assertTrue("The tap that closed the note toggled the chrome", Noting.chromeShown())
+    }
+
     /** Waits for the sheet to show a page other than [page]'s. */
     private fun waitForAnotherNote(page: PassageView): PassageView {
         repeat(50) {

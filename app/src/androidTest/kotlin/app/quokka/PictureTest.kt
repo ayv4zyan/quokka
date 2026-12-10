@@ -139,6 +139,24 @@ class PictureTest {
         assertNull("A table that fits opened", ui.findObject(By.res("picture-viewer")))
     }
 
+    @Test
+    fun aPictureTapLeavesTheChromeAndBackClosesThePictureBeforeTheChrome() {
+        openFromAnotherApp(Books.PRIDE)
+        val view = reader(Books.PRIDE_TITLE)
+        val (at, _) = illustration(view)
+        Noting.showWithChrome(view, at)
+        val top = checkNotNull(onMain { view.lineTopOf(at) })
+        ui.click(ui.displayWidth / 2, top + ui.displayHeight / 6)
+        viewer()
+        still()
+
+        ui.pressBack()
+        viewerGone()
+        assertTrue("The picture tap or back toggled the chrome", Noting.chromeShown())
+        ui.pressBack()
+        assertTrue("Back left the chrome up", !Noting.chromeShown())
+    }
+
     /** The first table in the reading stream that passes [accept], and its plain text. */
     private fun table(view: ReaderView, accept: (Table) -> Boolean): Pair<Position, String> {
         val stream = ReadingStream(view.book!!)
