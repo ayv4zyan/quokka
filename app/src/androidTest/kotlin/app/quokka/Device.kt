@@ -76,6 +76,12 @@ object Device {
         error("The reader never showed \"$title\"")
     }
 
+    /** Whether the status bar shows over the app on screen. */
+    fun statusBarVisible(): Boolean {
+        val activity = resumedActivity() ?: return false
+        return onMain { activity.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.statusBars()) == true }
+    }
+
     /** Waits until the text has stopped moving, and returns where the reader is. */
     fun settled(view: ReaderView): Locator {
         fun now() = onMain { view.currentLocator()?.let { it to view.lineTopOf(it.position) } }

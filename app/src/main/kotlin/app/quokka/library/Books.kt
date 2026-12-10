@@ -4,7 +4,9 @@ import app.quokka.engine.convert.EpubConverter
 import app.quokka.engine.epub.EpubArchive
 import app.quokka.engine.epub.EpubException
 import app.quokka.engine.model.Book
+import app.quokka.engine.position.Contents
 import app.quokka.engine.position.ReadingStream
+import app.quokka.engine.position.WordIndex
 import app.quokka.engine.storage.BookCodec
 import java.io.Closeable
 import java.io.File
@@ -13,9 +15,14 @@ import java.io.InputStream
 import java.security.DigestInputStream
 import java.security.MessageDigest
 
-/** A book being read: its converted form, and its EPUB, open for pictures while reading. */
+/**
+ * A book being read: its converted form, and its EPUB, open for pictures while reading. It is
+ * opened off the main thread, which also counts its words, so time left is known from the first frame.
+ */
 class OpenBook(val id: String, val book: Book, val archive: EpubArchive) : Closeable {
     val stream = ReadingStream(book)
+    val words = WordIndex(stream)
+    val contents = Contents(stream)
 
     override fun close() = archive.close()
 }

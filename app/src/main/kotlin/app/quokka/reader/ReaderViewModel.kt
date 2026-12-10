@@ -88,6 +88,12 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         if (last == null) Screen.Welcome else open(last.id)
     }
 
+    /** Puts the open book away and shows the welcome screen. The reader view saves its place as it goes. */
+    fun close() {
+        loading?.cancel()
+        show(Screen.Welcome)
+    }
+
     /** Remembers where the reader is in book [id]. */
     fun save(id: String, locator: Locator) {
         if ((state.value as? Screen.Reading)?.book?.id == id) resumeAt = locator

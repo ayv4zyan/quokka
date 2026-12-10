@@ -70,7 +70,22 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
 
         /** Something was selected, its ends are moving, it settled, or it was cleared. */
         fun onSelection(state: SelectionState)
+
+        /**
+         * The reader scrolled the book by [requested] pixels, positive toward the end. It moved
+         * [moved] of them: fewer when it ran into the start or the end of the book.
+         */
+        fun onScrolled(requested: Int, moved: Int)
+
+        /** A tap on text that isn't a link, a note or a picture. */
+        fun onTextTapped()
+
+        /** What the screen shows changed: a scroll, a jump or a new layout. */
+        fun onMoved()
     }
+
+    /** The book on screen: from the reader's line to [next], the first line below the screen, null when the book ends on screen. */
+    class Shown(val first: Position, val next: Position?)
 
     var listener: Listener? = null
 
@@ -269,6 +284,14 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         return true
     }
 
+    /** The book on screen, or null before it's laid out. */
+    fun shown(): Shown? {
+        val session = session ?: return null
+        if (session.cache.factory == null) return null
+        val first = session.viewport.lineBelow(systemInsets.top) ?: return null
+        return Shown(first, session.viewport.lineBelow(height))
+    }
+
     /**
      * Marks the reader's line in the margin with the [ReentryMark], so a reader coming back sees
      * where they stopped. A book opened at a saved place is marked by [open].
@@ -462,6 +485,7 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         val used = session.viewport.scrollBy(dy)
         if (used != 0) scrolled()
         mark.scrolled(used, height)
+        listener?.onScrolled(dy, used)
         return used
     }
 
@@ -477,6 +501,7 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
             behind = height * 2 + if (forward) 0 else flingAhead,
         )
         invalidate()
+        listener?.onMoved()
     }
 
     private fun fling(velocity: Int) {
@@ -703,7 +728,7 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
             is Tap.Web -> listener?.onExternalLink(tap.url)
             is Tap.Note -> listener?.onNote(tap.range)
             is Tap.Picture -> listener?.onPicture(tap.source)
-            null -> return selection.selectMarkAt(x, y, tapSlop)
+            null -> if (!selection.selectMarkAt(x, y, tapSlop)) listener?.onTextTapped()
         }
         return true
     }

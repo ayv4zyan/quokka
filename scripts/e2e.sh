@@ -3,7 +3,8 @@
 # builds the app and its instrumented tests, installs both, puts corpus books in Downloads,
 # drives the real UI with UI Automator, and saves screenshots to build/e2e/.
 #
-# Needs the corpus (scripts/fetch-corpus.sh) and one device in `adb devices`.
+# Needs the corpus (scripts/fetch-corpus.sh) and one device in `adb devices`, or ANDROID_SERIAL
+# naming the one to use.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -38,6 +39,9 @@ mise exec -- ./gradlew -q :app:assembleDebug :app:assembleDebugAndroidTest
 "$adb" install -r -t app/build/outputs/apk/debug/app-debug.apk >/dev/null
 "$adb" install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null
 "$adb" shell pm clear "$package" >/dev/null
+# The first time an app hides the system bars, Android shows a one-time "Viewing full screen" sheet.
+# Readers see it once; the checks start past it.
+"$adb" shell settings put secure immersive_mode_confirmations confirmed
 "$adb" shell "rm -rf $remote && mkdir -p $remote"
 rm -rf "$out" && mkdir -p "$out"
 
@@ -69,6 +73,8 @@ instrument() {
 
 echo "== Reader"
 instrument -e class app.quokka.ReaderTest
+echo "== Chrome: bars, time left, the scrubber, back"
+instrument -e class app.quokka.ChromeTest
 echo "== A tour of every kind of block, in screenshots"
 instrument -e class app.quokka.TourTest
 echo "== Relaunch after the process is killed"

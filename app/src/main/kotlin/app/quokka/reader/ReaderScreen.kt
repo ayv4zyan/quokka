@@ -3,6 +3,7 @@ package app.quokka.reader
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.layout.Arrangement
@@ -27,14 +28,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -44,6 +51,9 @@ import app.quokka.engine.model.BlockRange
 import app.quokka.engine.model.Stream
 import app.quokka.engine.position.Position
 import app.quokka.library.OpenBook
+import app.quokka.reader.chrome.ChromeState
+import app.quokka.reader.chrome.Progress
+import app.quokka.reader.chrome.ReaderChrome
 import app.quokka.reader.highlights.BookHighlights
 import app.quokka.reader.highlights.HighlightsSheet
 import app.quokka.reader.highlights.PlacedHighlight
@@ -78,11 +88,15 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
     val app = QuokkaApp.of(context)
     val accent = colorResource(android.R.color.system_accent1_600).toArgb()
     val colors = remember(accent) { Typography.lightColors(accent) }
+    val density = LocalDensity.current.density
+    val chrome = remember { ChromeState(Progress(book.stream, book.words, book.contents), density) }
     var view by remember { mutableStateOf<ReaderView?>(null) }
     var jumpedAway by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf<SelectionState>(SelectionState.None) }
     val highlights = remember(book) { BookHighlights(book, app.highlights, app.diskScope) }
     val placed by highlights.placed.collectAsState()
+
+    SystemBars(shown = chrome.shown)
     BackHandler(enabled = jumpedAway) { view?.goBack() }
     LaunchedEffect(highlights) { highlights.load() }
     LaunchedEffect(view, placed) { view?.showHighlights(placed.marks()) }
@@ -104,7 +118,15 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
         onDone = { view?.clearSelection() },
         onSheetTop = { view?.keepSelectionAbove(it) },
     ) {
-        ReaderSurface(book, viewModel, colors, onView = { view = it }, onJumpedAway = { jumpedAway = it }, onSelection = { selection = it })
+        Box(Modifier.fillMaxSize()) {
+            // A selection takes the thumb zone for its sheet, so the chrome makes way.
+            ReaderSurface(book, viewModel, colors, chrome, onView = { view = it }, onJumpedAway = { jumpedAway = it }) {
+                selection = it
+                if (it != SelectionState.None) chrome.hide()
+            }
+            // Over the text, under the sheets.
+            ReaderChrome(chrome, page = Color(colors.page), onLibrary = viewModel::close)
+        }
     }
 
     if (viewModel.highlightsOpen.collectAsState().value) {
@@ -147,6 +169,7 @@ private fun ReaderSurface(
     book: OpenBook,
     viewModel: ReaderViewModel,
     colors: Typography.Colors,
+    chrome: ChromeState,
     onView: (ReaderView) -> Unit,
     onJumpedAway: (Boolean) -> Unit,
     onSelection: (SelectionState) -> Unit,
@@ -179,7 +202,14 @@ private fun ReaderSurface(
                     }
 
                     override fun onBackStackChanged(canGoBack: Boolean) = onJumpedAway(canGoBack)
+
+                    override fun onScrolled(requested: Int, moved: Int) = chrome.scrolled(requested, moved)
+
+                    override fun onTextTapped() = chrome.tapped()
+
+                    override fun onMoved() = chrome.moved()
                 }
+                chrome.reader = this
                 open(book.stream, book.archive, viewModel.resumeAt, app.textSizeSp)
                 onView(this)
             }
@@ -187,9 +217,28 @@ private fun ReaderSurface(
         onRelease = { released ->
             released.currentLocator()?.let { viewModel.save(book.id, it) }
             released.close()
+            chrome.reader = null
         },
         modifier = Modifier.fillMaxSize(),
     )
+}
+
+/** The status and navigation bars come and go with the chrome; a swipe from the edge shows them for a moment. */
+@Composable
+private fun SystemBars(shown: Boolean) {
+    val window = LocalActivity.current?.window ?: return
+    val view = LocalView.current
+    val controller = remember(window, view) {
+        WindowCompat.getInsetsController(window, view).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+    LaunchedEffect(controller, shown) {
+        if (shown) controller.show(WindowInsetsCompat.Type.systemBars()) else controller.hide(WindowInsetsCompat.Type.systemBars())
+    }
+    DisposableEffect(controller) {
+        onDispose { controller.show(WindowInsetsCompat.Type.systemBars()) }
+    }
 }
 
 /** Shown only if opening takes long enough to notice. */
