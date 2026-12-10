@@ -1,0 +1,19 @@
+# Polish list
+
+Seen while reviewing units on the emulator. Each item gets fixed in a later unit; the unit
+named in brackets owns it.
+
+- [U7] The highlights button uses a pencil icon that reads as "edit"; use a highlighter.
+- [U7] Justified text at large sizes opens rivers; set text ragged-right when lines get short.
+- [U7] Dark theme: page, text, selection and highlight colors; the window background is still white.
+- [U10] Note references render on the baseline when the book doesn't raise them
+  ("Savannah1" in georgia-cfi). Always draw them raised and smaller.
+- [U10] A table too narrow for its words breaks them in the text ("iBoo ks3.0" in
+  jlreq-in-japanese). Draw such tables in the text at natural width scaled to fit, like a
+  picture, with tap to zoom as it already does.
+- [U10] SVG pictures don't render (math in Calculus Made Easy). Decode SVG with a proven
+  library.
+- [U10] The picture viewer's shrink doesn't follow the predictive-back gesture's progress.
+- [U10] The scrubber bubble shows only the deepest contents title; show its parent too
+  ("Book One - Chapter I" in War and Peace).
+- [U10] Pride and Prejudice's contents titles include picture captions (converter).
