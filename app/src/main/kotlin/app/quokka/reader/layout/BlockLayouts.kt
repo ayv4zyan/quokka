@@ -153,8 +153,13 @@ private class OrnamentBlock(
     }
 }
 
-/** A table as a grid that fits the width: columns share the width by how much text they hold. */
+/**
+ * A table as a grid that fits the width: columns share the width by how much text they hold.
+ * [squeezed] is the table when its columns are narrower than their longest words, which then
+ * break; a tap opens it at its natural width.
+ */
 private class TableBlock(
+    private val squeezed: Table?,
     private val cells: Array<StaticLayout>,
     /** Left and top of each cell's text. */
     private val cellX: FloatArray,
@@ -166,7 +171,7 @@ private class TableBlock(
     /** Where each cell starts in the table's plain text. */
     cellStart: IntArray,
     private val left: Float,
-    private val right: Float,
+    val right: Float,
     override val height: Int,
     private val typography: Typography,
 ) : BlockLayout() {
@@ -193,7 +198,9 @@ private class TableBlock(
             linkAt(cell, justified = false, x - cellX[i], y - cellY[i], slop)?.let { return it }
             pictureAt(cell, justified = false, x - cellX[i], y - cellY[i], slop)?.let { return it.offsetBy(cellX[i], cellY[i]) }
         }
-        return null
+        val table = squeezed ?: return null
+        if (x < left || x > right || y < rowY.first() || y > rowY.last()) return null
+        return Tap.Table(table, RectF(left, rowY.first().toFloat(), right, rowY.last().toFloat()))
     }
 }
 
@@ -366,8 +373,26 @@ class BlockFactory(
         )
     }
 
-    private fun table(table: Table, gap: Int, end: Int): BlockLayout {
-        val (x, width) = box(table.nesting, bookRtl)
+    /**
+     * [table] as wide as its columns want, up to [WIDE_MEASURES] lines of text across, on the page
+     * color with a margin all round: how the viewer shows a table squeezed narrower than its words.
+     */
+    fun drawWide(table: Table): android.graphics.Picture {
+        val margin = typography.margin
+        val block = table(table, margin, margin, wide = true)
+        val drawing = android.graphics.Picture()
+        val width = (block.right + margin).roundToInt()
+        val canvas = drawing.beginRecording(width, block.height)
+        // A rectangle, not drawColor, which would fill whatever canvas plays the drawing back.
+        canvas.drawRect(0f, 0f, width.toFloat(), block.height.toFloat(), Paint().apply { color = typography.colors.page })
+        block.draw(canvas, 0f)
+        drawing.endRecording()
+        return drawing
+    }
+
+    /** [table] in the column, or, when [wide], at its natural width from the margin. */
+    private fun table(table: Table, gap: Int, end: Int, wide: Boolean = false): TableBlock {
+        val (boxX, boxWidth) = box(table.nesting, bookRtl)
         val padX = (typography.textSize * 0.5f).roundToInt()
         val padY = (typography.textSize * 0.4f).roundToInt()
         val lineHeight = (typography.table.textSize * 1.4f).roundToInt()
@@ -421,6 +446,8 @@ class BlockFactory(
         }
         val sumMin = minWidth.sum()
         val sumMax = maxWidth.sum()
+        val x = if (wide) typography.margin else boxX
+        val width = if (wide) min(sumMax, max(sumMin, measure * WIDE_MEASURES)) else boxWidth.toFloat()
         val columnWidth = FloatArray(columnCount) { c ->
             when {
                 sumMax <= width -> maxWidth[c]
@@ -460,6 +487,7 @@ class BlockFactory(
         for (r in 0 until rowCount) rowY[r + 1] = rowY[r] + rowHeight[r]
 
         return TableBlock(
+            squeezed = table.takeIf { sumMin > width + 1 },
             cells = layouts.toTypedArray(),
             cellX = FloatArray(placed.size) { i ->
                 val cell = placed[i]
@@ -521,5 +549,8 @@ class BlockFactory(
 
     private companion object {
         val WHITESPACE = Regex("\\s+")
+
+        /** How wide, in columns of text, a table may open in the viewer before its cells wrap. */
+        const val WIDE_MEASURES = 2.5f
     }
 }

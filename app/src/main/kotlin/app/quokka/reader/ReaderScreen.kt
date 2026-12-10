@@ -3,7 +3,6 @@ package app.quokka.reader
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.graphics.RectF
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
@@ -62,7 +61,6 @@ import app.quokka.reader.highlights.BookHighlights
 import app.quokka.reader.highlights.HighlightsButton
 import app.quokka.reader.highlights.HighlightsSheet
 import app.quokka.reader.highlights.PlacedHighlight
-import app.quokka.reader.layout.Picture
 import app.quokka.reader.layout.Typography
 import app.quokka.reader.notes.NoteSheet
 import app.quokka.reader.notes.Notes
@@ -159,8 +157,8 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
 
                 override fun onExternalLink(url: String) = openLink(context, url)
 
-                override fun onPicture(picture: Picture, alt: String, bounds: RectF) {
-                    viewed = OpenPicture(picture, alt, bounds)
+                override fun onPicture(open: OpenPicture) {
+                    viewed = open
                 }
 
                 override fun onSelection(state: SelectionState) {
@@ -272,7 +270,7 @@ private fun ReaderSurface(
 
                     override fun onTextTapped() = onTextTapped()
 
-                    override fun onPicture(picture: Picture, alt: String, bounds: RectF) = onPicture(OpenPicture(picture, alt, bounds))
+                    override fun onPicture(open: OpenPicture) = onPicture(open)
 
                     override fun onSelection(state: SelectionState) = onSelection(state)
 

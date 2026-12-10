@@ -33,10 +33,11 @@ import app.quokka.engine.position.ReadingStream
 import app.quokka.engine.position.excerptFor
 import app.quokka.reader.layout.BlockFactory
 import app.quokka.reader.layout.LayoutCache
-import app.quokka.reader.layout.Picture
 import app.quokka.reader.layout.Pictures
 import app.quokka.reader.layout.Tap
 import app.quokka.reader.layout.Typography
+import app.quokka.reader.pictures.OpenPicture
+import app.quokka.reader.pictures.Viewable
 import app.quokka.reader.selection.Mark
 import app.quokka.reader.selection.SelectionState
 import app.quokka.reader.selection.SelectionSurface
@@ -64,8 +65,8 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         /** A note, or a document outside the reading order, that the text links to. */
         fun onExcerpt(excerpt: Excerpt)
 
-        /** A picture to open fullscreen, which [alt] describes. [bounds] is where the text shows it, in the window. */
-        fun onPicture(picture: Picture, alt: String, bounds: RectF)
+        /** A picture, or a table too narrow for its words, to open fullscreen. */
+        fun onPicture(open: OpenPicture)
 
         fun onTextSizeChanged(sizeSp: Float)
 
@@ -714,7 +715,11 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
             is Tap.Jump -> follow(session, tap.range, note = false, hit.index)
             is Tap.Note -> follow(session, tap.range, note = true, hit.index)
             is Tap.Web -> listener?.onExternalLink(tap.url)
-            is Tap.Picture -> listener?.onPicture(tap.picture, tap.alt, inWindow(tap.bounds, session.viewport.topOf(hit.index)))
+            is Tap.Picture -> listener?.onPicture(OpenPicture(Viewable.Pixels(tap.picture), tap.alt, inWindow(tap.bounds, session.viewport.topOf(hit.index))))
+            is Tap.Table -> {
+                val wide = checkNotNull(session.cache.factory).drawWide(tap.table)
+                listener?.onPicture(OpenPicture(Viewable.Drawing(wide), tap.table.plainText(), inWindow(tap.bounds, session.viewport.topOf(hit.index))))
+            }
             null -> if (!selection.selectMarkAt(x, y, tapSlop)) listener?.onTextTapped()
         }
         return true

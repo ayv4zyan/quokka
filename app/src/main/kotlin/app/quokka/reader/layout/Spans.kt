@@ -87,6 +87,9 @@ sealed interface Tap {
     /** A footnote or endnote reference. */
     data class Note(val range: BlockRange) : Tap
 
+    /** A table squeezed narrower than its words, drawn at [bounds] in its block; it opens at its natural width. */
+    class Table(val table: app.quokka.engine.model.Table, val bounds: RectF) : Tap
+
     /** A picture, as drawn at [bounds] in its block, and what it shows in words. */
     class Picture(val picture: app.quokka.reader.layout.Picture, val alt: String, val bounds: RectF) : Tap
 }

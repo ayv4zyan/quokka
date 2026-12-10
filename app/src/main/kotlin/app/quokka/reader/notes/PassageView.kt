@@ -19,10 +19,11 @@ import app.quokka.engine.position.ReadingStream
 import app.quokka.engine.position.excerptFor
 import app.quokka.reader.layout.BlockFactory
 import app.quokka.reader.layout.BlockLayout
-import app.quokka.reader.layout.Picture
 import app.quokka.reader.layout.Pictures
 import app.quokka.reader.layout.Tap
 import app.quokka.reader.layout.Typography
+import app.quokka.reader.pictures.OpenPicture
+import app.quokka.reader.pictures.Viewable
 import app.quokka.reader.selection.SelectionState
 import app.quokka.reader.selection.SelectionSurface
 import app.quokka.reader.selection.TextSelection
@@ -57,8 +58,8 @@ class PassageView(
 
         fun onExternalLink(url: String)
 
-        /** A picture to open fullscreen, which [alt] describes. [bounds] is where the passage shows it, in the window. */
-        fun onPicture(picture: Picture, alt: String, bounds: RectF)
+        /** A picture, or a table too narrow for its words, to open fullscreen. */
+        fun onPicture(open: OpenPicture)
 
         fun onSelection(state: SelectionState)
     }
@@ -81,6 +82,7 @@ class PassageView(
 
     private var laidOutWidth = 0
     private var typography: Typography? = null
+    private var factory: BlockFactory? = null
     private var blocks: Array<BlockLayout> = emptyArray()
 
     /** Top of each block, plus the passage's bottom. */
@@ -182,6 +184,7 @@ class PassageView(
             topPadding = firstLine(typography),
             bottomPadding = typography.lineHeight,
         )
+        this.factory = factory
         blocks = Array(excerpt.size) { factory.layout(it) }
         tops = IntArray(blocks.size + 1)
         for (i in blocks.indices) tops[i + 1] = tops[i] + blocks[i].height
@@ -223,14 +226,20 @@ class PassageView(
             is Tap.Jump -> follow(tap.range, note = false, index)
             is Tap.Note -> follow(tap.range, note = true, index)
             is Tap.Web -> listener?.onExternalLink(tap.url)
-            is Tap.Picture -> {
-                val location = IntArray(2)
-                getLocationInWindow(location)
-                val bounds = RectF(tap.bounds).apply { offset(location[0].toFloat(), (location[1] + tops[index]).toFloat()) }
-                listener?.onPicture(tap.picture, tap.alt, bounds)
+            is Tap.Picture -> listener?.onPicture(OpenPicture(Viewable.Pixels(tap.picture), tap.alt, inWindow(tap.bounds, index)))
+            is Tap.Table -> {
+                val wide = checkNotNull(factory).drawWide(tap.table)
+                listener?.onPicture(OpenPicture(Viewable.Drawing(wide), tap.table.plainText(), inWindow(tap.bounds, index)))
             }
             null -> Unit
         }
+    }
+
+    /** [bounds] in block [index], moved into the window. */
+    private fun inWindow(bounds: RectF, index: Int): RectF {
+        val location = IntArray(2)
+        getLocationInWindow(location)
+        return RectF(bounds).apply { offset(location[0].toFloat(), (location[1] + tops[index]).toFloat()) }
     }
 
     /** Opens what a link from block [index] to [target] leads to: another excerpt in the sheet, or a place in the text. */

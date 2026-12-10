@@ -1,7 +1,6 @@
 package app.quokka.reader.pictures
 
 import android.app.Activity
-import android.graphics.RectF
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.splineBasedDecay
 import androidx.compose.animation.core.AnimationState
@@ -42,7 +41,9 @@ import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -59,7 +60,6 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
-import app.quokka.reader.layout.Picture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -69,9 +69,6 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-
-/** A picture the reader opened: [picture] as the text draws it at [from] in the window, which [alt] describes. */
-class OpenPicture(val picture: Picture, val alt: String, val from: RectF)
 
 /**
  * [open] fullscreen on black: it grows from its place in the text, fitted to the screen, and
@@ -85,10 +82,11 @@ fun PictureViewer(open: OpenPicture, onClosed: () -> Unit) {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val scope = rememberCoroutineScope()
-    // The text's copy shows at once; the picture's own pixels replace it when they are decoded.
-    val textCopy = remember(open) { open.picture.bitmap?.asImageBitmap() }
+    // A picture's copy in the text shows at once; its own pixels replace it when they are decoded.
+    val pixels = open.content as? Viewable.Pixels
+    val textCopy = remember(open) { pixels?.picture?.bitmap?.asImageBitmap() }
     val full by produceState<ImageBitmap?>(null, open) {
-        value = withContext(Dispatchers.IO) { open.picture.decodeFull()?.asImageBitmap() }
+        if (pixels != null) value = withContext(Dispatchers.IO) { pixels.picture.decodeFull()?.asImageBitmap() }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -125,13 +123,23 @@ fun PictureViewer(open: OpenPicture, onClosed: () -> Unit) {
                 .pointerInput(viewer) { coroutineScope { viewer.follow(this@pointerInput, this) { scope.launch { viewer.close(onClosed) } } } },
         ) {
             drawRect(Color.Black, alpha = viewer.backdrop)
-            val image = full ?: textCopy ?: return@Canvas
             val bounds = viewer.bounds
-            withTransform({
-                translate(bounds.left, bounds.top)
-                scale(bounds.width / image.width, bounds.height / image.height, pivot = Offset.Zero)
-            }) {
-                drawImage(image)
+            when (val content = open.content) {
+                is Viewable.Pixels -> {
+                    val image = full ?: textCopy ?: return@Canvas
+                    withTransform({
+                        translate(bounds.left, bounds.top)
+                        scale(bounds.width / image.width, bounds.height / image.height, pivot = Offset.Zero)
+                    }) {
+                        drawImage(image)
+                    }
+                }
+                is Viewable.Drawing -> withTransform({
+                    translate(bounds.left, bounds.top)
+                    scale(bounds.width / content.drawing.width, bounds.height / content.drawing.height, pivot = Offset.Zero)
+                }) {
+                    drawIntoCanvas { it.nativeCanvas.drawPicture(content.drawing) }
+                }
             }
         }
     }
@@ -160,10 +168,19 @@ private fun LightBars(onBlack: Boolean) {
  * Where an open picture is and how it moves. The picture is [fitted] in the [safe] part of the
  * screen, then zoomed [scale] times around its middle moved by [pan]; while fitted, [drag] is
  * how far a swipe took it. [lifted] goes from 0, in its place in the text, to 1, fullscreen.
+ * It comes to rest at [rest] times fitted: fitted for a picture, as wide as the screen for a
+ * drawing.
  */
 @Stable
 private class Viewer(private val open: OpenPicture, private val safe: Rect, density: Density) {
-    private val from = Rect(open.from.left, open.from.top, open.from.right, open.from.bottom)
+    private val aspect = open.content.aspect
+
+    /** Where the text shows it: a drawing, laid out anew, sits inside the place the text gives it. */
+    private val from = open.from.let { place ->
+        val width = min(place.width(), place.height() * aspect)
+        val height = width / aspect
+        Rect(Offset(place.centerX() - width / 2, place.centerY() - height / 2), Size(width, height))
+    }
     private val fitted: Rect
     private val decay = splineBasedDecay<Float>(density)
     private val dismissDistance = with(density) { DISMISS_DISTANCE.toPx() }
@@ -185,13 +202,35 @@ private class Viewer(private val open: OpenPicture, private val safe: Rect, dens
     /** The running animation of zoom, pan or drag; a finger stops it. */
     private var motion: Job? = null
 
+    /** The zoom a double tap goes to. */
+    private val closeUp: Float
+    private val rest: Float
+    private val restPan: Offset
+
     init {
-        val aspect = from.width / from.height
         val width = min(safe.width, safe.height * aspect)
         val height = width / aspect
         fitted = Rect(Offset(safe.center.x - width / 2, safe.center.y - height / 2), Size(width, height))
         fill = max(safe.width / width, safe.height / height)
-        maxScale = maxOf(MIN_MAX_SCALE, fill * 2, open.picture.pixelWidth / width * 3)
+        when (val content = open.content) {
+            is Viewable.Pixels -> {
+                rest = 1f
+                restPan = Offset.Zero
+                maxScale = maxOf(MIN_MAX_SCALE, fill * 2, content.picture.pixelWidth / width * 3)
+                closeUp = min(maxScale, if (fill > 1.5f) fill else DOUBLE_TAP_SCALE)
+            }
+            is Viewable.Drawing -> {
+                // Across the screen, from the top: a long table reads from its first row.
+                rest = safe.width / width
+                restPan = bound(Offset(0f, safe.top + height * rest / 2 - fitted.center.y), rest)
+                // At reading size the drawing is as wide as it was laid out.
+                val reading = content.drawing.width / width
+                maxScale = maxOf(MIN_MAX_SCALE, reading * 3, rest * 2)
+                closeUp = maxOf(reading, rest * 1.5f)
+            }
+        }
+        scale = rest
+        pan = restPan
     }
 
     /** Where the picture is drawn now. */
@@ -211,7 +250,7 @@ private class Viewer(private val open: OpenPicture, private val safe: Rect, dens
     suspend fun lift() {
         // The copy is on screen over the text before the text lets the picture go, so it never blinks.
         withFrameNanos { }
-        open.picture.open = true
+        (open.content as? Viewable.Pixels)?.picture?.open = true
         animate(0f, 1f, animationSpec = tween(LIFT_MILLIS, easing = FastOutSlowInEasing)) { value, _ -> lifted = value }
     }
 
@@ -222,19 +261,18 @@ private class Viewer(private val open: OpenPicture, private val safe: Rect, dens
         motion?.cancel()
         animate(lifted, 0f, animationSpec = tween(LIFT_MILLIS, easing = FastOutSlowInEasing)) { value, _ -> lifted = value }
         // The text draws the picture again under the copy before the copy goes.
-        open.picture.open = false
+        (open.content as? Viewable.Pixels)?.picture?.open = false
         repeat(LANDING_FRAMES) { withFrameNanos { } }
         onClosed()
     }
 
-    /** A double tap zooms in to fill the screen around the tapped point, or back out to fitted. */
+    /** A double tap zooms in around the tapped point, to fill the screen or to reading size, or back out to rest. */
     suspend fun toggleZoom(at: Offset) {
         if (closing) return
-        val target = if (zoomed) 1f else min(maxScale, if (fill > 1.5f) fill else DOUBLE_TAP_SCALE)
+        if (scale > rest * 1.01f) return animateTo(rest, restPan)
         // The point under the finger stays there as the picture grows.
         val point = (at - fitted.center - pan) / scale
-        val targetPan = if (target == 1f) Offset.Zero else bound(at - fitted.center - point * target, target)
-        animateTo(target, targetPan)
+        animateTo(closeUp, bound(at - fitted.center - point * closeUp, closeUp))
     }
 
     /**
