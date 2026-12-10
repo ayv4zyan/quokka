@@ -5,6 +5,7 @@ import android.graphics.PointF
 import android.graphics.Rect
 import android.os.SystemClock
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiObject2
 import app.quokka.Device.onMain
 import app.quokka.Device.settled
@@ -71,7 +72,7 @@ object Selecting {
         var last: Rect? = null
         while (SystemClock.uptimeMillis() < deadline) {
             val sheet = ui.findObject(By.res("selection-sheet"))
-            val bounds = sheet?.visibleBounds
+            val bounds = sheet?.let(::boundsOrNull)
             if (bounds != null && shown(bounds)) {
                 if (bounds == last) return sheet
                 last = bounds
@@ -109,10 +110,18 @@ object Selecting {
     fun sheetGone() {
         val deadline = SystemClock.uptimeMillis() + 5_000
         while (SystemClock.uptimeMillis() < deadline) {
-            val bounds = ui.findObject(By.res("selection-sheet"))?.visibleBounds
-            if (bounds == null || !shown(bounds)) return
+            val sheet = ui.findObject(By.res("selection-sheet")) ?: return
+            val bounds = boundsOrNull(sheet)
+            if (bounds != null && !shown(bounds)) return
             SystemClock.sleep(100)
         }
         error("The selection sheet stayed up")
+    }
+
+    /** [sheet]'s bounds, or null when its node changed between finding it and reading it; the callers look again. */
+    private fun boundsOrNull(sheet: UiObject2): Rect? = try {
+        sheet.visibleBounds
+    } catch (_: StaleObjectException) {
+        null
     }
 }
