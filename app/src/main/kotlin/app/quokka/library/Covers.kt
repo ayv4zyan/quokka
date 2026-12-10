@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -100,11 +101,12 @@ private val covers = LruCache<String, ImageBitmap>(96)
 
 /**
  * A cover set in type, for a book that has no picture: the title large, the author small, on a
- * color derived from the book's id, so each book keeps its own color.
+ * color derived from the book's id, so each book keeps its own color. TalkBack skips its type:
+ * the title and author shown with the cover already say it.
  */
 @Composable
 private fun TypographicCover(book: Shelved) {
-    BoxWithConstraints(Modifier.fillMaxSize().background(coverColor(book.id))) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(coverColor(book.id)).clearAndSetSemantics {}) {
         val unit = maxWidth / 12
         val density = LocalDensity.current
         val frame = PAPER.copy(alpha = 0.3f)
