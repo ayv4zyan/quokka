@@ -44,6 +44,13 @@ class Viewport(val stream: ReadingStream, private val blocks: BlockSource) {
     var offset = 0
         private set
 
+    /**
+     * The place [restore] or [show] put the reader at, kept until they scroll. Laying the book out
+     * again (a rotation, a new font) restores this rather than the line now at the top, whose start
+     * may be a little earlier; otherwise each relayout would drift back a line.
+     */
+    private var held: Locator? = null
+
     /** Height of the screen in pixels. */
     var height = 0
         set(value) {
@@ -62,11 +69,14 @@ class Viewport(val stream: ReadingStream, private val blocks: BlockSource) {
         offset += dy
         normalize()
         clamp()
-        return distance(oldIndex, oldOffset)
+        val moved = distance(oldIndex, oldOffset)
+        if (moved != 0) held = null
+        return moved
     }
 
     /** Scrolls so that the point [yInBlock] pixels into block [index] is [viewY] pixels below the top of the screen. */
     fun place(index: Int, yInBlock: Int, viewY: Int) {
+        held = null
         this.index = index.coerceIn(0, last)
         offset = yInBlock - viewY
         normalize()
@@ -96,6 +106,7 @@ class Viewport(val stream: ReadingStream, private val blocks: BlockSource) {
      * which is the first line not hidden behind the status bar.
      */
     fun locator(readingTop: Int): Locator {
+        held?.let { return it }
         var i = index
         var top = -offset
         var fallback: Position? = null
@@ -113,16 +124,22 @@ class Viewport(val stream: ReadingStream, private val blocks: BlockSource) {
     }
 
     /** Puts the line [locator] points at at [readingTop], finding its place even if the book was converted again. */
-    fun restore(locator: Locator, readingTop: Int) = show(Locators.resolve(stream.book, locator), readingTop)
+    fun restore(locator: Locator, readingTop: Int) {
+        show(Locators.resolve(stream.book, locator), readingTop)
+        held = locator
+    }
 
     /** Puts the line holding [position] at [readingTop]. The book's very first line shows the book from its top. */
     fun show(position: Position, readingTop: Int) {
         val target = stream.indexAtOrAfter(position)
         val block = blocks.geometry(target)
-        if (block.lineCount == 0) return place(target, 0, readingTop)
-        val line = block.lineOf(if (target == stream.indexOf(position.chapter, position.block)) position.offset else 0)
-        if (target == 0 && line == 0) return place(0, 0, 0)
-        place(target, block.lineTop(line), readingTop)
+        val line = if (block.lineCount == 0) -1 else block.lineOf(if (target == stream.indexOf(position.chapter, position.block)) position.offset else 0)
+        when {
+            line < 0 -> place(target, 0, readingTop)
+            target == 0 && line == 0 -> place(0, 0, 0)
+            else -> place(target, block.lineTop(line), readingTop)
+        }
+        held = Locators.locate(stream.book, if (line < 0) stream.position(target) else stream.position(target, block.lineStart(line)))
     }
 
     /** Re-applies the limits after block heights or the screen height changed. */

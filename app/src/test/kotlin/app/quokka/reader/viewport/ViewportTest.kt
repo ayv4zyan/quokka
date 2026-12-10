@@ -14,14 +14,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ViewportTest {
-    /** A laid-out paragraph: [space] pixels above [lines] lines of 50 pixels, each holding 10 characters. */
-    private class FakeBlock(var lines: Int, var space: Int = 20) : BlockGeometry {
+    /** A laid-out paragraph: [space] pixels above [lines] lines of 50 pixels, each holding [chars] characters. */
+    private class FakeBlock(var lines: Int, var space: Int = 20, val chars: Int = CHARS) : BlockGeometry {
         override val height get() = space + lines * LINE
         override val lineCount get() = lines
         override fun lineTop(line: Int) = space + line * LINE
         override fun lineBottom(line: Int) = lineTop(line) + LINE
-        override fun lineStart(line: Int) = line * CHARS
-        override fun lineOf(offset: Int) = (offset / CHARS).coerceIn(0, lines - 1)
+        override fun lineStart(line: Int) = line * chars
+        override fun lineOf(offset: Int) = (offset / chars).coerceIn(0, lines - 1)
     }
 
     /** One chapter per entry of [chapters], each a list of paragraph line counts. */
@@ -110,6 +110,37 @@ class ViewportTest {
             // Only the end of the book can keep the line lower than the reading top.
             assertTrue(lineTop == TOP || restored.topOf(stream.size - 1) + geometry.last().height == SCREEN, "line at $lineTop")
         }
+    }
+
+    @Test
+    fun `laying the book out at another width and back returns to the same line`() {
+        val narrow = geometry
+        val wide = List(stream.size) { i ->
+            val length = (stream.block(i) as Paragraph).text.text.length
+            FakeBlock((length + 16) / 17, chars = 17)
+        }
+        var current = narrow
+        val viewport = Viewport(stream, BlockSource { current[it] }).also { it.height = SCREEN }
+        viewport.place(5, narrow[5].lineTop(3), TOP)
+        val start = viewport.locator(TOP)
+        assertEquals(Position(0, 5, 30), start.position)
+
+        // A rotation lays the book out again and restores where the reader is, each way, as the reader view does.
+        fun relayout(to: List<FakeBlock>) {
+            val here = viewport.locator(TOP)
+            current = to
+            viewport.restore(here, TOP)
+        }
+        repeat(3) {
+            relayout(wide)
+            relayout(narrow)
+        }
+        assertEquals(start, viewport.locator(TOP))
+        assertEquals(TOP, viewport.topOf(5) + narrow[5].lineTop(3))
+
+        // Once the reader scrolls, the place is wherever the screen is.
+        viewport.scrollBy(LINE)
+        assertEquals(Position(0, 5, 40), viewport.locator(TOP).position)
     }
 
     @Test
