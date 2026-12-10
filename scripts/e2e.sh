@@ -27,6 +27,10 @@ books=(
   corpus/idpf/childrens-literature.epub
   corpus/idpf/WCAG.epub
   corpus/idpf/regime-anticancer-arabic.epub
+  # Notes and wide tables (NoteTest, PictureTest, WideTableTour).
+  corpus/gutenberg/pg33283.epub3.epub
+  corpus/idpf/epub30-spec.epub
+  corpus/idpf/jlreq-in-english.epub
 )
 
 cd "$root"
@@ -83,6 +87,12 @@ instrument -e class app.quokka.RelaunchTest#leave -e relaunch leave
 instrument -e class app.quokka.RelaunchTest#returnAfterKill -e relaunch return
 echo "== Selection: a word's meaning, a sentence's actions, another language's Translate"
 instrument -e class app.quokka.SelectionTest
+echo "== Notes open in a sheet over the text, and back steps back through it"
+instrument -e class app.quokka.NoteTest
+echo "== Pictures and squeezed tables open fullscreen, zoom, and go back into the text"
+instrument -e class app.quokka.PictureTest
+echo "== The widest tables, in the text and opened"
+instrument -e class app.quokka.WideTableTour
 echo "== Highlights survive the process being killed, and can be listed and removed"
 instrument -e class app.quokka.HighlightTest#keep -e highlights keep
 "$adb" shell am force-stop "$package"
