@@ -2,16 +2,21 @@ package app.quokka.reader.chrome
 
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import app.quokka.engine.position.Locators
+import app.quokka.engine.position.Position
 import app.quokka.engine.text.TextStats
 import app.quokka.reader.ReaderView
 import kotlin.math.roundToInt
 
 /**
- * The chrome around the text: whether it shows, and what it says about the reader's place. It
- * follows the [reader] view through its listener. Main thread.
+ * The chrome around the text: whether it shows, what it says about the reader's place, and the
+ * scrubber's drag. It follows the [reader] view through its listener. Main thread.
  */
 @Stable
 class ChromeState(private val progress: Progress, density: Float) {
@@ -33,9 +38,23 @@ class ChromeState(private val progress: Progress, density: Float) {
     var minutesLeft by mutableIntStateOf(0)
         private set
 
+    /** Where the scrubber's handle sits, from 0 at the start of the book to 1 at its end. */
+    var handle by mutableFloatStateOf(0f)
+        private set
+
+    /** The section under the handle while the reader drags it, or -1. */
+    var scrubbing by mutableIntStateOf(-1)
+        private set
+
     val sections get() = progress.contents.sections
 
     /** The place on screen when it last changed. */
+    private var place: Place? = null
+    private var first: Position? = null
+
+    /** The screen a drag started from, which sets how words map to the handle for the whole drag. */
+    private var scrubFrom: Place? = null
+    private var scrubJumped = false
 
     fun scrolled(requested: Int, moved: Int) {
         visibility.scrolled(requested, moved)
@@ -56,13 +75,48 @@ class ChromeState(private val progress: Progress, density: Float) {
         shown = visibility.shown
     }
 
-    /** Reads the reader's place again after the screen changed. */
+    /** Reads the reader's place again after the screen changed. While a drag lasts, the handle follows the finger instead. */
     fun moved() {
         val shown = reader?.shown() ?: return
         val place = progress.of(shown.first, shown.next)
+        this.place = place
+        first = shown.first
         section = place.section
         minutesLeft = TextStats.minutes(place.wordsLeft)
+        if (scrubbing < 0) handle = place.handle
         ready = true
+    }
+
+    fun startScrub() {
+        val place = place ?: return
+        scrubFrom = place
+        scrubJumped = false
+        scrubbing = place.section
+    }
+
+    /**
+     * Shows the place at [to] on the handle's track. The first move remembers where the reader
+     * was, so back returns there; [haptics] ticks as the handle crosses into another section.
+     */
+    fun scrubTo(to: Float, haptics: HapticFeedback) {
+        val from = scrubFrom ?: return
+        val reader = reader ?: return
+        handle = to.coerceIn(0f, 1f)
+        val target = progress.at(handle, from)
+        val section = progress.sectionOf(target)
+        if (section != scrubbing) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        scrubbing = section
+        val book = reader.book ?: return
+        when {
+            scrubJumped -> reader.restore(Locators.locate(book, target))
+            target != first -> scrubJumped = reader.jumpTo(target)
+        }
+    }
+
+    /** Ends a drag. The handle stays where the finger left it until the screen moves some other way. */
+    fun endScrub() {
+        scrubFrom = null
+        scrubbing = -1
     }
 
     private companion object {

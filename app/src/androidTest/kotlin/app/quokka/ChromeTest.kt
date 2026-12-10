@@ -1,8 +1,11 @@
 package app.quokka
 
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import app.quokka.Device.flingForward
 import app.quokka.Device.onMain
@@ -11,11 +14,15 @@ import app.quokka.Device.reader
 import app.quokka.Device.screenshot
 import app.quokka.Device.settled
 import app.quokka.Device.ui
+import app.quokka.engine.position.Contents
 import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
+import app.quokka.engine.position.ReadingStream
 import app.quokka.reader.ReaderView
 import app.quokka.reader.chrome.TAG_BAR
+import app.quokka.reader.chrome.TAG_BUBBLE
 import app.quokka.reader.chrome.TAG_LIBRARY
+import app.quokka.reader.chrome.TAG_SCRUBBER
 import app.quokka.reader.chrome.TAG_TIME_LEFT
 import app.quokka.reader.chrome.TAG_TITLE
 import org.junit.Assert.assertEquals
@@ -24,7 +31,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The chrome around the text, driven through the real UI: bars, the bottom bar and the re-entry mark. */
+/** The chrome around the text, driven through the real UI: bars, the bottom bar, the scrubber and back. */
 @RunWith(AndroidJUnit4::class)
 class ChromeTest {
     @Test
@@ -64,6 +71,42 @@ class ChromeTest {
         screenshot("time-left")
         assertEquals(13, settled(view).position.chapter)
         assertTrue("$before min, then $after min", after < before)
+    }
+
+    @Test
+    fun draggingTheScrubberMovesThroughTheBookAndBackReturns() {
+        val view = openAt(Position(3, 0))
+        val start = settled(view)
+        val handle = ui.findObject(By.res(TAG_SCRUBBER))
+        val from = handle.visibleCenter
+
+        // Drag the handle two thirds of the way down, holding the finger there to read the bubble.
+        val downTime = SystemClock.uptimeMillis()
+        val x = from.x.toFloat()
+        val toY = ui.displayHeight * 2 / 3f
+        touch(MotionEvent.ACTION_DOWN, x, from.y.toFloat(), downTime)
+        for (step in 1..20) {
+            touch(MotionEvent.ACTION_MOVE, x, from.y + (toY - from.y) * step / 20, downTime)
+            SystemClock.sleep(16)
+        }
+        val bubble: UiObject2? = ui.wait(Until.findObject(By.res(TAG_BUBBLE)), 5_000)
+        assertNotNull("No bubble while dragging", bubble)
+        val bubbleTitle = bubble!!.text
+        screenshot("scrub-bubble")
+        touch(MotionEvent.ACTION_UP, x, toY, downTime)
+
+        val landed = settled(view)
+        assertTrue("Still in chapter ${landed.position.chapter}", landed.position.chapter > start.position.chapter + 5)
+        // The bubble named the section the text moved to.
+        assertEquals(sectionTitle(view, landed.position), bubbleTitle)
+        assertEquals(bubbleTitle, ui.findObject(By.res(TAG_TITLE)).text)
+        assertTrue(ui.wait(Until.gone(By.res(TAG_BUBBLE)), 5_000))
+        screenshot("scrub-released")
+
+        // Back returns to where the reader was before the scrub.
+        ui.pressBack()
+        assertEquals(start.position, settled(view).position)
+        assertChrome(shown = true)
     }
 
     @Test
@@ -136,6 +179,18 @@ class ChromeTest {
         val match = Regex("""(\d+) min left in chapter""").matchEntire(text)
         assertNotNull("Time left reads \"$text\"", match)
         return match!!.groupValues[1].toInt()
+    }
+
+    private fun sectionTitle(view: ReaderView, position: Position): String {
+        val stream = ReadingStream(view.book!!)
+        val contents = Contents(stream)
+        return contents.sections[contents.sectionAt(stream.indexAtOrAfter(position))].title
+    }
+
+    private fun touch(action: Int, x: Float, y: Float, downTime: Long) {
+        val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+        Device.instrumentation.uiAutomation.injectInputEvent(event, true)
+        event.recycle()
     }
 
     /** Polls [value] until it isn't null, for up to five seconds. */
