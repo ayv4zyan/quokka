@@ -2,5 +2,7 @@
 <resources>
     <style name="Theme.Quokka" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/quokka_splash</item>
+        <item name="android:windowSplashScreenBackground">@android:color/white</item>
     </style>
 </resources>
