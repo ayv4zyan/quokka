@@ -44,3 +44,11 @@ tasks.register<JavaExec>("dump") {
     mainClass.set("app.quokka.engine.tools.DumpKt")
     workingDir = rootProject.projectDir
 }
+
+tasks.register<JavaExec>("searchTimes") {
+    description = "Times search on a real book: --args=\"path/to/book.epub query...\""
+    group = "verification"
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("app.quokka.engine.tools.SearchTimesKt")
+    workingDir = rootProject.projectDir
+}
