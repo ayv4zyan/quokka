@@ -29,6 +29,7 @@ import app.quokka.reader.chrome.TAG_BAR
 import app.quokka.reader.chrome.TAG_BUBBLE
 import app.quokka.reader.chrome.TAG_SCRUBBER
 import app.quokka.reader.chrome.TAG_TITLE
+import app.quokka.style.Theme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -91,6 +92,27 @@ class PolishTest {
         screenshot("svg-zoomed")
         ui.pressBack()
         assertTrue(ui.wait(Until.gone(By.res("picture-viewer")), 5_000))
+    }
+
+    @Test
+    fun formulasDrawnInBlackTakeTheTextsColorOnADarkPage() {
+        openFromAnotherApp(Books.CALCULUS)
+        val view = reader(Books.CALCULUS_TITLE)
+        val stream = ReadingStream(view.book!!)
+        val display = (0 until stream.size).first { (stream.block(it) as? Image)?.source?.endsWith(".svg") == true }
+        onMain { view.jumpTo(stream.position(display)) }
+        settled(view)
+        val app = QuokkaApp.of(Device.instrumentation.targetContext)
+        try {
+            onMain { app.style.choose(Theme.DARK) }
+            val formula = stream.block(display) as Image
+            // The book draws its formulas in black; on the dark page they are drawn in its light text color.
+            val bounds = Rect().also { waitFor { pictureNode(formula.alt) }.getBoundsInScreen(it) }
+            assertTrue("The formula at $bounds isn't drawn light", waitFor { lit(bounds).takeIf { it } })
+            screenshot("svg-math-dark")
+        } finally {
+            onMain { app.style.choose(Theme.AUTO) }
+        }
     }
 
     @Test
@@ -165,6 +187,16 @@ class PolishTest {
         val root = Device.instrumentation.uiAutomation.rootInActiveWindow ?: return null
         val reader = root.findAccessibilityNodeInfosByViewId("app.quokka.reader:id/reader").firstOrNull() ?: return null
         return (0 until reader.childCount).mapNotNull { reader.getChild(it) }.firstOrNull { it.className == "android.widget.ImageView" && it.contentDescription?.toString() == alt }
+    }
+
+    /** Whether anything light is drawn in [bounds], as text is on the dark page. */
+    private fun lit(bounds: Rect): Boolean {
+        val pixels = Device.pixels()
+        for (y in bounds.top until bounds.bottom step 2) for (x in bounds.left until bounds.right step 2) {
+            val color = pixels.getPixel(x, y)
+            if (Color.red(color) + Color.green(color) + Color.blue(color) > 450) return true
+        }
+        return false
     }
 
     /** Whether anything is drawn in [bounds] on the white page. */

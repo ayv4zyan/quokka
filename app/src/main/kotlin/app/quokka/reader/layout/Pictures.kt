@@ -163,6 +163,8 @@ class Pictures(
         if (ink == this.ink && paper == this.paper) return
         this.ink = ink
         this.paper = paper
+        // Drawings were parsed and drawn in the old ink.
+        drawings.evictAll()
         for (key in decoded.snapshot().keys) if (key.substringBeforeLast('@') in vectors) decoded.remove(key)
     }
 
@@ -179,7 +181,7 @@ class Pictures(
         val size = intrinsicSize(source) ?: return null
         // Its own parse: the decoder thread may be drawing the shared one.
         val svg = read(source)?.let(::parse)?.svg ?: return null
-        return svg.renderToPicture(size[0], size[1], options())
+        return svg.renderToPicture(size[0], size[1])
     }
 
     /** Whether [source] is a picture Quokka can show. */
@@ -220,10 +222,11 @@ class Pictures(
 
     /**
      * [bytes] as a drawing and its own size, made to fill whatever it is drawn into: its view box,
-     * its own size when it has none, scales to the whole of it.
+     * its own size when it has none, scales to the whole of it. A drawing in black alone is drawn
+     * in the [ink], as the text is.
      */
     private fun parse(bytes: ByteArray): Parsed? = try {
-        val svg = SVG.getFromInputStream(bytes.inputStream())
+        val svg = SVG.getFromString(inked(String(bytes, Charsets.UTF_8)))
         val size = svgSize(svg)
         if (svg.documentViewBox == null) svg.setDocumentViewBox(0f, 0f, size[0].toFloat(), size[1].toFloat())
         svg.setDocumentWidth("100%")
@@ -233,8 +236,25 @@ class Pictures(
         null
     }
 
-    /** Drawings take the text's color where they use the color around them, as a formula's strokes do. */
-    private fun options() = RenderOptions().css("svg { color: #%06X }".format(ink and 0xFFFFFF))
+    /**
+     * [markup] drawn in the [ink] when it is in black alone, as formulas and line drawings are: on a
+     * dark page black would vanish, and the text's color is what black meant on paper. A drawing with
+     * colors of its own, or a photograph inside, keeps them.
+     */
+    private fun inked(markup: String): String {
+        val colors = COLOR.findAll(markup).map { it.groupValues[1].lowercase() }
+        if (colors.any { it !in BLACK && it !in NO_COLOR } || EMBEDDED_IMAGE.containsMatchIn(markup)) return markup
+        val ink = "#%06X".format(ink and 0xFFFFFF)
+        val inked = COLOR.replace(markup) { match ->
+            val color = match.groups[1]!!
+            if (color.value.lowercase() !in BLACK) return@replace match.value
+            match.value.substring(0, color.range.first - match.range.first) + ink + match.value.substring(color.range.last + 1 - match.range.first)
+        }
+        // Shapes that set no color are black by default; the drawing's root makes that the ink too.
+        val root = ROOT.find(inked) ?: return inked
+        if (ROOT_FILL.containsMatchIn(root.value)) return inked
+        return inked.replaceRange(root.range, root.value.replaceFirst("<svg", "<svg fill=\"$ink\"", ignoreCase = true))
+    }
 
     private fun isSvg(source: String, bytes: ByteArray): Boolean {
         if (source.startsWith(DRAWN) || source.endsWith(".svg", ignoreCase = true)) return true
@@ -286,7 +306,7 @@ class Pictures(
     private fun render(picture: Picture): Bitmap? {
         val svg = drawings.get(picture.source) ?: read(picture.source)?.let(::parse)?.svg?.also { drawings.put(picture.source, it) } ?: return null
         val bitmap = createBitmap(picture.width, picture.height)
-        svg.renderToCanvas(Canvas(bitmap), options().viewPort(0f, 0f, picture.width.toFloat(), picture.height.toFloat()))
+        svg.renderToCanvas(Canvas(bitmap), RenderOptions().viewPort(0f, 0f, picture.width.toFloat(), picture.height.toFloat()))
         return bitmap
     }
 
@@ -323,5 +343,16 @@ class Pictures(
 
         /** How much of a file is read to tell a drawing from a photograph. */
         const val SNIFF_BYTES = 512
+
+        /** A color a drawing sets, in an attribute or a style: its value is the first group. */
+        val COLOR = Regex("""(?:fill|stroke|color|stop-color|flood-color|lighting-color)\s*[=:]\s*["']?\s*([#\w(),. ]+?)\s*(?=["';>}]|/>)""", RegexOption.IGNORE_CASE)
+
+        /** Black as a drawing writes it; the color around it is black too, as AndroidSVG draws it. */
+        val BLACK = setOf("black", "#000", "#000000", "rgb(0,0,0)", "rgb(0, 0, 0)", "currentcolor")
+        val NO_COLOR = setOf("none", "transparent", "inherit")
+
+        val EMBEDDED_IMAGE = Regex("<(?:\\w+:)?image\\b", RegexOption.IGNORE_CASE)
+        val ROOT = Regex("<svg\\b[^>]*>", RegexOption.IGNORE_CASE)
+        val ROOT_FILL = Regex("""\bfill\s*[=:]""", RegexOption.IGNORE_CASE)
     }
 }
