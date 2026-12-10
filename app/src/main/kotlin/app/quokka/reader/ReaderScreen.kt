@@ -43,6 +43,7 @@ import app.quokka.engine.model.Stream
 import app.quokka.engine.position.Position
 import app.quokka.library.OpenBook
 import app.quokka.reader.highlights.BookHighlights
+import app.quokka.reader.highlights.HighlightsSheet
 import app.quokka.reader.highlights.PlacedHighlight
 import app.quokka.reader.selection.Mark
 import app.quokka.reader.selection.SelectionSheet
@@ -99,6 +100,19 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
     ) {
         ReaderSurface(book, viewModel, onView = { view = it }, onJumpedAway = { jumpedAway = it }, onSelection = { selection = it })
     }
+
+    if (viewModel.highlightsOpen.collectAsState().value) {
+        HighlightsSheet(
+            book = book,
+            highlights = placed,
+            onJump = { highlight ->
+                viewModel.closeHighlights()
+                view?.jumpTo(book.stream.position(highlight.range.start.index, highlight.range.start.offset))
+            },
+            onDismiss = viewModel::closeHighlights,
+        )
+    }
+    DisposableEffect(book) { onDispose { viewModel.closeHighlights() } }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, view) {

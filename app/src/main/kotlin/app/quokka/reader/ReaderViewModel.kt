@@ -52,6 +52,19 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     private val state = MutableStateFlow<Screen>(Screen.Starting)
     val screen: StateFlow<Screen> = state
 
+    private val highlightsSheet = MutableStateFlow(false)
+
+    /** Whether the sheet listing the open book's highlights is up. The bottom bar's highlights button opens it. */
+    val highlightsOpen: StateFlow<Boolean> = highlightsSheet
+
+    fun openHighlights() {
+        highlightsSheet.value = true
+    }
+
+    fun closeHighlights() {
+        highlightsSheet.value = false
+    }
+
     /** Where the open book was left; a reader view created for it starts there. */
     var resumeAt: Locator? = null
         private set
