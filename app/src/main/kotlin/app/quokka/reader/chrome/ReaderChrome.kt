@@ -40,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -175,6 +176,8 @@ private fun Scrubber(state: ChromeState) {
     val density = LocalDensity.current
     val dragging = state.scrubbing >= 0
     val description = stringResource(R.string.scrubber)
+    // Accessibility hears whole percents, so the handle moving under the text doesn't flood it with changes.
+    val percent by remember { derivedStateOf { (state.handle * 100).roundToInt() } }
     var track by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var target by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
@@ -227,7 +230,7 @@ private fun Scrubber(state: ChromeState) {
                     .testTag(TAG_SCRUBBER)
                     .semantics {
                         contentDescription = description
-                        progressBarRangeInfo = ProgressBarRangeInfo(state.handle, 0f..1f)
+                        progressBarRangeInfo = ProgressBarRangeInfo(percent / 100f, 0f..1f)
                         setProgress { value ->
                             state.startScrub()
                             state.scrubTo(value, haptics)
