@@ -1,6 +1,7 @@
 package app.quokka
 
 import android.graphics.Color
+import android.graphics.PointF
 import android.graphics.Rect
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -109,9 +110,10 @@ class PictureTest {
     fun aTableTooNarrowForItsWordsOpensAtItsNaturalWidth() {
         openFromAnotherApp(Books.INTERNAL_LINKS)
         val view = reader(Books.INTERNAL_LINKS_TITLE)
-        // Five columns of product names, which the screen's width breaks inside their words.
+        // Five columns of product names, too wide for the screen without breaking their words: drawn smaller, whole.
         val (at, text) = table(view) { it.rows.maxOf { row -> row.cells.size } == 5 }
         tapTableText(view, at, text, "MathMLサポート")
+        screenshot("table-fitted")
         val viewer = viewer()
         assertTrue(viewer.contentDescription, viewer.contentDescription.contains("Readium 0.5.3"))
         // As wide as the screen on black, from the table's top.
@@ -170,7 +172,9 @@ class PictureTest {
         settled(view)
         val offset = text.indexOf(cell)
         assertTrue("No \"$cell\" in the table", offset >= 0)
-        val center = checkNotNull(onMain { view.centerOf(Position(at.chapter, at.block, offset + 1)) })
+        // A table drawn smaller than its words has no text to aim at: a tap near its top.
+        val center = onMain { view.centerOf(Position(at.chapter, at.block, offset + 1)) }
+            ?: PointF(ui.displayWidth / 2f, checkNotNull(onMain { view.lineTopOf(at) }) + Device.px(16f))
         ui.click(center.x.toInt(), center.y.toInt())
     }
 

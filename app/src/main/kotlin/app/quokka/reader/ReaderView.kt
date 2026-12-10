@@ -508,6 +508,17 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         return PointF((start.x + end.x) / 2, top + (start.top + start.bottom) / 2f)
     }
 
+    /** How wide [count] characters from [position] are drawn, or null when they aren't selectable text. Only cheap near the screen. */
+    internal fun advanceOf(position: Position, count: Int): Float? {
+        val session = session ?: return null
+        if (session.cache.factory == null) return null
+        val index = session.stream.indexOf(position.chapter, position.block) ?: return null
+        val pieces = session.cache.get(index).pieces
+        val start = pieces.caret(position.offset, end = false) ?: return null
+        val end = pieces.caret(position.offset + count, end = true) ?: return null
+        return abs(end.x - start.x)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = relayout()
 
     /**
