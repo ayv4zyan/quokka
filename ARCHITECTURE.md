@@ -15,6 +15,7 @@ and this document gets fixed.
 | HTML parsing | jsoup | Publisher HTML is often broken; a forgiving, proven parser. A custom one would add nothing the reader can see. |
 | Minimum Android version | Android 13 (API 33) | Modern text APIs, predictive back, Material You. Raise it whenever a newer API makes the reading experience better. |
 | Supported books | Reflowable, DRM-free EPUB 2 and EPUB 3 | Fixed-layout books are inherently paged, and DRM books are not the reader's own files. Both get a friendly message, never a crash or a broken view. |
+| Dictionary | Open English WordNet 2025+ (CC BY 4.0), compiled at build time into one asset the app memory-maps | Principle 7 needs English definitions offline and at once. OEWN is the maintained successor to Princeton WordNet. A lookup reads only the senses it returns, so nothing loads at startup. |
 
 ## The rule for what we build ourselves
 
@@ -36,7 +37,9 @@ EPUB file
 - `engine/`: pure Kotlin (JVM), no Android dependency. Layers 1 and 2 plus
   positions. Fast to test, portable to other platforms later through Kotlin
   Multiplatform.
-- `app/`: the Android app. Layers 3 and 4, library, dictionary, search.
+- `dictionary/`: pure Kotlin (JVM). The offline English dictionary: the build-time
+  compiler from Open English WordNet, and lookups that read the compiled file in place.
+- `app/`: the Android app. Layers 3 and 4, library, search, and the dictionary sheet.
 
 ### 1. Unpacker (`engine/…/epub`)
 

@@ -30,6 +30,8 @@ The toolchain is pinned in `mise.toml` (JDK 21, Gradle). Run commands through
 scripts/fetch-corpus.sh         # download the real-EPUB corpus (not committed)
 ./gradlew :engine:corpusTest    # convert every corpus book and check it
 ./gradlew :engine:dump --args="corpus/gutenberg/pg84.epub3.epub 3"   # read a converted chapter
+./gradlew :dictionary:test      # dictionary tests against the compiled Open English WordNet
+./gradlew :dictionary:define --args="running geese 'ice cream'"   # what selections find
 ```
 
 Structural checks passing doesn't mean a book reads well. After changing the converter, dump a
