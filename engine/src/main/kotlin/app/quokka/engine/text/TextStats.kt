@@ -62,8 +62,11 @@ object TextStats {
         }
     }
 
-    /** Every unspaced script starts at Thai (U+0E00) or later, so most letters skip the script lookup. */
-    private fun isUnspaced(codePoint: Int): Boolean = codePoint >= 0x0E00 && when (Character.UnicodeScript.of(codePoint)) {
+    /**
+     * Whether [codePoint] is in a script written without spaces between words. Every such script
+     * starts at Thai (U+0E00) or later, so most letters skip the script lookup.
+     */
+    internal fun isUnspaced(codePoint: Int): Boolean = codePoint >= 0x0E00 && when (Character.UnicodeScript.of(codePoint)) {
         Character.UnicodeScript.HAN,
         Character.UnicodeScript.HIRAGANA,
         Character.UnicodeScript.KATAKANA,
