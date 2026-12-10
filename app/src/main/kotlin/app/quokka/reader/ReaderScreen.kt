@@ -122,8 +122,18 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, view) {
+        // Coming back to the app marks the line where reading stopped, as opening the book does.
+        var away = false
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) view?.currentLocator()?.let { viewModel.save(book.id, it) }
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> view?.currentLocator()?.let { viewModel.save(book.id, it) }
+                Lifecycle.Event.ON_STOP -> away = true
+                Lifecycle.Event.ON_START -> if (away) {
+                    away = false
+                    view?.markReadingLine()
+                }
+                else -> Unit
+            }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }

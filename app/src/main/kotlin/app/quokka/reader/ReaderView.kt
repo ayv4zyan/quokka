@@ -24,6 +24,7 @@ import app.quokka.engine.epub.EpubArchive
 import app.quokka.engine.model.BlockRange
 import app.quokka.engine.model.Book
 import app.quokka.engine.model.Stream
+import app.quokka.engine.model.TextDirection
 import app.quokka.engine.position.Locator
 import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
@@ -95,6 +96,14 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
 
     /** A fade in the page color behind the status bar, so text scrolling under it never meets the clock and icons. */
     private val statusFade = Paint()
+
+    private val mark = ReentryMark(this)
+
+    /** Marks the reader's line once the book is laid out. */
+    private var markOnLayout = false
+
+    /** The line the re-entry mark is on, while it shows. */
+    val markedLine: Position? get() = if (mark.index < 0) null else session?.stream?.position(mark.index, mark.offset)
 
     private val configuration = ViewConfiguration.get(context)
     private val touchSlop = configuration.scaledTouchSlop
@@ -195,12 +204,15 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         pending = at
         jumps.clear()
         selection.reset()
+        markOnLayout = at != null
         relayout()
     }
 
     /** Stops reading: background work ends and pictures are released. The archive belongs to the caller. */
     fun close() {
         stopFling()
+        mark.clear()
+        markOnLayout = false
         session?.let {
             it.cache.close()
             it.pictures.close()
@@ -235,6 +247,8 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         val session = session ?: return false
         if (session.stream.indexOf(position.chapter, position.block) == null) return false
         val here = currentLocator()
+        mark.clear()
+        markOnLayout = false
         if (session.cache.factory == null) {
             pending = Locators.locate(session.stream.book, position)
         } else {
@@ -253,6 +267,21 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         restore(locator)
         listener?.onBackStackChanged(jumps.isNotEmpty())
         return true
+    }
+
+    /**
+     * Marks the reader's line in the margin with the [ReentryMark], so a reader coming back sees
+     * where they stopped. A book opened at a saved place is marked by [open].
+     */
+    fun markReadingLine() {
+        val session = session ?: return
+        if (session.cache.factory == null) {
+            markOnLayout = true
+            return
+        }
+        val position = Locators.resolve(session.stream.book, currentLocator() ?: return)
+        val index = session.stream.indexAtOrAfter(position)
+        mark.mark(index, if (session.stream.indexOf(position.chapter, position.block) == index) position.offset else 0)
     }
 
     /** The character at ([x], [y]) on screen. */
@@ -349,6 +378,10 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         val fadeEnd = systemInsets.top.toFloat()
         val clear = colors.page and 0x00FFFFFF
         statusFade.shader = LinearGradient(0f, 0f, 0f, fadeEnd, intArrayOf(colors.page, colors.page, clear), floatArrayOf(0f, STATUS_FADE_SOLID, 1f), Shader.TileMode.CLAMP)
+        if (markOnLayout) {
+            markOnLayout = false
+            markReadingLine()
+        }
         scrolled()
     }
 
@@ -389,6 +422,7 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
     private fun drawBlocks(canvas: Canvas, session: Session, from: Float, to: Float) {
         val viewport = session.viewport
         val cache = session.cache
+        val factory = cache.factory ?: return
         var index = viewport.index
         var top = -viewport.offset
         while (top > from && index > 0) top -= cache.get(--index).height
@@ -397,6 +431,7 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
             if (top + block.height > from) {
                 selection.paintBehind(canvas, index, block, top.toFloat())
                 block.draw(canvas, top.toFloat())
+                if (index == mark.index) mark.draw(canvas, block, top, factory, session.stream.book.metadata.direction == TextDirection.RTL)
             }
             top += block.height
             index++
@@ -426,6 +461,7 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         if (dy == 0 || session.cache.factory == null) return 0
         val used = session.viewport.scrollBy(dy)
         if (used != 0) scrolled()
+        mark.scrolled(used, height)
         return used
     }
 

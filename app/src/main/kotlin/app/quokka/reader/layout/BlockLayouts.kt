@@ -235,8 +235,12 @@ class BlockFactory(
 ) {
     private val spans = Spans(typography, pictures)
     private val available = max(1, width - insets.left - insets.right - 2 * typography.margin)
-    private val measure = min(available, typography.maxMeasure)
-    private val left = insets.left + typography.margin + (available - measure) / 2
+
+    /** Width of the text column. */
+    val measure = min(available, typography.maxMeasure)
+
+    /** Left edge of the text column. */
+    val left = insets.left + typography.margin + (available - measure) / 2
     private val topPadding = insets.top + typography.lineHeight * 2
     private val bottomPadding = insets.bottom + typography.lineHeight * 3
     private val bookRtl = stream.book.metadata.direction == TextDirection.RTL
