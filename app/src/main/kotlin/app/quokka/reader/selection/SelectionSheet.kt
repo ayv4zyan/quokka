@@ -263,7 +263,7 @@ private fun Definition(query: String, lookup: Lookup?) {
                 Senses(entry, examples = true)
             }
             Text(
-                stringResource(R.string.dictionary_credit),
+                stringResource(R.string.dictionary_attribution),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 12.dp),
