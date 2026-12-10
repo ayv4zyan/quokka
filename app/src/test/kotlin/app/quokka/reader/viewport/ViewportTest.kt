@@ -153,6 +153,21 @@ class ViewportTest {
     }
 
     @Test
+    fun `the line below a point is the first one that starts there, on screen or past its bottom`() {
+        val viewport = viewport()
+        viewport.place(5, geometry[5].lineTop(1) + 10, 0)
+        assertEquals(viewport.locator(TOP).position, viewport.lineBelow(TOP))
+        val below = viewport.lineBelow(SCREEN)!!
+        val index = stream.indexOf(below.chapter, below.block)!!
+        val lineTop = viewport.topOf(index) + geometry[index].lineTop(geometry[index].lineOf(below.offset))
+        assertTrue(lineTop >= SCREEN && lineTop < SCREEN + LINE + 20, "line at $lineTop")
+
+        // At the end of the book no line starts below the screen.
+        viewport.scrollBy(total)
+        assertEquals(null, viewport.lineBelow(SCREEN))
+    }
+
+    @Test
     fun `restoring the book's first line shows the book from its top`() {
         val viewport = viewport()
         viewport.scrollBy(500)

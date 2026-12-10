@@ -123,6 +123,24 @@ class Viewport(val stream: ReadingStream, private val blocks: BlockSource) {
         return Locators.locate(stream.book, fallback ?: stream.position(index))
     }
 
+    /**
+     * The start of the first line whose top is at or below [viewY], which may be below the screen;
+     * null when the book ends above [viewY].
+     */
+    fun lineBelow(viewY: Int): Position? {
+        var i = index
+        var top = -offset
+        while (i <= last) {
+            val block = blocks.geometry(i)
+            if (top + block.height > viewY) {
+                for (line in 0 until block.lineCount) if (top + block.lineTop(line) >= viewY) return stream.position(i, block.lineStart(line))
+            }
+            top += block.height
+            i++
+        }
+        return null
+    }
+
     /** Puts the line [locator] points at at [readingTop], finding its place even if the book was converted again. */
     fun restore(locator: Locator, readingTop: Int) {
         show(Locators.resolve(stream.book, locator), readingTop)
