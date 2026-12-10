@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quokka.R
+import app.quokka.readingTime
 import kotlin.math.roundToInt
 
 /**
@@ -155,15 +156,8 @@ private fun BottomBar(state: ChromeState, page: Color, onLibrary: () -> Unit, ac
 
 /** "6 min left in chapter": reading time, never pages. */
 @Composable
-private fun timeLeft(minutes: Int, wholeBook: Boolean): String {
-    val shown = minutes.coerceAtLeast(1)
-    val time = when {
-        shown < 60 -> stringResource(R.string.duration_minutes, shown)
-        shown % 60 == 0 -> stringResource(R.string.duration_hours, shown / 60)
-        else -> stringResource(R.string.duration_hours_minutes, shown / 60, shown % 60)
-    }
-    return stringResource(if (wholeBook) R.string.time_left_in_book else R.string.time_left_in_chapter, time)
-}
+private fun timeLeft(minutes: Int, wholeBook: Boolean): String =
+    stringResource(if (wholeBook) R.string.time_left_in_book else R.string.time_left_in_chapter, readingTime(minutes))
 
 /**
  * A thin handle on the right edge whose place on its track is the reader's place in the book.
