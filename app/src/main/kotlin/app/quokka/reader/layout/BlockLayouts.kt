@@ -24,15 +24,24 @@ import app.quokka.engine.model.StyledText
 import app.quokka.engine.model.Table
 import app.quokka.engine.model.TextDirection
 import app.quokka.engine.position.ReadingStream
+import app.quokka.reader.selection.isSelectable
 import app.quokka.reader.viewport.BlockGeometry
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** Part of a block's text as laid out: [layout], drawn at ([x], [y]) in the block, shows the block's plain text from [start] on. */
+class TextPiece(val layout: Layout, val x: Float, val y: Int, val start: Int) {
+    val end get() = start + layout.text.length
+}
+
 /** One block of the stream, laid out and ready to draw. Positions are pixels from the block's top. */
 abstract class BlockLayout : BlockGeometry {
     abstract fun draw(canvas: Canvas, top: Float)
+
+    /** The text a reader can select, in the order of the block's plain text. Empty for pictures, ornaments and captions. */
+    open val pieces: List<TextPiece> get() = emptyList()
 
     /** What a tap at ([x], [y]) reaches, with [slop] pixels of tolerance for small targets. */
     open fun tap(x: Float, y: Int, slop: Int): Tap? = null
@@ -64,7 +73,9 @@ private class TextBlock(
     private val markerX: Float,
     private val markerPaint: Paint,
     private val typography: Typography,
+    selectable: Boolean,
 ) : BlockLayout() {
+    override val pieces = if (selectable) listOf(TextPiece(layout, left, textTop, 0)) else emptyList()
     override val lineCount get() = layout.lineCount
     override fun lineTop(line: Int) = textTop + layout.getLineTop(line)
     override fun lineBottom(line: Int) = textTop + layout.getLineBottom(line)
@@ -145,11 +156,14 @@ private class TableBlock(
     private val rowY: IntArray,
     /** Where each row starts in the table's plain text. */
     private val rowStart: IntArray,
+    /** Where each cell starts in the table's plain text. */
+    cellStart: IntArray,
     private val left: Float,
     private val right: Float,
     override val height: Int,
     private val typography: Typography,
 ) : BlockLayout() {
+    override val pieces = List(cells.size) { TextPiece(cells[it], cellX[it], cellY[it], cellStart[it]) }
     override val lineCount get() = rowStart.size
     override fun lineTop(line: Int) = rowY[line]
     override fun lineBottom(line: Int) = rowY[line + 1]
@@ -313,6 +327,7 @@ class BlockFactory(
             markerX = if (rtl) textLeft + width + markerGap + typography.marker.measureText(marker.orEmpty()) else textLeft - markerGap,
             markerPaint = typography.marker,
             typography = typography,
+            selectable = stream.block(index).isSelectable(),
         )
     }
 
@@ -322,8 +337,15 @@ class BlockFactory(
         val padY = (typography.textSize * 0.4f).roundToInt()
         val lineHeight = (typography.table.textSize * 1.4f).roundToInt()
 
+        // Rows start in the plain text the way Table.plainText joins them: cells by tabs, rows by newlines.
+        val rowStart = IntArray(table.rows.size)
+        for (r in 1 until table.rows.size) {
+            val previous = table.rows[r - 1].cells
+            rowStart[r] = rowStart[r - 1] + previous.sumOf { it.text.text.length } + max(0, previous.size - 1) + 1
+        }
+
         // Place cells on a grid, honoring column and row spans.
-        class Placed(val row: Int, val column: Int, val columns: Int, val rows: Int, val text: Spanned, val paint: TextPaint)
+        class Placed(val row: Int, val column: Int, val columns: Int, val rows: Int, val text: Spanned, val paint: TextPaint, val start: Int)
         val placed = ArrayList<Placed>()
         val taken = ArrayList<BooleanArray>()
         fun takenAt(row: Int, column: Int): Boolean = row < taken.size && column < taken[row].size && taken[row][column]
@@ -334,14 +356,16 @@ class BlockFactory(
         }
         for ((r, row) in table.rows.withIndex()) {
             var column = 0
+            var start = rowStart[r]
             for (cell in row.cells) {
                 while (takenAt(r, column)) column++
                 val columns = cell.colSpan.coerceIn(1, 64)
                 val rows = cell.rowSpan.coerceIn(1, table.rows.size - r)
                 for (dr in 0 until rows) for (dc in 0 until columns) take(r + dr, column + dc)
                 val paint = if (cell.header) typography.tableHeader else typography.table
-                placed += Placed(r, column, columns, rows, spans.spannable(cell.text, paint, lineHeight, null), paint)
+                placed += Placed(r, column, columns, rows, spans.spannable(cell.text, paint, lineHeight, null), paint, start)
                 column += columns
+                start += cell.text.text.length + 1
             }
         }
         val columnCount = max(1, placed.maxOfOrNull { it.column + it.columns } ?: 1)
@@ -400,13 +424,6 @@ class BlockFactory(
         rowY[0] = gap
         for (r in 0 until rowCount) rowY[r + 1] = rowY[r] + rowHeight[r]
 
-        // Rows start in the plain text the way Table.plainText joins them: cells by tabs, rows by newlines.
-        val rowStart = IntArray(table.rows.size)
-        for (r in 1 until table.rows.size) {
-            val previous = table.rows[r - 1].cells
-            rowStart[r] = rowStart[r - 1] + previous.sumOf { it.text.text.length } + max(0, previous.size - 1) + 1
-        }
-
         return TableBlock(
             cells = layouts.toTypedArray(),
             cellX = FloatArray(placed.size) { i ->
@@ -416,6 +433,7 @@ class BlockFactory(
             cellY = IntArray(placed.size) { i -> rowY[placed[i].row] + padY },
             rowY = rowY,
             rowStart = if (rowStart.isEmpty()) intArrayOf(0) else rowStart,
+            cellStart = IntArray(placed.size) { placed[it].start },
             left = tableLeft,
             right = tableLeft + tableWidth,
             height = rowY[rowCount] + end,

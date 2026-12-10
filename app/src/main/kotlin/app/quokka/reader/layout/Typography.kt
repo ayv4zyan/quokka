@@ -20,7 +20,16 @@ class Typography(
     val locale: Locale?,
     val colors: Colors,
 ) {
-    class Colors(val text: Int, val muted: Int, val rule: Int, val accent: Int)
+    class Colors(
+        val text: Int,
+        val muted: Int,
+        val rule: Int,
+        val accent: Int,
+        /** Behind selected text: the accent, faint enough to read through. */
+        val selection: Int,
+        /** Behind highlighted text: soft and opaque, drawn under the glyphs. */
+        val highlight: Int,
+    )
 
     /** Height of one line of body text. */
     val lineHeight = (textSize * 1.5f).roundToInt()
@@ -78,12 +87,14 @@ class Typography(
     companion object {
         private val HEADING_SCALE = floatArrayOf(1.5f, 1.3f, 1.15f, 1f)
 
-        /** Reading colors for a light page. Links take the system's own accent color. */
+        /** Reading colors for a light page. Links and the selection take the system's own accent color. */
         fun lightColors(accent: Int) = Colors(
             text = Color.rgb(0x1F, 0x1D, 0x1A),
             muted = Color.rgb(0x8C, 0x87, 0x80),
             rule = Color.rgb(0xDD, 0xD8, 0xD0),
             accent = accent,
+            selection = accent and 0x00FFFFFF or (0x55 shl 24),
+            highlight = Color.rgb(0xFA, 0xE8, 0xA6),
         )
     }
 }

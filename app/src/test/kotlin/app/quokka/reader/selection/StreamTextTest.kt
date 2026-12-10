@@ -18,6 +18,7 @@ import app.quokka.engine.position.ReadingStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class StreamTextTest {
     private val blocks = listOf(
@@ -57,6 +58,28 @@ class StreamTextTest {
     @Test
     fun `a table's text keeps its cells and rows apart`() {
         assertEquals("a\tb\nc", stream.text(range(6, 0, 6, 5)))
+    }
+
+    @Test
+    fun `a tidy range has no spaces at its ends`() {
+        assertEquals(range(1, 9, 1, 16), stream.tidy(range(1, 8, 1, 17)))
+    }
+
+    @Test
+    fun `a tidy range starts in the block that holds its first character`() {
+        assertEquals(range(1, 0, 1, 3), stream.tidy(range(0, 8, 1, 3)))
+    }
+
+    @Test
+    fun `a tidy range ends in the text before the pictures and ornaments it reached into`() {
+        assertEquals(range(1, 9, 1, 25), stream.tidy(range(1, 9, 4, 0)))
+        assertEquals(range(1, 9, 1, 25), stream.tidy(range(1, 9, 3, 0)))
+    }
+
+    @Test
+    fun `a range of nothing but spaces tidies to nothing`() {
+        assertTrue(stream.tidy(range(1, 8, 1, 9)).isEmpty)
+        assertTrue(stream.tidy(range(1, 25, 4, 0)).isEmpty)
     }
 
     @Test

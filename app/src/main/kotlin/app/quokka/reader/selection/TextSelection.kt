@@ -1,0 +1,359 @@
+package app.quokka.reader.selection
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PointF
+import android.graphics.RectF
+import android.graphics.drawable.Drawable
+import android.view.HapticFeedbackConstants
+import android.view.View
+import android.widget.Magnifier
+import app.quokka.engine.position.ReadingStream
+import app.quokka.reader.layout.BlockLayout
+import app.quokka.reader.layout.Typography
+import app.quokka.reader.viewport.Viewport
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/** What the selection sheet follows. */
+sealed interface SelectionState {
+    /** Nothing is selected. */
+    data object None : SelectionState
+
+    /** A finger is moving an end of the selection; the sheet waits until it lifts. */
+    data object Adjusting : SelectionState
+
+    /** A selection at rest. [highlight] is the highlight that holds all of it, if one does. */
+    data class Settled(val range: TextRange, val text: String, val words: Int, val language: String?, val highlight: String?) : SelectionState
+}
+
+/** A highlight, placed in the reading stream. */
+data class Mark(val id: String, val range: TextRange)
+
+/** What the selection needs from the reading surface. Pixels are on screen. */
+internal interface SelectionSurface {
+    val stream: ReadingStream
+
+    val colors: Typography.Colors
+
+    /** Rows of the screen the system bars cover, at the top and at the bottom. */
+    val insetTop: Int
+    val insetBottom: Int
+
+    /** The block under row [y] of the screen, and the row inside it. */
+    fun hit(y: Int): Viewport.Hit
+
+    fun layout(index: Int): BlockLayout
+
+    /** Pixels from the top of the screen to the top of block [index]. Only cheap for blocks near the screen. */
+    fun topOf(index: Int): Int
+
+    /** Scrolls the text by [dy] pixels toward the end and returns how far it moved. */
+    fun scroll(dy: Int): Int
+}
+
+/**
+ * Text selection on the reading surface: a long-press selects a word, the handles at its ends
+ * drag it across lines and blocks with the magnifier showing what is under the finger, and a tap
+ * clears it. Highlights are drawn here too, softly behind the glyphs, and a tap on one selects it.
+ */
+internal class TextSelection(
+    private val view: View,
+    private val surface: SelectionSurface,
+    private val onChange: (SelectionState) -> Unit,
+) {
+    var range: TextRange? = null
+        private set
+
+    /** Highlights in stream order. */
+    var marks: List<Mark> = emptyList()
+        set(value) {
+            field = value
+            view.invalidate()
+        }
+
+    /** True while a finger is moving an end of the selection; it then owns the touch stream. */
+    val dragging get() = drag != null
+
+    /** A finger moving one end of the selection while [anchor] stays selected; it touches the text [dx], [dy] from the caret it moves. */
+    private class Drag(val anchor: TextRange, val dx: Float, val dy: Float, var x: Float, var y: Float)
+
+    private var drag: Drag? = null
+    private val words = HashMap<Int, Words>()
+    private val magnifier = Magnifier.Builder(view).build()
+
+    private val density = view.resources.displayMetrics.density
+    private val handleTouch = 48 * density
+    private val edgeZone = 56 * density
+    private val edgeSpeed = 18 * density
+
+    private val handles: Array<Drawable> = view.context.obtainStyledAttributes(
+        intArrayOf(android.R.attr.textSelectHandleLeft, android.R.attr.textSelectHandleRight),
+    ).use { attributes -> Array(2) { checkNotNull(attributes.getDrawable(it)).mutate() } }
+
+    private val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val selectionOutline = Path()
+    private val markOutline = Path()
+    private val scratch = Path()
+
+    /** The carets of the selection's ends as drawn in the last frame, on screen; null when off screen. */
+    private var startCaret: Caret? = null
+    private var endCaret: Caret? = null
+
+    private val autoScroll = Runnable { stepAutoScroll() }
+    private var autoScrolling = false
+
+    /** Forgets everything; a new book is open. */
+    fun reset() {
+        marks = emptyList()
+        words.clear()
+        if (range != null || drag != null) clear()
+    }
+
+    fun clear() {
+        range = null
+        endDrag()
+        view.invalidate()
+        onChange(SelectionState.None)
+    }
+
+    /** Selects [range] as if the reader had, and tells the sheet. */
+    fun select(range: TextRange) {
+        endDrag()
+        this.range = range
+        view.invalidate()
+        settle()
+    }
+
+    // region Gestures
+
+    /** Selects the word under a long-press at ([x], [y]) and lets the finger extend it. Returns false when no word is there. */
+    fun selectWordAt(x: Float, y: Float, slop: Int): Boolean {
+        val hit = surface.hit(y.roundToInt())
+        val piece = surface.layout(hit.index).pieces.nearest(x, hit.y)?.takeIf { it.holds(x, hit.y, slop) } ?: return false
+        val offset = piece.offsetAt(x, hit.y)
+        val line = piece.lineAround(offset)
+        words.clear()
+        val word = words(hit.index).at(offset, line.first, line.last) ?: return false
+        val selected = TextRange(TextPoint(hit.index, word.start), TextPoint(hit.index, word.end))
+        range = selected
+        drag = Drag(selected, 0f, 0f, x, y)
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        view.invalidate()
+        onChange(SelectionState.Adjusting)
+        return true
+    }
+
+    /** Starts dragging a handle when ([x], [y]) is on one. Returns whether it was. */
+    fun grab(x: Float, y: Float): Boolean {
+        val range = range ?: return false
+        val start = startCaret?.takeIf { handleBounds(it, start = true).contains(x, y) }
+        val end = endCaret?.takeIf { handleBounds(it, start = false).contains(x, y) }
+        val movesEnd = when {
+            start != null && end != null -> abs(x - end.x) <= abs(x - start.x)
+            end != null -> true
+            start != null -> false
+            else -> return false
+        }
+        val caret = if (movesEnd) end!! else start!!
+        val fixed = if (movesEnd) range.start else range.end
+        words.clear()
+        drag = Drag(TextRange(fixed, fixed), caret.x - x, (caret.top + caret.bottom) / 2f - y, x, y)
+        onChange(SelectionState.Adjusting)
+        return true
+    }
+
+    /** Follows the finger at ([x], [y]) while dragging. */
+    fun moveTo(x: Float, y: Float) {
+        val drag = drag ?: return
+        drag.x = x
+        drag.y = y
+        follow(drag)
+        if (!autoScrolling && edgeSpeed(y) != 0) {
+            autoScrolling = true
+            view.postOnAnimation(autoScroll)
+        }
+    }
+
+    /** The finger lifted: the selection settles and the sheet shows. */
+    fun release() {
+        if (drag == null) return
+        endDrag()
+        if (range != null) settle()
+    }
+
+    /** Selects the highlight a tap at ([x], [y]) is on. Returns false when it isn't on one. */
+    fun selectMarkAt(x: Float, y: Float, slop: Int): Boolean {
+        val hit = surface.hit(y.roundToInt())
+        val piece = surface.layout(hit.index).pieces.nearest(x, hit.y)?.takeIf { it.holds(x, hit.y, slop) } ?: return false
+        val point = TextPoint(hit.index, piece.offsetAt(x, hit.y))
+        val mark = marks.lastOrNull { point >= it.range.start && point <= it.range.end } ?: return false
+        select(mark.range)
+        return true
+    }
+
+    private fun follow(drag: Drag) {
+        val point = pointAt(drag.x + drag.dx, drag.y + drag.dy)
+        val anchor = drag.anchor
+        val next = when {
+            point > anchor.end -> TextRange(anchor.start, snapEnd(point))
+            point < anchor.start -> TextRange(snapStart(point), anchor.end)
+            else -> anchor
+        }.let(surface.stream::tidy)
+        if (!next.isEmpty && next != range) {
+            range = next
+            view.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+            view.invalidate()
+        }
+        val selected = range ?: return
+        val movesEnd = point >= anchor.start
+        val moving = if (movesEnd) selected.end else selected.start
+        val caret = surface.layout(moving.index).pieces.caret(moving.offset, end = movesEnd) ?: return
+        val top = surface.topOf(moving.index)
+        magnifier.show(caret.x, top + (caret.top + caret.bottom) / 2f)
+    }
+
+    /** The place between two characters nearest to ([x], [y]) on screen. Over a picture, the start of that block, which tidying moves to text. */
+    private fun pointAt(x: Float, y: Float): TextPoint {
+        val hit = surface.hit(y.roundToInt())
+        val piece = surface.layout(hit.index).pieces.nearest(x, hit.y) ?: return TextPoint(hit.index, 0)
+        return TextPoint(hit.index, piece.offsetAt(x, hit.y))
+    }
+
+    private fun snapStart(point: TextPoint) = TextPoint(point.index, words(point.index).snapStart(point.offset))
+
+    private fun snapEnd(point: TextPoint) = TextPoint(point.index, words(point.index).snapEnd(point.offset))
+
+    private fun words(index: Int) = words.getOrPut(index) {
+        val block = surface.stream.block(index)
+        Words(if (block.isSelectable()) block.plainText() else "", locale(surface.stream.languageOf(index)))
+    }
+
+    private fun settle() {
+        val range = range ?: return
+        val stream = surface.stream
+        val text = stream.text(range)
+        val language = stream.languageAt(range.start)
+        val highlight = marks.firstOrNull { range in it.range }?.id
+        onChange(SelectionState.Settled(range, text, Words(text, locale(language)).count(), language, highlight))
+    }
+
+    private fun endDrag() {
+        drag = null
+        magnifier.dismiss()
+        view.removeCallbacks(autoScroll)
+        autoScrolling = false
+    }
+
+    /** Pixels to scroll this frame while the finger is at row [y]: faster the nearer it is to the screen's edge. */
+    private fun edgeSpeed(y: Float): Int {
+        val top = surface.insetTop + edgeZone
+        val bottom = view.height - surface.insetBottom - edgeZone
+        return when {
+            y < top -> -ceil(edgeSpeed * ((top - y) / edgeZone).coerceAtMost(1f)).toInt()
+            y > bottom -> ceil(edgeSpeed * ((y - bottom) / edgeZone).coerceAtMost(1f)).toInt()
+            else -> 0
+        }
+    }
+
+    private fun stepAutoScroll() {
+        val drag = drag
+        val dy = drag?.let { edgeSpeed(it.y) } ?: 0
+        if (drag == null || dy == 0 || surface.scroll(dy) == 0) {
+            autoScrolling = false
+            return
+        }
+        follow(drag)
+        view.postOnAnimation(autoScroll)
+    }
+
+    // endregion
+
+    // region Drawing
+
+    /** Call before drawing the blocks of a frame. */
+    fun beginFrame() {
+        startCaret = null
+        endCaret = null
+    }
+
+    /**
+     * Paints highlights and the selection behind the glyphs of block [index], drawn at [top]. A
+     * highlight under the selection gives way to it, so selected text looks the same everywhere.
+     */
+    fun paintBehind(canvas: Canvas, index: Int, block: BlockLayout, top: Float) {
+        val pieces = block.pieces
+        if (pieces.isEmpty()) return
+        val length = pieces.last().end
+        val colors = surface.colors
+        val range = range?.takeIf { it.covers(index) }
+        selectionOutline.reset()
+        if (range != null) pieces.outline(top, range.startIn(index), range.endIn(index, length), selectionOutline, scratch)
+
+        markOutline.reset()
+        for (mark in marks) {
+            if (mark.range.covers(index)) pieces.outline(top, mark.range.startIn(index), mark.range.endIn(index, length), markOutline, scratch)
+        }
+        if (!markOutline.isEmpty) {
+            markPaint.color = colors.highlight
+            canvas.withClip({ if (!selectionOutline.isEmpty) clipOutPath(selectionOutline) }) { drawPath(markOutline, markPaint) }
+        }
+        if (range == null) return
+        selectionPaint.color = colors.selection
+        canvas.drawPath(selectionOutline, selectionPaint)
+        if (index == range.start.index) startCaret = pieces.caret(range.start.offset, end = false)?.onScreen(top)
+        if (index == range.end.index) endCaret = pieces.caret(range.end.offset, end = true)?.onScreen(top)
+    }
+
+    private inline fun Canvas.withClip(clip: Canvas.() -> Unit, draw: Canvas.() -> Unit) {
+        val saved = save()
+        clip()
+        draw()
+        restoreToCount(saved)
+    }
+
+    /** Draws the handles at the selection's ends that the last frame showed. */
+    fun drawHandles(canvas: Canvas) {
+        if (range == null) return
+        startCaret?.let { drawHandle(canvas, it, start = true) }
+        endCaret?.let { drawHandle(canvas, it, start = false) }
+    }
+
+    private fun drawHandle(canvas: Canvas, caret: Caret, start: Boolean) {
+        val handle = handles[if (start) 0 else 1]
+        handle.setTint(surface.colors.accent)
+        val left = (caret.x - hotspot(handle, start)).roundToInt()
+        handle.setBounds(left, caret.bottom, left + handle.intrinsicWidth, caret.bottom + handle.intrinsicHeight)
+        handle.draw(canvas)
+    }
+
+    /** Where a handle meets its caret: the system's handles point up from three quarters across (start) or one quarter (end). */
+    private fun hotspot(handle: Drawable, start: Boolean) = if (start) handle.intrinsicWidth * 3 / 4f else handle.intrinsicWidth / 4f
+
+    /** The middle of each handle's touch target, as the last frame drew them; null for a handle off screen. */
+    fun handleCenters(): Pair<PointF?, PointF?> {
+        if (range == null) return null to null
+        fun center(caret: Caret?, start: Boolean) = caret?.let { handleBounds(it, start).run { PointF(centerX(), centerY()) } }
+        return center(startCaret, start = true) to center(endCaret, start = false)
+    }
+
+    /** A handle's touch target: the handle, grown to a finger's size. */
+    private fun handleBounds(caret: Caret, start: Boolean): RectF {
+        val handle = handles[if (start) 0 else 1]
+        val left = caret.x - hotspot(handle, start)
+        val bounds = RectF(left, caret.bottom.toFloat(), left + handle.intrinsicWidth, (caret.bottom + handle.intrinsicHeight).toFloat())
+        bounds.inset(-max(0f, (handleTouch - bounds.width()) / 2), -max(0f, (handleTouch - bounds.height()) / 2))
+        return bounds
+    }
+
+    private fun Caret.onScreen(top: Float) = Caret(x, top.roundToInt() + this.top, top.roundToInt() + bottom)
+
+    // endregion
+
+    private fun locale(language: String?): Locale = language?.let(Locale::forLanguageTag) ?: Locale.getDefault()
+}

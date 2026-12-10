@@ -1,6 +1,19 @@
 package app.quokka.reader.selection
 
+import app.quokka.dictionary.DictionaryEntry
+import app.quokka.dictionary.Sense
 import java.util.Locale
+
+/**
+ * The senses a definition shows before the reader asks for more: the first sense of each part of
+ * speech, so "temper" shows the mood as well as the metalwork, then more of the first part of
+ * speech, [count] in all.
+ */
+fun DictionaryEntry.compactSenses(count: Int = 3): List<Sense> {
+    val groups = senses.groupBy { it.partOfSpeech }.values.toList()
+    val fromFirst = (count - (groups.size - 1)).coerceAtLeast(1)
+    return (groups.first().take(fromFirst) + groups.drop(1).map { it.first() }).take(count)
+}
 
 /** What the reader can do with a selection. */
 enum class Action { TRANSLATE, HIGHLIGHT, REMOVE_HIGHLIGHT, COPY, SHARE }

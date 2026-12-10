@@ -1,5 +1,12 @@
 package app.quokka.reader.selection
 
+import app.quokka.dictionary.DictionaryEntry
+import app.quokka.dictionary.PartOfSpeech
+import app.quokka.dictionary.PartOfSpeech.ADJECTIVE
+import app.quokka.dictionary.PartOfSpeech.ADVERB
+import app.quokka.dictionary.PartOfSpeech.NOUN
+import app.quokka.dictionary.PartOfSpeech.VERB
+import app.quokka.dictionary.Sense
 import app.quokka.reader.selection.Action.COPY
 import app.quokka.reader.selection.Action.HIGHLIGHT
 import app.quokka.reader.selection.Action.REMOVE_HIGHLIGHT
@@ -70,6 +77,17 @@ class SheetPlanTest {
     fun `highlighted text offers to remove its highlight`() {
         val plan = SheetPlan.of(words = 9, language = "en", phone = englishPhone, highlighted = true, canTranslate = true)
         assertEquals(listOf(REMOVE_HIGHLIGHT, COPY, SHARE, TRANSLATE), plan.actions)
+    }
+
+    private fun entry(vararg parts: Pair<PartOfSpeech, Int>) =
+        DictionaryEntry("word", parts.flatMap { (part, count) -> List(count) { Sense(part, "$part ${it + 1}", emptyList(), emptyList()) } })
+
+    @Test
+    fun `a compact definition shows the first sense of each part of speech, then more of the first`() {
+        assertEquals(listOf("VERB 1", "VERB 2", "NOUN 1"), entry(VERB to 5, NOUN to 4).compactSenses().map { it.definition })
+        assertEquals(listOf("NOUN 1", "NOUN 2", "NOUN 3"), entry(NOUN to 7).compactSenses().map { it.definition })
+        assertEquals(listOf("ADVERB 1", "NOUN 1", "ADJECTIVE 1"), entry(ADVERB to 13, NOUN to 2, ADJECTIVE to 3, VERB to 1).compactSenses().map { it.definition })
+        assertEquals(listOf("VERB 1"), entry(VERB to 1).compactSenses().map { it.definition })
     }
 
     @Test

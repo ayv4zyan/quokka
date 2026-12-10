@@ -15,5 +15,21 @@
     <string name="problem_not_epub">This file isn’t an EPUB book. Quokka reads books in the EPUB format.</string>
     <string name="problem_unreadable">Quokka couldn’t read this file. Try opening it again from where you found it.</string>
     <string name="back_to_book">Back to %1$s</string>
+
+    <string name="action_highlight">Highlight</string>
+    <string name="action_remove_highlight">Remove</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_share">Share</string>
+    <string name="action_translate">Translate</string>
+    <string name="no_definition">“%1$s” isn’t in the dictionary.</string>
+    <string name="more_meanings">More meanings</string>
+    <string name="fewer_meanings">Fewer meanings</string>
+    <string name="part_of_speech_noun">noun</string>
+    <string name="part_of_speech_verb">verb</string>
+    <string name="part_of_speech_adjective">adjective</string>
+    <string name="part_of_speech_adverb">adverb</string>
+    <string name="shared_from">%1$s\n\n— %2$s</string>
+    <string name="book_by">%1$s by %2$s</string>
+    <string name="dictionary_credit">Definitions from Open English WordNet, CC BY 4.0</string>
     <string name="dictionary_attribution">Definitions from Open English WordNet 2025+ (https://en-word.net), copyright 2019-present the Open English WordNet team, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Open English WordNet is based on Princeton WordNet 3.1, copyright 2011 Princeton University. Quokka converts the data to its own format.</string>
 </resources>

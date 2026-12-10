@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Insets
+import android.graphics.PointF
 import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -29,6 +30,12 @@ import app.quokka.reader.layout.LayoutCache
 import app.quokka.reader.layout.Pictures
 import app.quokka.reader.layout.Tap
 import app.quokka.reader.layout.Typography
+import app.quokka.reader.selection.Mark
+import app.quokka.reader.selection.SelectionState
+import app.quokka.reader.selection.SelectionSurface
+import app.quokka.reader.selection.TextRange
+import app.quokka.reader.selection.TextSelection
+import app.quokka.reader.selection.caret
 import app.quokka.reader.viewport.BlockSource
 import app.quokka.reader.viewport.Viewport
 import java.util.Locale
@@ -55,6 +62,9 @@ class ReaderView(context: Context) : View(context) {
 
         /** A jump inside the book was made or undone; [canGoBack] tells whether one is left to undo. */
         fun onBackStackChanged(canGoBack: Boolean)
+
+        /** Something was selected, its ends are moving, it settled, or it was cleared. */
+        fun onSelection(state: SelectionState)
     }
 
     var listener: Listener? = null
@@ -84,6 +94,21 @@ class ReaderView(context: Context) : View(context) {
     private val minFling = configuration.scaledMinimumFlingVelocity
     private val maxFling = configuration.scaledMaximumFlingVelocity
     private val tapSlop = (12 * resources.displayMetrics.density).roundToInt()
+
+    private val selection = TextSelection(
+        this,
+        object : SelectionSurface {
+            private val current get() = checkNotNull(session) { "A selection without a book" }
+            override val stream get() = current.stream
+            override val colors get() = checkNotNull(current.cache.factory).typography.colors
+            override val insetTop get() = systemInsets.top
+            override val insetBottom get() = systemInsets.bottom
+            override fun hit(y: Int) = current.viewport.hit(y)
+            override fun layout(index: Int) = current.cache.get(index)
+            override fun topOf(index: Int) = current.viewport.topOf(index)
+            override fun scroll(dy: Int) = scrollContent(dy)
+        },
+    ) { listener?.onSelection(it) }
 
     private val scroller = OverScroller(context)
     private var flingY = 0
@@ -145,8 +170,14 @@ class ReaderView(context: Context) : View(context) {
                 performClick()
                 return tap(e.x, e.y)
             }
+
+            override fun onLongPress(e: MotionEvent) {
+                if (gestureStoppedFling || gestureScaled || dragging || pinching) return
+                // The finger stays down, and moving it extends the selection.
+                if (selection.selectWordAt(e.x, e.y, tapSlop)) parent?.requestDisallowInterceptTouchEvent(true)
+            }
         },
-    ).apply { setIsLongpressEnabled(false) }
+    )
 
     /** Shows [stream], at [at] or at the book's start. Pictures are read from [archive], which stays open while reading. */
     fun open(stream: ReadingStream, archive: EpubArchive, at: Locator?, textSizeSp: Float) {
@@ -156,6 +187,7 @@ class ReaderView(context: Context) : View(context) {
         session = Session(stream, pictures, LayoutCache(stream.size))
         pending = at
         jumps.clear()
+        selection.reset()
         relayout()
     }
 
@@ -234,6 +266,33 @@ class ReaderView(context: Context) : View(context) {
         return session.viewport.topOf(index) + block.lineTop(block.lineOf(position.offset))
     }
 
+    /** Highlights to draw behind the text, in stream order. */
+    fun showHighlights(marks: List<Mark>) {
+        selection.marks = marks
+    }
+
+    /** What is selected, or null. */
+    val selected: TextRange? get() = selection.range
+
+    fun clearSelection() {
+        if (selection.range != null) selection.clear()
+    }
+
+    /** Where the selection's start and end handles are on screen, as the last frame drew them; null when one is off screen. */
+    internal fun selectionHandles(): Pair<PointF?, PointF?> = selection.handleCenters()
+
+    /** The middle of the character at [position] on screen, or null when it isn't selectable text. Only cheap near the screen. */
+    internal fun centerOf(position: Position): PointF? {
+        val session = session ?: return null
+        if (session.cache.factory == null) return null
+        val index = session.stream.indexOf(position.chapter, position.block) ?: return null
+        val pieces = session.cache.get(index).pieces
+        val start = pieces.caret(position.offset, end = false) ?: return null
+        val end = pieces.caret(position.offset + 1, end = true) ?: return null
+        val top = session.viewport.topOf(index)
+        return PointF((start.x + end.x) / 2, top + (start.top + start.bottom) / 2f)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = relayout()
 
     /**
@@ -297,6 +356,7 @@ class ReaderView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         val session = session ?: return
         if (session.cache.factory == null) return
+        selection.beginFrame()
         if (pinching) {
             // The page as it was, scaled around the fingers, with the point first pinched following them.
             canvas.withTranslation(pinchX, pinchY) {
@@ -306,6 +366,7 @@ class ReaderView(context: Context) : View(context) {
             }
         } else {
             drawBlocks(canvas, session, 0f, height.toFloat())
+            selection.drawHandles(canvas)
         }
         drawEdges(canvas)
     }
@@ -319,7 +380,10 @@ class ReaderView(context: Context) : View(context) {
         while (top > from && index > 0) top -= cache.get(--index).height
         while (index < session.stream.size && top < to) {
             val block = cache.get(index)
-            if (top + block.height > from) block.draw(canvas, top.toFloat())
+            if (top + block.height > from) {
+                selection.paintBehind(canvas, index, block, top.toFloat())
+                block.draw(canvas, top.toFloat())
+            }
             top += block.height
             index++
         }
@@ -395,6 +459,7 @@ class ReaderView(context: Context) : View(context) {
     @SuppressLint("ClickableViewAccessibility") // Taps call performClick from the gesture detector.
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (session?.cache?.factory == null) return false
+        if (dragSelection(event)) return true
         val tracker = velocityTracker ?: VelocityTracker.obtain().also { velocityTracker = it }
         tracker.addMovement(event)
         scaleDetector.onTouchEvent(event)
@@ -457,6 +522,35 @@ class ReaderView(context: Context) : View(context) {
             }
 
             MotionEvent.ACTION_CANCEL -> endGesture()
+        }
+        return true
+    }
+
+    /**
+     * A finger that went down on a selection handle, or stayed down after a long-press selected a
+     * word, moves an end of the selection until it lifts. Returns whether it does.
+     */
+    private fun dragSelection(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && selection.grab(event.x, event.y)) {
+            stopFling()
+            activePointer = event.getPointerId(0)
+            parent?.requestDisallowInterceptTouchEvent(true)
+            return true
+        }
+        if (!selection.dragging) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val pointer = event.findPointerIndex(activePointer)
+                if (pointer >= 0) selection.moveTo(event.getX(pointer), event.getY(pointer))
+            }
+            MotionEvent.ACTION_POINTER_UP -> if (event.getPointerId(event.actionIndex) == activePointer) {
+                selection.release()
+                endGesture()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                selection.release()
+                endGesture()
+            }
         }
         return true
     }
@@ -546,6 +640,10 @@ class ReaderView(context: Context) : View(context) {
 
     private fun tap(x: Float, y: Float): Boolean {
         val session = session ?: return false
+        if (selection.range != null) {
+            selection.clear()
+            return true
+        }
         val hit = session.viewport.hit(y.roundToInt())
         when (val tap = session.cache.get(hit.index).tap(x, hit.y, tapSlop)) {
             is Tap.Jump -> {
@@ -555,7 +653,7 @@ class ReaderView(context: Context) : View(context) {
             is Tap.Web -> listener?.onExternalLink(tap.url)
             is Tap.Note -> listener?.onNote(tap.range)
             is Tap.Picture -> listener?.onPicture(tap.source)
-            null -> return false
+            null -> return selection.selectMarkAt(x, y, tapSlop)
         }
         return true
     }

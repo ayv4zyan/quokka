@@ -42,7 +42,14 @@ import app.quokka.engine.model.BlockRange
 import app.quokka.engine.model.Stream
 import app.quokka.engine.position.Position
 import app.quokka.library.OpenBook
+import app.quokka.reader.highlights.BookHighlights
+import app.quokka.reader.highlights.PlacedHighlight
+import app.quokka.reader.selection.Mark
+import app.quokka.reader.selection.SelectionSheet
+import app.quokka.reader.selection.SelectionState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 fun QuokkaScreen(viewModel: ReaderViewModel) {
@@ -67,8 +74,54 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
     val app = QuokkaApp.of(context)
     var view by remember { mutableStateOf<ReaderView?>(null) }
     var jumpedAway by remember { mutableStateOf(false) }
+    var selection by remember { mutableStateOf<SelectionState>(SelectionState.None) }
+    val highlights = remember(book) { BookHighlights(book, app.highlights, app.diskScope) }
+    val placed by highlights.placed.collectAsState()
     BackHandler(enabled = jumpedAway) { view?.goBack() }
+    LaunchedEffect(highlights) { highlights.load() }
+    LaunchedEffect(view, placed) { view?.showHighlights(placed.marks()) }
+    // Mapping the dictionary and loading its code now makes the reader's first lookup as quick as any other.
+    LaunchedEffect(book) { withContext(Dispatchers.IO) { app.dictionary.lookup("reading") } }
 
+    SelectionSheet(
+        selection = selection,
+        book = book,
+        // The view gets the new highlights in the same frame the selection clears, so the text never flashes.
+        onHighlight = { range ->
+            highlights.add(range)
+            view?.showHighlights(highlights.placed.value.marks())
+        },
+        onRemoveHighlight = { id ->
+            highlights.remove(id)
+            view?.showHighlights(highlights.placed.value.marks())
+        },
+        onDone = { view?.clearSelection() },
+    ) {
+        ReaderSurface(book, viewModel, onView = { view = it }, onJumpedAway = { jumpedAway = it }, onSelection = { selection = it })
+    }
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, view) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) view?.currentLocator()?.let { viewModel.save(book.id, it) }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+}
+
+private fun List<PlacedHighlight>.marks() = map { Mark(it.highlight.id, it.range) }
+
+@Composable
+private fun ReaderSurface(
+    book: OpenBook,
+    viewModel: ReaderViewModel,
+    onView: (ReaderView) -> Unit,
+    onJumpedAway: (Boolean) -> Unit,
+    onSelection: (SelectionState) -> Unit,
+) {
+    val context = LocalContext.current
+    val app = QuokkaApp.of(context)
     AndroidView(
         factory = { viewContext ->
             ReaderView(viewContext).apply {
@@ -88,16 +141,16 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
 
                     override fun onPicture(source: String) = Unit
 
+                    override fun onSelection(state: SelectionState) = onSelection(state)
+
                     override fun onTextSizeChanged(sizeSp: Float) {
                         app.textSizeSp = sizeSp
                     }
 
-                    override fun onBackStackChanged(canGoBack: Boolean) {
-                        jumpedAway = canGoBack
-                    }
+                    override fun onBackStackChanged(canGoBack: Boolean) = onJumpedAway(canGoBack)
                 }
                 open(book.stream, book.archive, viewModel.resumeAt, app.textSizeSp)
-                view = this
+                onView(this)
             }
         },
         onRelease = { released ->
@@ -106,15 +159,6 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
         },
         modifier = Modifier.fillMaxSize(),
     )
-
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, view) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) view?.currentLocator()?.let { viewModel.save(book.id, it) }
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
 }
 
 /** Shown only if opening takes long enough to notice. */
