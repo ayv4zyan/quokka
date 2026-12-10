@@ -2,7 +2,10 @@ package app.quokka.engine
 
 import app.quokka.engine.TestEpub.Companion.epub3
 import app.quokka.engine.model.Book
+import app.quokka.engine.model.Image
 import app.quokka.engine.model.Paragraph
+import app.quokka.engine.model.RelativeSize
+import app.quokka.engine.model.RelativeUnit
 import app.quokka.engine.model.StyledText
 import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
@@ -10,6 +13,7 @@ import app.quokka.engine.storage.BookCodec
 import app.quokka.engine.text.TextStats
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 
 class PositionAndStorageTest {
@@ -46,6 +50,12 @@ class PositionAndStorageTest {
     fun `converted books round-trip through storage`() {
         val decoded = BookCodec.decode(BookCodec.encode(book))
         assertEquals(book, decoded)
+
+        // Relative sizes with a missing side survive too.
+        val pictured = epub3("c.xhtml" to """<p>Then <img src="f.svg" alt="integral" style="height: 2ex"/>.</p><p><img src="f.svg" alt="sum" style="width: 3em"/></p>""")
+            .file("OEBPS/f.svg", "<svg/>").convert()
+        assertEquals(RelativeSize(3f, null, 0f, RelativeUnit.EM), assertIs<Image>(pictured.chapters.single().blocks[1]).size)
+        assertEquals(pictured, BookCodec.decode(BookCodec.encode(pictured)))
     }
 
     @Test

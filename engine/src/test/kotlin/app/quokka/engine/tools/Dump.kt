@@ -15,6 +15,7 @@ import app.quokka.engine.model.Link
 import app.quokka.engine.model.NoteRef
 import app.quokka.engine.model.Paragraph
 import app.quokka.engine.model.Preformatted
+import app.quokka.engine.model.RelativeSize
 import app.quokka.engine.model.SceneBreak
 import app.quokka.engine.model.SmallCaps
 import app.quokka.engine.model.Strikethrough
@@ -64,7 +65,7 @@ private fun render(block: Block): String {
         is Heading -> "H${block.level} ${text(block.text)}" + (block.lang?.let { " {lang=$it}" } ?: "")
         is Paragraph -> (if (block.align.name != "START") "{${block.align}} " else "") + text(block.text) + (block.lang?.let { " {lang=$it}" } ?: "")
         is Preformatted -> "PRE ${text(block.text)}"
-        is Image -> "IMG ${block.source} '${block.alt}' ${block.width}x${block.height}"
+        is Image -> "IMG ${block.source} '${block.alt}' ${block.width}x${block.height}" + size(block.size)
         is SceneBreak -> "* * *"
         is Table -> "TABLE " + block.rows.joinToString(" | ") { row -> row.cells.joinToString(" ; ") { text(it.text) } }
         is Fallback -> "FALLBACK ${block.kind} '${block.description.take(80)}' (${block.markup.length} chars)"
@@ -90,7 +91,7 @@ private fun text(styled: StyledText): String {
             }
             is NoteRef -> "[^" to "->${style.target.chapter}:${style.target.stream}:${style.target.start}]"
             is Language -> "{${style.tag}:" to "}"
-            is InlineImage -> "<img ${style.source}" to ">"
+            is InlineImage -> "<img ${style.source}${size(style.size)}" to ">"
         }
         opens.getOrPut(span.start) { mutableListOf() } += open
         closes.getOrPut(span.end) { mutableListOf() }.add(0, close)
@@ -103,3 +104,6 @@ private fun text(styled: StyledText): String {
         }
     }
 }
+
+private fun size(size: RelativeSize?): String =
+    size?.let { " {${it.width ?: "auto"} x ${it.height ?: "auto"} ${it.unit.name.lowercase()}, lift ${it.lift}}" }.orEmpty()

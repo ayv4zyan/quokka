@@ -6,6 +6,7 @@ import app.quokka.engine.model.ExternalTarget
 import app.quokka.engine.model.InlineImage
 import app.quokka.engine.model.Language
 import app.quokka.engine.model.Link
+import app.quokka.engine.model.RelativeSize
 import app.quokka.engine.model.SmallCaps
 import app.quokka.engine.model.Span
 import app.quokka.engine.model.SpanStyle
@@ -49,7 +50,7 @@ internal object LinkMarker {
     const val NOTE = "quokka-note:"
 }
 
-internal data class PendingImage(val offset: Int, val source: String, val alt: String, val width: Int?, val height: Int?)
+internal data class PendingImage(val offset: Int, val source: String, val alt: String, val width: Int?, val height: Int?, val size: RelativeSize?)
 
 /**
  * Builds the text of one block, collapsing whitespace the way HTML does, and tracks a style per
@@ -100,9 +101,9 @@ internal class TextBuilder {
         add("\n", style)
     }
 
-    fun image(source: String, alt: String, width: Int?, height: Int?, style: RunStyle) {
+    fun image(source: String, alt: String, width: Int?, height: Int?, size: RelativeSize?, style: RunStyle) {
         flushSpace(style)
-        images += PendingImage(text.length, source, alt, width, height)
+        images += PendingImage(text.length, source, alt, width, height, size)
         add(StyledText.OBJECT_REPLACEMENT.toString(), style)
     }
 
@@ -241,7 +242,7 @@ internal class TextBuilder {
         collect { run -> run.lang?.takeIf { !sameLanguage(it, blockLang) }?.let { Language(it) } }
         for (image in images) {
             val offset = image.offset - from
-            if (offset in content.indices) spans += Span(offset, offset + 1, InlineImage(image.source, image.alt))
+            if (offset in content.indices) spans += Span(offset, offset + 1, InlineImage(image.source, image.alt, image.size))
         }
         spans.sortWith(compareBy({ it.start }, { -it.end }))
         return StyledText(content, spans)

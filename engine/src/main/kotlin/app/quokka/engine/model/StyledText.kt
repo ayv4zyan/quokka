@@ -52,7 +52,7 @@ data class Language(val tag: String) : SpanStyle
 
 @Serializable
 @SerialName("inline-image")
-data class InlineImage(val source: String, val alt: String = "") : SpanStyle
+data class InlineImage(val source: String, val alt: String = "", val size: RelativeSize? = null) : SpanStyle
 
 @Serializable
 sealed interface LinkTarget

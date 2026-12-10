@@ -17,6 +17,7 @@ import app.quokka.engine.model.Nesting
 import app.quokka.engine.model.Numbering
 import app.quokka.engine.model.Paragraph
 import app.quokka.engine.model.Preformatted
+import app.quokka.engine.model.RelativeSize
 import app.quokka.engine.model.SceneBreak
 import app.quokka.engine.model.Span
 import app.quokka.engine.model.Stream
@@ -174,7 +175,7 @@ internal class ChapterConverter(
                     visitChildren(element, context)
                 }
                 "img" -> {
-                    addImage(element.attr("src"), element.attr("alt"), element, context)
+                    addImage(element.attr("src"), element.attr("alt"), element, relativeSize(declarations(element)), context)
                     visitChildren(element, context)
                 }
                 "svg" -> visitSvg(element, context)
@@ -197,13 +198,16 @@ internal class ChapterConverter(
         }
     }
 
+    /** The properties the stylesheets and the element's own style attribute declare for it. */
+    private fun declarations(element: Element): Map<String, String> {
+        val sheet = styles[element].orEmpty()
+        val inline = element.attr("style")
+        return if (inline.isBlank()) sheet else sheet + StyleSheet.parseDeclarations(inline)
+    }
+
     private fun contextFor(element: Element, parent: Context): Context {
         val name = element.localName
-        val declared = styles[element].orEmpty().let { sheet ->
-            val inline = element.attr("style")
-            if (inline.isBlank()) sheet else sheet + StyleSheet.parseDeclarations(inline)
-        }
-        val computed = Cascade.compute(parent.style, tagDefaults[name].orEmpty(), declared)
+        val computed = Cascade.compute(parent.style, tagDefaults[name].orEmpty(), declarations(element))
         val display = computed.display ?: defaultDisplay(name)
         // Alignment belongs to blocks: an inline element's own text-align doesn't move its line.
         val style = if (display == Display.INLINE) computed.copy(align = parent.style.align) else computed
@@ -307,7 +311,7 @@ internal class ChapterConverter(
 
     // region Special elements
 
-    private fun addImage(src: String, alt: String, element: Element, context: Context) {
+    private fun addImage(src: String, alt: String, element: Element, size: RelativeSize?, context: Context) {
         if (src.isBlank() || src.startsWith("data:")) return
         val (target, _) = EpubArchive.resolveHref(path, src) ?: return
         val resolved = archive.resolve(target) ?: return
@@ -317,7 +321,7 @@ internal class ChapterConverter(
             builder.append(alt.trim(), context.run, preserveWhitespace = false)
             return
         }
-        builder.image(resolved, alt.trim(), dimension(element.attr("width")), dimension(element.attr("height")), context.run)
+        builder.image(resolved, alt.trim(), dimension(element.attr("width")), dimension(element.attr("height")), size, context.run)
     }
 
     private fun dimension(value: String): Int? = value.trim().removeSuffix("px").toIntOrNull()?.takeIf { it > 0 }
@@ -325,10 +329,12 @@ internal class ChapterConverter(
     private fun visitSvg(element: Element, context: Context) {
         val images = element.descendantsNamed("image")
         if (images.isNotEmpty()) {
+            // The svg element is the picture's box in the text, so its style sizes a picture it wraps alone.
+            val size = if (images.size == 1) relativeSize(declarations(element)) else null
             for (image in images) {
                 val href = image.attrLocal("href").orEmpty()
                 val alt = element.descendantsNamed("title").firstOrNull()?.text().orEmpty()
-                addImage(href, alt, image, context)
+                addImage(href, alt, image, size, context)
             }
             return
         }
@@ -407,7 +413,7 @@ internal class ChapterConverter(
                 is Paragraph -> block.text
                 is Heading -> block.text
                 is Preformatted -> block.text
-                is Image -> StyledText(StyledText.OBJECT_REPLACEMENT.toString(), listOf(Span(0, 1, InlineImage(block.source, block.alt))))
+                is Image -> StyledText(StyledText.OBJECT_REPLACEMENT.toString(), listOf(Span(0, 1, InlineImage(block.source, block.alt, block.size))))
                 is Fallback -> StyledText(block.description)
                 is Table, is SceneBreak -> continue
             }
@@ -461,7 +467,7 @@ internal class ChapterConverter(
                 return
             }
             images.forEachIndexed { i, image ->
-                emit(Image(image.source, image.alt, image.width, image.height, if (i == 0) nesting else nesting.copy(marker = null)), context.stream, null)
+                emit(Image(image.source, image.alt, image.width, image.height, image.size, if (i == 0) nesting else nesting.copy(marker = null)), context.stream, null)
             }
             return
         }

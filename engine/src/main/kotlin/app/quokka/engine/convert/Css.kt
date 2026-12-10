@@ -1,12 +1,14 @@
 package app.quokka.engine.convert
 
+import app.quokka.engine.model.RelativeSize
+import app.quokka.engine.model.RelativeUnit
 import org.jsoup.nodes.Element
 import org.jsoup.select.Selector
 
 /**
  * Just enough CSS to recover what the publisher's styling *means*: italic, bold, small caps,
- * alignment, hidden content, block versus inline, and text size (to spot headings).
- * Every other property is ignored on purpose (Principle 4).
+ * alignment, hidden content, block versus inline, text size (to spot headings), and the size of
+ * pictures set relative to the text. Every other property is ignored on purpose (Principle 4).
  */
 internal class StyleSheet(private val rules: List<Rule>) {
     internal data class Rule(val selector: String, val specificity: Int, val order: Int, val declarations: Map<String, String>)
@@ -40,7 +42,7 @@ internal class StyleSheet(private val rules: List<Rule>) {
         private val relevant = setOf(
             "font-style", "font-weight", "font-variant", "font-variant-caps", "font-size", "font",
             "text-align", "text-decoration", "text-decoration-line", "vertical-align",
-            "display", "visibility", "white-space", "float", "position",
+            "display", "visibility", "white-space", "float", "position", "width", "height",
         )
 
         fun parse(css: String, startOrder: Int = 0): StyleSheet {
@@ -306,4 +308,27 @@ internal object Cascade {
             else -> parent
         }.takeIf { it > 0 } ?: parent
     }
+}
+
+/**
+ * A picture's size from its declared width, height and vertical-align, where the book sets at
+ * least one side in em or ex; null otherwise. Ex stays ex, for the reader's font to resolve, unless
+ * the declarations mix em and ex: then an ex is half an em, as in CSS when a font has no x-height.
+ */
+internal fun relativeSize(declared: Map<String, String>): RelativeSize? {
+    val width = relativeLength(declared["width"])?.takeIf { it.first > 0 }
+    val height = relativeLength(declared["height"])?.takeIf { it.first > 0 }
+    if (width == null && height == null) return null
+    val lift = relativeLength(declared["vertical-align"])
+    val unit = if (listOfNotNull(width, height, lift).all { it.second == RelativeUnit.EX }) RelativeUnit.EX else RelativeUnit.EM
+    fun inUnit(length: Pair<Float, RelativeUnit>?) = length?.let { (amount, from) -> if (from == unit) amount else amount / 2 }
+    return RelativeSize(inUnit(width), inUnit(height), inUnit(lift) ?: 0f, unit)
+}
+
+private val relativeLengthPattern = Regex("^([+-]?[0-9]*\\.?[0-9]+)(em|ex)$")
+
+private fun relativeLength(value: String?): Pair<Float, RelativeUnit>? {
+    val match = value?.let { relativeLengthPattern.find(it) } ?: return null
+    val amount = match.groupValues[1].toFloatOrNull() ?: return null
+    return amount to if (match.groupValues[2] == "em") RelativeUnit.EM else RelativeUnit.EX
 }

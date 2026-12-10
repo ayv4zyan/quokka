@@ -47,6 +47,8 @@ data class Image(
     /** Intrinsic size from the markup, when the publisher declared it. */
     val width: Int? = null,
     val height: Int? = null,
+    /** Size relative to the text, when the book sets one; it wins over [width] and [height]. */
+    val size: RelativeSize? = null,
     override val nesting: Nesting = Nesting.NONE,
 ) : Block {
     override fun plainText() = ""

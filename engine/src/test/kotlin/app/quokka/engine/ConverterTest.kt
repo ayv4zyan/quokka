@@ -18,6 +18,8 @@ import app.quokka.engine.model.Link
 import app.quokka.engine.model.NoteRef
 import app.quokka.engine.model.Paragraph
 import app.quokka.engine.model.Preformatted
+import app.quokka.engine.model.RelativeSize
+import app.quokka.engine.model.RelativeUnit
 import app.quokka.engine.model.SceneBreak
 import app.quokka.engine.model.SmallCaps
 import app.quokka.engine.model.SpanStyle
@@ -266,6 +268,37 @@ class ConverterTest {
         // A label that only repeats the whole heading loses the caption; one the book wrote itself stays.
         assertEquals(listOf("CHAPTER II.", "CHAPTER III. The Visit", "Chapter Four: The Ball", "CHAPTER V."), book.toc.map { it.title })
         assertEquals(listOf(0, 4, 8, 12), book.toc.map { it.target?.start })
+    }
+
+    @Test
+    fun `pictures sized relative to the text carry their size`() {
+        // As Calculus Made Easy, which draws its formulas as SVG pictures sized in ex.
+        val css = "img { width: 100%; height: auto } .display { width: 6em; height: 1em } td img { height: 1em }"
+        val epub = epub3(
+            "ch.xhtml" to """
+                <p>Then <img src="f.svg" alt="integral" style="vertical-align: -0.691ex; width: 1.505ex; height: 2.514ex;"/> is a sum.</p>
+                <p><img src="f.svg" alt="y equals x squared" class="display" style="vertical-align: -0.5ex"/></p>
+                <p>A tall <img src="f.svg" alt="fraction" style="height: 4ex"/> one.</p>
+                <p>A wide <img src="f.svg" alt="sum" style="width: 2em; height: 3ex"/> one.</p>
+                <p>In pixels <img src="f.svg" alt="ratio" style="width: 20px; height: 10px; vertical-align: -2px"/> and by the sheet <img src="f.svg" alt="plain"/>.</p>
+                <p><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" style="width: 3ex; height: 2ex; vertical-align: -1ex"><image xlink:href="f.svg"/></svg></p>
+                <table><tr><td>Area</td><td><img src="f.svg" alt="pi r squared"/></td></tr><tr><td>Side</td><td>a</td></tr></table>""",
+            css = css,
+        ).file("OEBPS/f.svg", "<svg/>")
+        val blocks = epub.convert().chapters.single().blocks
+        fun inline(block: Block) = block.styled().spans.mapNotNull { (it.style as? InlineImage)?.size }
+
+        assertEquals(listOf(RelativeSize(1.505f, 2.514f, -0.691f, RelativeUnit.EX)), inline(blocks[0]))
+        // Em from the stylesheet and ex from the style attribute: an ex is half an em.
+        assertEquals(RelativeSize(6f, 1f, -0.25f, RelativeUnit.EM), assertIs<Image>(blocks[1]).size)
+        // A missing side follows the picture's proportions.
+        assertEquals(listOf(RelativeSize(null, 4f, 0f, RelativeUnit.EX)), inline(blocks[2]))
+        assertEquals(listOf(RelativeSize(2f, 1.5f, 0f, RelativeUnit.EM)), inline(blocks[3]))
+        // Pixels, percentages and auto say nothing about the text.
+        assertEquals(listOf(null, null), blocks[4].styled().spans.filter { it.style is InlineImage }.map { (it.style as InlineImage).size })
+        assertEquals(RelativeSize(3f, 2f, -1f, RelativeUnit.EX), assertIs<Image>(blocks[5]).size)
+        val cell = assertIs<Table>(blocks[6]).rows[0].cells[1].text
+        assertEquals(listOf(RelativeSize(null, 1f, 0f, RelativeUnit.EM)), cell.spans.mapNotNull { (it.style as? InlineImage)?.size })
     }
 
     @Test
