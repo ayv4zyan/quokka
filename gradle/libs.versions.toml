@@ -18,7 +18,7 @@ uiautomator = "2.4.1"
 
 [libraries]
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
-serialization-protobuf = { module = "org.jetbrains.kotlinx:kotlinx-serialization-protobuf", version.ref = "serialization" }
+serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "serialization" }
 jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
 
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }

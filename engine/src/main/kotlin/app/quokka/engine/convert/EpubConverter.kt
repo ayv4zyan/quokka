@@ -35,8 +35,8 @@ import java.io.File
 /** Converts an EPUB file into a [Book]. This runs once, when a book is added to the library. */
 object EpubConverter {
     /**
-     * Version of the converted format. Raise it whenever the converter's output changes, so
-     * stored books are converted again.
+     * Version of the converted format. Raise it whenever the converter's output or the way it is
+     * stored changes, so stored books are converted again.
      */
     const val FORMAT_VERSION = 5
 

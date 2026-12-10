@@ -67,6 +67,13 @@ class PositionAndStorageTest {
     }
 
     @Test
+    fun `a stored book cut short or with bytes after it is converted again`() {
+        val bytes = BookCodec.encode(book)
+        for (end in listOf(9, bytes.size / 3, bytes.size / 2, bytes.size - 1)) assertNull(BookCodec.decode(bytes.copyOf(end)), "cut at $end")
+        assertNull(BookCodec.decode(bytes + 0))
+    }
+
+    @Test
     fun `word counts`() {
         assertEquals(5, TextStats.wordCount("It's a well-known fact, 2024."))
         assertEquals(4, TextStats.wordCount("日本語で"))

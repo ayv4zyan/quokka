@@ -12,7 +12,7 @@ kotlin {
 
 dependencies {
     implementation(libs.jsoup)
-    implementation(libs.serialization.protobuf)
+    implementation(libs.serialization.core)
     compileOnly(libs.jspecify)
     testImplementation(kotlin("test"))
 }
