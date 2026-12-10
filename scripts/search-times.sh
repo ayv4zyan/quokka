@@ -18,17 +18,17 @@ remote=/data/local/tmp
 
 cd "$root"
 [[ -f $book ]] || { echo "Missing $book; run scripts/fetch-corpus.sh" >&2; exit 1; }
-mise exec -- ./gradlew -q :engine:searchTimesJar
+mise exec -- ./gradlew -q :engine:timesJar
 d8="$(find "$sdk/build-tools" -maxdepth 2 -name d8 | sort -V | tail -1)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-if ! mise exec -- "$d8" --release --min-api 33 --output "$work/search-times.jar" engine/build/libs/search-times.jar >"$work/d8.log" 2>&1; then
+if ! mise exec -- "$d8" --release --min-api 33 --output "$work/times.jar" engine/build/libs/times.jar >"$work/d8.log" 2>&1; then
   cat "$work/d8.log" >&2
   exit 1
 fi
 
 "$adb" wait-for-device
-"$adb" push "$work/search-times.jar" "$remote/quokka-search-times.jar" >/dev/null
+"$adb" push "$work/times.jar" "$remote/quokka-times.jar" >/dev/null
 "$adb" push "$book" "$remote/quokka-search-book.epub" >/dev/null
-"$adb" shell app_process -Djava.class.path="$remote/quokka-search-times.jar" "$remote" \
+"$adb" shell app_process -Djava.class.path="$remote/quokka-times.jar" "$remote" \
   app.quokka.engine.tools.SearchTimesKt "$remote/quokka-search-book.epub" "${queries[@]}"

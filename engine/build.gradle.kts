@@ -53,12 +53,20 @@ tasks.register<JavaExec>("searchTimes") {
     workingDir = rootProject.projectDir
 }
 
-tasks.register<Jar>("searchTimesJar") {
-    description = "Packs searchTimes with everything it runs on, for scripts/search-times.sh to run on a phone."
+tasks.register<JavaExec>("openTimes") {
+    description = "Times converting, storing and loading a real book: --args=\"path/to/book.epub\""
     group = "verification"
-    archiveFileName.set("search-times.jar")
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("app.quokka.engine.tools.OpenTimesKt")
+    workingDir = rootProject.projectDir
+}
+
+tasks.register<Jar>("timesJar") {
+    description = "Packs searchTimes and openTimes with everything they run on, for scripts to run on a phone."
+    group = "verification"
+    archiveFileName.set("times.jar")
     from(sourceSets.main.get().output)
-    from(sourceSets.test.get().output) { include("app/quokka/engine/tools/SearchTimes*") }
+    from(sourceSets.test.get().output) { include("app/quokka/engine/tools/*Times*") }
     from({ configurations.runtimeClasspath.get().map { zipTree(it) } }) { exclude("META-INF/**") }
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
