@@ -320,9 +320,10 @@ class AcceptanceTest {
         val view = reader(Books.GEORGIA_TITLE)
         val ref = Noting.find(view.book!!) { style, label -> style is NoteRef && style.target.stream == Stream.NOTES && label == "1" }
         Noting.tap(view, ref)
-        val (sheet, note) = Noting.sheet()
+        val sheet = Noting.sheet().first
         val place = settled(view)
-        assertTrue(Noting.text(note), Noting.text(note).startsWith("1 According to the usual nomenclature"))
+        val text = Noting.text()
+        assertTrue(text, text.startsWith("1 According to the usual nomenclature"))
         // Over the text, below the reference, which stays where it was.
         assertTrue("The sheet covers the reference", sheet.visibleBounds.top > onMain { view.centerOf(ref.at) }!!.y)
         shot("f08")
