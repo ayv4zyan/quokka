@@ -55,6 +55,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -76,6 +77,7 @@ import app.quokka.readingTime
 fun LibraryScreen(shelf: Shelf, grid: LazyGridState, onOpen: (Shelved) -> Unit, onAdd: () -> Unit, modifier: Modifier = Modifier) {
     val state by shelf.state.collectAsState()
     var held by remember { mutableStateOf<Shelved?>(null) }
+    val context = LocalContext.current
 
     // Tags double as resource ids, so UI Automator finds the library the way it finds views.
     Surface(modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.testTag(TAG_SHELF), color = MaterialTheme.colorScheme.surface) {
@@ -104,6 +106,7 @@ fun LibraryScreen(shelf: Shelf, grid: LazyGridState, onOpen: (Shelved) -> Unit, 
     held?.let { book ->
         BookSheet(
             book = book,
+            onShare = { shareBook(context, book) },
             onRemove = { shelf.remove(book.id) },
             onDismiss = { held = null },
         )

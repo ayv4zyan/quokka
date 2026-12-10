@@ -33,6 +33,7 @@ import app.quokka.library.TAG_CANT_OPEN
 import app.quokka.library.TAG_CONTINUE
 import app.quokka.library.TAG_EMPTY
 import app.quokka.library.TAG_REMOVE
+import app.quokka.library.TAG_SHARE
 import app.quokka.library.TAG_SHEET
 import app.quokka.library.coverColor
 import app.quokka.reader.ReaderView
@@ -211,6 +212,20 @@ class LibraryTest {
         assertTrue(app.highlights.inBook(id).isEmpty())
         assertNull(app.library.position(id))
         screenshot("library-after-remove")
+    }
+
+    @Test
+    fun sharingABookOffersItsEpubUnderItsTitle() {
+        openFromAnotherApp(Books.WASTELAND)
+        reader(Books.WASTELAND_TITLE)
+        backToLibrary()
+        tile(Books.WASTELAND_TITLE).longClick()
+        ui.wait(Until.findObject(By.res(TAG_SHARE)), 5_000).click()
+        // The system's share sheet reads the file's name from Quokka: the book's title, not book.epub.
+        assertNotNull("The share sheet doesn't name the book", ui.wait(Until.findObject(By.text("${Books.WASTELAND_TITLE}.epub")), 10_000))
+        screenshot("share-book")
+        ui.pressBack()
+        library()
     }
 
     @Test

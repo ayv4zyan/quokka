@@ -62,5 +62,16 @@
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
+
+        <!-- Shares a book's EPUB from the library with another app. -->
+        <provider
+            android:name=".library.BookFileProvider"
+            android:authorities="${applicationId}.books"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/book_files" />
+        </provider>
     </application>
 </manifest>

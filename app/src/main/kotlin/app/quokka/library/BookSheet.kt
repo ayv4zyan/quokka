@@ -40,11 +40,11 @@ import kotlinx.coroutines.launch
 
 /**
  * What a long press on a book shows: its cover, title, author and the publisher's description,
- * with removing it from the library below.
+ * with sharing it and removing it from the library below.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
-fun BookSheet(book: Shelved, onRemove: () -> Unit, onDismiss: () -> Unit) {
+fun BookSheet(book: Shelved, onShare: () -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     // The sheet slides away before the action, so nothing jumps.
@@ -71,6 +71,7 @@ fun BookSheet(book: Shelved, onRemove: () -> Unit, onDismiss: () -> Unit) {
             }
             if (book.description != null) Description(book.description)
             Column(Modifier.padding(top = 12.dp, bottom = 8.dp)) {
+                Action(R.drawable.ic_share, R.string.share_book, TAG_SHARE) { then(onShare) }
                 Action(R.drawable.ic_delete, R.string.remove_book, TAG_REMOVE) { then(onRemove) }
             }
         }
@@ -110,4 +111,5 @@ private const val DESCRIPTION_LINES = 5
 
 const val TAG_SHEET = "book-sheet"
 const val TAG_DESCRIPTION = "book-description"
+const val TAG_SHARE = "share-book"
 const val TAG_REMOVE = "remove-book"
