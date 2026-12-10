@@ -55,7 +55,7 @@ class DictionaryTest {
     fun `capitals at the start of a sentence or in a heading still find the word`() {
         assertEquals(listOf("run"), headwords("Run"))
         assertEquals(listOf("run"), headwords("RUN"))
-        assertEquals(listOf("running", "run"), headwords("Running"))
+        assertEquals(listOf("run", "running"), headwords("Running"))
     }
 
     @Test
@@ -130,10 +130,33 @@ class DictionaryTest {
     }
 
     @Test
-    fun `an exact headword comes first, then the words it inflects`() {
-        assertEquals(listOf("running", "run"), headwords("running"))
+    fun `a word that is chiefly a form of a common verb leads with that verb`() {
+        assertEquals(listOf("run", "running"), headwords("running"))
+        assertEquals(listOf("see", "saw"), headwords("saw"))
+        assertEquals(listOf("find", "found"), headwords("found"))
+        assertEquals(listOf("think", "thought"), headwords("thought"))
+        assertEquals(listOf("go", "going"), headwords("going"))
+    }
+
+    @Test
+    fun `an exact headword with more meanings of its own than the verb comes first`() {
+        assertEquals(listOf("ground", "grind"), headwords("ground"))
+        assertEquals(listOf("lay", "lie"), headwords("lay"))
+        assertEquals(listOf("evening", "even"), headwords("evening"))
+        assertEquals(listOf("painting", "paint"), headwords("painting"))
+    }
+
+    @Test
+    fun `an exact headword stays first when its base isn't chiefly a verb`() {
         assertEquals(listOf("better", "good", "well"), headwords("better"))
-        assertEquals(listOf("saw", "see"), headwords("saw"))
+        assertEquals(listOf("glasses", "glass"), headwords("glasses"))
+    }
+
+    @Test
+    fun `a word with no entry of its own lists its base words`() {
+        assertEquals(listOf("be"), headwords("was"))
+        assertEquals(listOf("leave", "leaf"), headwords("leaves"))
+        assertEquals(listOf("child"), headwords("children’s"))
     }
 
     @Test

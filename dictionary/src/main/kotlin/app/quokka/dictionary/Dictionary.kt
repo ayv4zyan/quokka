@@ -55,6 +55,12 @@ class Dictionary(data: ByteBuffer) {
     /**
      * Exact headwords first. Then the base forms morphy finds, each limited to the parts of
      * speech it inflects, the base with the most senses first ("does" is "do" before "doe").
+     *
+     * A word that is also a form of a common verb usually means the verb in a book: "saw" is "see"
+     * before the tool, "running" is "run" before the adjective. That verb leads when it is chiefly
+     * a verb and has more senses than the word's own entries. "Glasses" stays the spectacles,
+     * because "glass" is chiefly a noun, and "ground" stays the ground, because it has more senses
+     * than "grind".
      */
     private fun entries(text: String): List<DictionaryEntry> {
         val exact = headwords(text)
@@ -71,7 +77,14 @@ class Dictionary(data: ByteBuffer) {
             }
         }
         exact.forEach { inflected.remove(it.offset) }
-        return exact.map { entry(it.offset, ALL) } + inflected.map { (offset, mask) -> entry(offset, mask) }.sortedByDescending { it.senses.size }
+        val own = exact.map { entry(it.offset, ALL) }
+        val bases = inflected.map { (offset, mask) -> entry(offset, mask) }.sortedByDescending { it.senses.size }
+        val ownSenses = own.sumOf { it.senses.size }
+        val verb = bases.firstOrNull { base ->
+            val verbSenses = base.senses.count { it.partOfSpeech == PartOfSpeech.VERB }
+            verbSenses > base.senses.size - verbSenses && verbSenses > ownSenses
+        }
+        return if (verb == null || own.isEmpty()) own + bases else listOf(verb) + own + (bases - verb)
     }
 
     /** WordNet's morphy: a listed irregular form wins, otherwise the detachment rules apply. */
