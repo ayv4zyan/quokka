@@ -74,33 +74,54 @@ setting for this?* If not, Quokka doesn't either.
 
 **Not in Quokka, by design (these are decisions, not things postponed):** tap
 zones, page animations, margin and spacing sliders, font import, custom gestures,
-reading statistics, TTS, OPDS, dictionary plugins. Dictionaries and translation
-come through Android's own text-selection toolbar instead.
+reading statistics, TTS, OPDS, dictionary plugins. Quokka has its own built-in
+dictionary instead (see principle 7).
 
 ### 6. Thumb-native, one-hand-native
 - All controls are in reach of the thumb, at the bottom of the screen.
 - Adjust by touching, not by configuring: no numbers, units or file names.
 - Anything extra opens as a bottom sheet, never a dialog.
 
-### 7. Use Android, don't replace it
+### 7. Do the most likely thing, without an extra tap
+For every action, ask: *what does the reader most probably want right now?* Then
+do it immediately, and keep the other options one step away.
+
+Text selection is the clearest case:
+- **One word selected:** they almost certainly want its meaning. The definition
+  opens right away in a bottom sheet, with Highlight, Copy, Share and Translate
+  below it.
+- **A sentence or more selected:** they want to keep it or pass it on. Highlight,
+  Copy and Share come first. If the book's language differs from the phone's
+  language, Translate comes first.
+- Other apps' text actions (Google Translate, installed dictionaries) are still
+  available in the same sheet, so nothing Android offers is lost.
+
+An app that just shows a row of buttons and makes you choose is asking you to do
+its job.
+
+### 8. Use Android, don't replace it
 - Android's own scroll physics: fling and overscroll stretch.
 - Text is edge-to-edge. System bars hide as you scroll down and come back as you
   scroll up.
-- Android's own text-selection toolbar (Copy, Share, Translate, Search).
 - Predictive back gesture. Material You colors for app controls.
 - A fast scrubber like Google Photos, showing chapter names instead of dates.
   That's the table of contents.
 
-### 8. Progress is time, not paper
+### 9. Progress is time, not paper
 "6 min left in chapter", not "page 143 of 412".
 
-### 9. Joy at the edges, never in the text
+### 10. Joy at the edges, never in the text
 The quokka is the brand. Joy lives in the moments around reading: opening the app,
 finishing a chapter, finishing a book, empty states. It never interrupts a
 sentence. No guilt streaks: the quokka celebrates you; it doesn't nag you.
 
-### 10. Every tiny thing is wonderful
+### 11. Every tiny thing is wonderful
 The goal is that after Quokka, opening another reader feels impossible.
+
+Motion is part of this. Every transition is smooth and has a purpose, sheets
+follow the finger, and nothing stutters, jumps or flashes. The app should feel as
+pleasant to touch as the best apps on the phone, not "scratchy" like most readers.
+
 That comes from details, for example:
 - When you pinch, the sentence under your fingers stays exactly where it is.
 - Changing the font or theme doesn't lose your place by even one line.
