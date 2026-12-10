@@ -126,9 +126,16 @@ class AccessTest {
         show(view, stream, index)
         val grid = waitFor { children(readerNode()).firstOrNull { it.className == "android.widget.GridView" } }
         Device.writeShared("access-tree-table.txt", dump(readerNode()))
+        screenshot("access-table")
         assertEquals(table.rows.size, grid.collectionInfo.rowCount)
         val cells = children(grid)
         assertEquals(table.rows.sumOf { it.cells.size }, cells.size)
+        // Each cell is where it is drawn, inside its table, so TalkBack's outline lands on it.
+        val outline = bounds(grid)
+        for (cell in cells.take(6)) {
+            val at = bounds(cell)
+            assertTrue("Cell $at outside its table $outline", at.left >= outline.left && at.right <= outline.right && at.top >= outline.top)
+        }
         val firstCell = cells.first()
         assertEquals(0, firstCell.collectionItemInfo.rowIndex)
         assertEquals(0, firstCell.collectionItemInfo.columnIndex)

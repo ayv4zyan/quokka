@@ -232,7 +232,15 @@ internal class ReadingAccess(private val host: View, private val surface: Readin
         val readable = placed.readable
         val shown = surface.shown
         val near = placed.index in (shown.first - NEAR)..(shown.last + NEAR)
-        node.setBoundsInParent(if (near) Rect(readable.bounds).apply { offset(0, surface.topOf(placed.index)) } else Rect())
+        // A cell's bounds are in its table's, which ExploreByTouchHelper adds to place it; anything else's are in the view's.
+        val parent = if (readable.isTopLevel) null else tableOf(placed).readable.bounds
+        node.setBoundsInParent(
+            when {
+                !near -> Rect()
+                parent != null -> Rect(readable.bounds).apply { offset(-parent.left, -parent.top) }
+                else -> Rect(readable.bounds).apply { offset(0, surface.topOf(placed.index)) }
+            },
+        )
         if (surface.scrolls) node.addAction(AccessibilityActionCompat.ACTION_SHOW_ON_SCREEN)
         val resources = host.resources
         when (readable) {
@@ -274,8 +282,7 @@ internal class ReadingAccess(private val host: View, private val surface: Readin
         node.addAction(AccessibilityActionCompat.ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY)
         text.cell?.let { cell ->
             node.setCollectionItemInfo(CollectionItemInfoCompat.obtain(cell.row, cell.rowSpan, cell.column, cell.columnSpan, cell.header))
-            val readables = surface.layout(placed.index).readables
-            node.setParent(host, idOf(placed.index, readables.subList(0, placed.item).indexOfLast { it is Readable.Table }))
+            node.setParent(host, idOf(placed.index, tableOf(placed).item))
         }
         if (!text.selectable) return
         node.isTextSelectable = true
@@ -446,7 +453,7 @@ internal class ReadingAccess(private val host: View, private val surface: Readin
         var readables = surface.layout(placed.index).readables
         var item = placed.item
         // A cell's neighbours are its table's.
-        if (!placed.readable.isTopLevel) item = readables.subList(0, item).indexOfLast { it is Readable.Table }
+        if (!placed.readable.isTopLevel) item = tableOf(placed).item
         item = if (forward) (item + 1 until readables.size).firstOrNull { readables[it].isTopLevel } ?: -1 else (item - 1 downTo 0).firstOrNull { readables[it].isTopLevel } ?: -1
         if (item >= 0) return Placed(placed.index, item, readables[item])
         val blocks = if (forward) placed.index + 1 until min(surface.count, placed.index + LOOK_AHEAD) else placed.index - 1 downTo max(0, placed.index - LOOK_AHEAD)
@@ -551,6 +558,13 @@ internal class ReadingAccess(private val host: View, private val surface: Readin
     // endregion
 
     private val Readable.isTopLevel get() = !(this is Readable.Text && cell != null)
+
+    /** The table a cell belongs to: the one before it in its block. */
+    private fun tableOf(cell: Placed): Placed {
+        val readables = surface.layout(cell.index).readables
+        val item = readables.subList(0, cell.item).indexOfLast { it is Readable.Table }
+        return Placed(cell.index, item, readables[item])
+    }
 
     private fun verticalDistance(bounds: Rect, y: Int) = if (y < bounds.top) bounds.top - y else if (y > bounds.bottom) y - bounds.bottom else 0
 
