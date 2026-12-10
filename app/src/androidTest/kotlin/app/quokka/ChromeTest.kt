@@ -63,7 +63,8 @@ class ChromeTest {
         val view = openAt(Position(13, 0))
         val before = minutesLeft()
         assertEquals("Chapter 7", ui.findObject(By.res(TAG_TITLE)).text)
-        flingForward()
+        // About a screen and a half, some 450 words: more than the 230 words a minute stands for.
+        repeat(3) { readOn(ui.displayHeight / 2) }
         settled(view)
         ui.click(ui.displayWidth / 2, ui.displayHeight / 2)
         assertChrome(shown = true)
@@ -179,6 +180,23 @@ class ChromeTest {
         val x = ui.displayWidth / 2
         val y = ui.displayHeight / 3
         ui.swipe(x, y, x, y + pixels, 40)
+    }
+
+    /** Drags the page up by [pixels] and holds still before lifting, so the book moves exactly that far and doesn't fling. */
+    private fun readOn(pixels: Int) {
+        val x = ui.displayWidth / 2f
+        val from = ui.displayHeight * 3 / 4f
+        val downTime = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_DOWN, x, from, downTime)
+        for (step in 1..20) {
+            touch(MotionEvent.ACTION_MOVE, x, from - pixels * step / 20f, downTime)
+            SystemClock.sleep(16)
+        }
+        repeat(4) {
+            SystemClock.sleep(50)
+            touch(MotionEvent.ACTION_MOVE, x, from - pixels, downTime)
+        }
+        touch(MotionEvent.ACTION_UP, x, from - pixels, downTime)
     }
 
     private fun assertChrome(shown: Boolean) {
