@@ -1,0 +1,569 @@
+package app.quokka.reader
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Insets
+import android.util.TypedValue
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowInsets
+import android.widget.EdgeEffect
+import android.widget.OverScroller
+import androidx.core.graphics.withRotation
+import androidx.core.graphics.withTranslation
+import app.quokka.engine.epub.EpubArchive
+import app.quokka.engine.model.BlockRange
+import app.quokka.engine.model.Book
+import app.quokka.engine.model.Stream
+import app.quokka.engine.position.Locator
+import app.quokka.engine.position.Locators
+import app.quokka.engine.position.Position
+import app.quokka.engine.position.ReadingStream
+import app.quokka.reader.layout.BlockFactory
+import app.quokka.reader.layout.LayoutCache
+import app.quokka.reader.layout.Pictures
+import app.quokka.reader.layout.Tap
+import app.quokka.reader.layout.Typography
+import app.quokka.reader.viewport.BlockSource
+import app.quokka.reader.viewport.Viewport
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * The reading surface: one continuous scroll through the whole book.
+ *
+ * It draws the stream with Android's text system, scrolls with the platform's own fling and
+ * stretch, and resizes the text with a pinch while the sentence under the fingers stays put.
+ */
+class ReaderView(context: Context) : View(context) {
+    interface Listener {
+        fun onExternalLink(url: String)
+
+        /** A note reference, or a link to content outside the reading stream. */
+        fun onNote(target: BlockRange)
+
+        fun onPicture(source: String)
+
+        fun onTextSizeChanged(sizeSp: Float)
+
+        /** A jump inside the book was made or undone; [canGoBack] tells whether one is left to undo. */
+        fun onBackStackChanged(canGoBack: Boolean)
+    }
+
+    var listener: Listener? = null
+
+    /** The book on screen. */
+    val book: Book? get() = session?.stream?.book
+
+    /** Body text size in scale-independent pixels; a pinch changes it. */
+    var textSizeSp = DEFAULT_TEXT_SIZE
+        private set
+
+    private class Session(val stream: ReadingStream, val pictures: Pictures, val cache: LayoutCache) {
+        val viewport = Viewport(stream, BlockSource { cache.get(it) })
+    }
+
+    private var session: Session? = null
+    private var systemInsets = Insets.NONE
+
+    /** Where to go once the view has a size. */
+    private var pending: Locator? = null
+
+    /** Places the reader jumped away from, most recent last. */
+    private val jumps = ArrayDeque<Locator>()
+
+    private val configuration = ViewConfiguration.get(context)
+    private val touchSlop = configuration.scaledTouchSlop
+    private val minFling = configuration.scaledMinimumFlingVelocity
+    private val maxFling = configuration.scaledMaximumFlingVelocity
+    private val tapSlop = (12 * resources.displayMetrics.density).roundToInt()
+
+    private val scroller = OverScroller(context)
+    private var flingY = 0
+    private val flingStep = Runnable { stepFling() }
+    private val topEdge = EdgeEffect(context)
+    private val bottomEdge = EdgeEffect(context)
+
+    private var velocityTracker: VelocityTracker? = null
+    private var activePointer = MotionEvent.INVALID_POINTER_ID
+    private var lastY = 0f
+    private var dragging = false
+    private var gestureStoppedFling = false
+    private var gestureScaled = false
+
+    // Pinch: while it lasts the page is drawn scaled around the fingers; on release the text is laid out again.
+    private var pinching = false
+    private var pinchScale = 1f
+    private var pinchStartX = 0f
+    private var pinchStartY = 0f
+    private var pinchX = 0f
+    private var pinchY = 0f
+
+    private val scaleDetector = ScaleGestureDetector(
+        context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                if (session?.cache?.factory == null) return false
+                stopFling()
+                dragging = false
+                gestureScaled = true
+                pinching = true
+                pinchScale = 1f
+                pinchStartX = detector.focusX
+                pinchStartY = detector.focusY
+                pinchX = pinchStartX
+                pinchY = pinchStartY
+                return true
+            }
+
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                pinchScale = (pinchScale * detector.scaleFactor).coerceIn(MIN_TEXT_SIZE / textSizeSp, MAX_TEXT_SIZE / textSizeSp)
+                pinchX = detector.focusX
+                pinchY = detector.focusY
+                invalidate()
+                return true
+            }
+
+            override fun onScaleEnd(detector: ScaleGestureDetector) = finishPinch()
+        },
+    ).apply { isQuickScaleEnabled = false }
+
+    private val tapDetector = GestureDetector(
+        context,
+        object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (gestureStoppedFling || gestureScaled) return false
+                performClick()
+                return tap(e.x, e.y)
+            }
+        },
+    ).apply { setIsLongpressEnabled(false) }
+
+    /** Shows [stream], at [at] or at the book's start. Pictures are read from [archive], which stays open while reading. */
+    fun open(stream: ReadingStream, archive: EpubArchive, at: Locator?, textSizeSp: Float) {
+        close()
+        this.textSizeSp = textSizeSp.coerceIn(MIN_TEXT_SIZE, MAX_TEXT_SIZE)
+        val pictures = Pictures(archive, resources.displayMetrics.density) { postInvalidateOnAnimation() }
+        session = Session(stream, pictures, LayoutCache(stream.size))
+        pending = at
+        jumps.clear()
+        relayout()
+    }
+
+    /** Stops reading: background work ends and pictures are released. The archive belongs to the caller. */
+    fun close() {
+        stopFling()
+        session?.let {
+            it.cache.close()
+            it.pictures.close()
+        }
+        session = null
+    }
+
+    /** The first line the reader can see in full, below the status bar. */
+    fun currentLocator(): Locator? {
+        val session = session ?: return null
+        if (session.cache.factory == null) return pending
+        return session.viewport.locator(systemInsets.top)
+    }
+
+    /** Puts the line [locator] points at at the top, just below the status bar. */
+    fun restore(locator: Locator) {
+        val session = session ?: return
+        if (session.cache.factory == null) {
+            pending = locator
+            return
+        }
+        stopFling()
+        session.viewport.restore(locator, systemInsets.top)
+        scrolled()
+    }
+
+    /**
+     * Shows the line holding [position], remembering the current place so [goBack] can return to
+     * it. Returns false when the position is outside the reading stream.
+     */
+    fun jumpTo(position: Position): Boolean {
+        val session = session ?: return false
+        if (session.stream.indexOf(position.chapter, position.block) == null) return false
+        val here = currentLocator()
+        if (session.cache.factory == null) {
+            pending = Locators.locate(session.stream.book, position)
+        } else {
+            stopFling()
+            session.viewport.show(position, systemInsets.top)
+            scrolled()
+        }
+        if (here != null) jumps.addLast(here)
+        listener?.onBackStackChanged(jumps.isNotEmpty())
+        return true
+    }
+
+    /** Returns to where the reader was before the last jump. */
+    fun goBack(): Boolean {
+        val locator = jumps.removeLastOrNull() ?: return false
+        restore(locator)
+        listener?.onBackStackChanged(jumps.isNotEmpty())
+        return true
+    }
+
+    /** The character at ([x], [y]) on screen. */
+    fun positionAt(x: Float, y: Float): Position? {
+        val session = session ?: return null
+        if (session.cache.factory == null) return null
+        val hit = session.viewport.hit(y.roundToInt())
+        return session.stream.position(hit.index, session.cache.get(hit.index).offsetAt(x, hit.y))
+    }
+
+    /** Where the line holding [position] starts on screen, or null when it is outside the stream. */
+    fun lineTopOf(position: Position): Int? {
+        val session = session ?: return null
+        if (session.cache.factory == null) return null
+        val index = session.stream.indexOf(position.chapter, position.block) ?: return null
+        val block = session.cache.get(index)
+        if (block.lineCount == 0) return session.viewport.topOf(index)
+        return session.viewport.topOf(index) + block.lineTop(block.lineOf(position.offset))
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = relayout()
+
+    /**
+     * Text scrolls under the system bars and the display cutout; they pad only the ends of the book
+     * and set where the reader's line sits. The bars count even while hidden, so hiding them never
+     * moves the text.
+     */
+    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        applyInsets(insets)
+        return insets
+    }
+
+    /** A view added after the window dispatched its insets doesn't get them dispatched again, so it reads them. */
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        rootWindowInsets?.let(::applyInsets)
+    }
+
+    private fun applyInsets(insets: WindowInsets) {
+        val bars = insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+        val cutout = insets.getInsets(WindowInsets.Type.displayCutout())
+        val combined = Insets.max(bars, cutout)
+        if (combined != systemInsets) {
+            systemInsets = combined
+            relayout()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        stopFling()
+        super.onDetachedFromWindow()
+    }
+
+    /** Lays the book out again for the current size, insets and text size, keeping the reader's line at the top. */
+    private fun relayout() {
+        val session = session ?: return
+        if (width == 0 || height == 0) return
+        val previous = session.cache.factory
+        val locator = if (previous != null) session.viewport.locator(previous.insets.top) else pending
+        pending = null
+        session.cache.configure(factory(session))
+        session.viewport.height = height
+        if (locator != null) session.viewport.restore(locator, systemInsets.top)
+        scrolled()
+    }
+
+    private fun factory(session: Session): BlockFactory {
+        val metrics = resources.displayMetrics
+        val language = session.stream.book.metadata.language
+        val typography = Typography(
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, textSizeSp, metrics),
+            density = metrics.density,
+            locale = language?.let(Locale::forLanguageTag),
+            colors = Typography.lightColors(context.getColor(android.R.color.system_accent1_600)),
+        )
+        return BlockFactory(session.stream, typography, session.pictures, width, height, systemInsets)
+    }
+
+    // region Drawing
+
+    override fun onDraw(canvas: Canvas) {
+        val session = session ?: return
+        if (session.cache.factory == null) return
+        if (pinching) {
+            // The page as it was, scaled around the fingers, with the point first pinched following them.
+            canvas.withTranslation(pinchX, pinchY) {
+                scale(pinchScale, pinchScale)
+                translate(-pinchStartX, -pinchStartY)
+                drawBlocks(this, session, pinchStartY - pinchY / pinchScale, pinchStartY + (height - pinchY) / pinchScale)
+            }
+        } else {
+            drawBlocks(canvas, session, 0f, height.toFloat())
+        }
+        drawEdges(canvas)
+    }
+
+    /** Draws the blocks that cross the band from [from] to [to], in unscaled screen pixels. */
+    private fun drawBlocks(canvas: Canvas, session: Session, from: Float, to: Float) {
+        val viewport = session.viewport
+        val cache = session.cache
+        var index = viewport.index
+        var top = -viewport.offset
+        while (top > from && index > 0) top -= cache.get(--index).height
+        while (index < session.stream.size && top < to) {
+            val block = cache.get(index)
+            if (top + block.height > from) block.draw(canvas, top.toFloat())
+            top += block.height
+            index++
+        }
+    }
+
+    private fun drawEdges(canvas: Canvas) {
+        if (!topEdge.isFinished) {
+            topEdge.setSize(width, height)
+            if (topEdge.draw(canvas)) postInvalidateOnAnimation()
+        }
+        if (!bottomEdge.isFinished) {
+            canvas.withRotation(180f, width / 2f, height / 2f) {
+                bottomEdge.setSize(width, height)
+                if (bottomEdge.draw(this)) postInvalidateOnAnimation()
+            }
+        }
+    }
+
+    // endregion
+
+    // region Scrolling
+
+    /** Scrolls by [dy] pixels, positive toward the end. Returns how much the book really moved. */
+    private fun scrollContent(dy: Int): Int {
+        val session = session ?: return 0
+        if (dy == 0 || session.cache.factory == null) return 0
+        val used = session.viewport.scrollBy(dy)
+        if (used != 0) scrolled()
+        return used
+    }
+
+    /** Asks for the blocks around the new position and redraws. */
+    private fun scrolled() {
+        val session = session ?: return
+        // A fling lays out the way it is going, as far as it will travel, up to five screens.
+        val flingAhead = if (scroller.isFinished) 0 else min(abs(scroller.finalY - scroller.currY), height * 5)
+        val forward = scroller.isFinished || scroller.finalY >= scroller.currY
+        session.cache.prefetch(
+            session.viewport.index,
+            ahead = height * 3 + if (forward) flingAhead else 0,
+            behind = height * 2 + if (forward) 0 else flingAhead,
+        )
+        invalidate()
+    }
+
+    private fun fling(velocity: Int) {
+        flingY = 0
+        scroller.fling(0, 0, 0, velocity, 0, 0, -FLING_RANGE, FLING_RANGE)
+        postOnAnimation(flingStep)
+    }
+
+    private fun stepFling() {
+        if (!scroller.computeScrollOffset()) return
+        val dy = scroller.currY - flingY
+        flingY = scroller.currY
+        val used = scrollContent(dy)
+        if (used != dy) {
+            // The fling hit an end of the book: the edge stretches with what's left of its speed.
+            val velocity = scroller.currVelocity.roundToInt()
+            if (dy > 0) bottomEdge.onAbsorb(velocity) else topEdge.onAbsorb(velocity)
+            scroller.abortAnimation()
+            postInvalidateOnAnimation()
+            return
+        }
+        postOnAnimation(flingStep)
+    }
+
+    private fun stopFling() {
+        scroller.forceFinished(true)
+        removeCallbacks(flingStep)
+    }
+
+    @SuppressLint("ClickableViewAccessibility") // Taps call performClick from the gesture detector.
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (session?.cache?.factory == null) return false
+        val tracker = velocityTracker ?: VelocityTracker.obtain().also { velocityTracker = it }
+        tracker.addMovement(event)
+        scaleDetector.onTouchEvent(event)
+        tapDetector.onTouchEvent(event)
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                gestureStoppedFling = !scroller.isFinished
+                gestureScaled = false
+                stopFling()
+                activePointer = event.getPointerId(0)
+                lastY = event.y
+                // A finger on a stretched edge catches it, like any Android list.
+                dragging = catchEdges(event.x)
+                if (dragging || gestureStoppedFling) parent?.requestDisallowInterceptTouchEvent(true)
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                dragging = false
+                releaseEdges()
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (pinching || scaleDetector.isInProgress) return true
+                val pointer = event.findPointerIndex(activePointer)
+                if (pointer < 0) return true
+                val y = event.getY(pointer)
+                if (!dragging && abs(lastY - y) > touchSlop) {
+                    dragging = true
+                    lastY += if (y < lastY) -touchSlop.toFloat() else touchSlop.toFloat()
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                if (dragging) {
+                    var dy = (lastY - y).toInt()
+                    lastY -= dy
+                    dy -= releaseEdges(dy, event.getX(pointer))
+                    val used = scrollContent(dy)
+                    pullEdges(dy - used, event.getX(pointer))
+                }
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                // The lifted finger was the one scrolling: carry on with another, from where it is.
+                val lifted = event.actionIndex
+                if (event.getPointerId(lifted) == activePointer) {
+                    val next = if (lifted == 0) 1 else 0
+                    activePointer = event.getPointerId(next)
+                    lastY = event.getY(next)
+                    tracker.clear()
+                }
+            }
+
+            MotionEvent.ACTION_UP -> {
+                if (dragging && !gestureScaled) {
+                    tracker.computeCurrentVelocity(1000, maxFling.toFloat())
+                    val velocity = -tracker.getYVelocity(activePointer).roundToInt()
+                    if (abs(velocity) > minFling && topEdge.distance == 0f && bottomEdge.distance == 0f) fling(velocity)
+                }
+                endGesture()
+            }
+
+            MotionEvent.ACTION_CANCEL -> endGesture()
+        }
+        return true
+    }
+
+    private fun endGesture() {
+        dragging = false
+        activePointer = MotionEvent.INVALID_POINTER_ID
+        topEdge.onRelease()
+        bottomEdge.onRelease()
+        velocityTracker?.recycle()
+        velocityTracker = null
+        postInvalidateOnAnimation()
+    }
+
+    /** Stops a stretch that is animating back, so the finger holds it. Returns whether one was caught. */
+    private fun catchEdges(x: Float): Boolean {
+        var caught = false
+        if (topEdge.distance != 0f) {
+            topEdge.onPullDistance(0f, x / width)
+            caught = true
+        }
+        if (bottomEdge.distance != 0f) {
+            bottomEdge.onPullDistance(0f, 1 - x / width)
+            caught = true
+        }
+        return caught
+    }
+
+    /** Stretches the edge the book ran into by [overscroll] pixels. */
+    private fun pullEdges(overscroll: Int, x: Float) {
+        if (overscroll == 0) return
+        if (overscroll < 0) topEdge.onPullDistance(-overscroll / height.toFloat(), x / width)
+        else bottomEdge.onPullDistance(overscroll / height.toFloat(), 1 - x / width)
+        postInvalidateOnAnimation()
+    }
+
+    /** Moving back from a stretched edge first undoes the stretch. Returns the pixels that took. */
+    private fun releaseEdges(dy: Int, x: Float): Int {
+        val pull = dy / height.toFloat()
+        val consumed = when {
+            topEdge.distance != 0f -> -topEdge.onPullDistance(-pull, x / width).also { if (topEdge.distance == 0f) topEdge.onRelease() }
+            bottomEdge.distance != 0f -> bottomEdge.onPullDistance(pull, 1 - x / width).also { if (bottomEdge.distance == 0f) bottomEdge.onRelease() }
+            else -> 0f
+        }
+        val pixels = (consumed * height).roundToInt()
+        if (pixels != 0) postInvalidateOnAnimation()
+        return pixels
+    }
+
+    private fun releaseEdges() {
+        topEdge.onRelease()
+        bottomEdge.onRelease()
+    }
+
+    // endregion
+
+    // region Pinch
+
+    /** Lays the text out at the new size, with the line that was under the fingers where the pinch left it. */
+    private fun finishPinch() {
+        val session = session
+        pinching = false
+        if (session == null || session.cache.factory == null) return
+        val size = (textSizeSp * pinchScale).coerceIn(MIN_TEXT_SIZE, MAX_TEXT_SIZE)
+        if (abs(size - textSizeSp) < 0.1f) {
+            invalidate()
+            return
+        }
+        val viewport = session.viewport
+        val hit = viewport.hit(pinchStartY.roundToInt())
+        val before = session.cache.get(hit.index)
+        val offset = before.offsetAt(pinchStartX, hit.y)
+        val oldCenter = viewport.topOf(hit.index) + if (before.lineCount == 0) 0 else before.lineOf(offset).let { (before.lineTop(it) + before.lineBottom(it)) / 2 }
+        // Where the scaled page showed that line when the fingers lifted.
+        val shownAt = ((oldCenter - pinchStartY) * pinchScale + pinchY).roundToInt()
+
+        textSizeSp = size
+        session.cache.configure(factory(session))
+        val after = session.cache.get(hit.index)
+        val newCenter = if (after.lineCount == 0) 0 else after.lineOf(offset).let { (after.lineTop(it) + after.lineBottom(it)) / 2 }
+        viewport.place(hit.index, newCenter, shownAt)
+        scrolled()
+        listener?.onTextSizeChanged(size)
+    }
+
+    // endregion
+
+    private fun tap(x: Float, y: Float): Boolean {
+        val session = session ?: return false
+        val hit = session.viewport.hit(y.roundToInt())
+        when (val tap = session.cache.get(hit.index).tap(x, hit.y, tapSlop)) {
+            is Tap.Jump -> {
+                val jumped = tap.range.stream == Stream.MAIN && jumpTo(Position(tap.range.chapter, tap.range.start))
+                if (!jumped) listener?.onNote(tap.range)
+            }
+            is Tap.Web -> listener?.onExternalLink(tap.url)
+            is Tap.Note -> listener?.onNote(tap.range)
+            is Tap.Picture -> listener?.onPicture(tap.source)
+            null -> return false
+        }
+        return true
+    }
+
+    companion object {
+        const val DEFAULT_TEXT_SIZE = 18f
+        const val MIN_TEXT_SIZE = 12f
+        const val MAX_TEXT_SIZE = 40f
+        private const val FLING_RANGE = Int.MAX_VALUE / 2
+    }
+}
