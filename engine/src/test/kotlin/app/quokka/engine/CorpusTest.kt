@@ -17,6 +17,11 @@ import app.quokka.engine.model.Stream
 import app.quokka.engine.model.StyledText
 import app.quokka.engine.model.Table
 import app.quokka.engine.model.TocEntry
+import app.quokka.engine.position.Contents
+import app.quokka.engine.position.ReadingStream
+import app.quokka.engine.search.BookSearch
+import app.quokka.engine.search.Folding
+import app.quokka.engine.search.Place
 import app.quokka.engine.storage.BookCodec
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.DynamicTest
@@ -102,6 +107,7 @@ class CorpusTest {
 
         val encoded = BookCodec.encode(book)
         assertEquals(book, BookCodec.decode(encoded), "storage round trip")
+        checkSearch(book)
 
         val blocks = book.chapters.flatMap { it.blocks }
         val notes = book.chapters.sumOf { it.notes.size }
@@ -111,5 +117,24 @@ class CorpusTest {
                 "${blocks.count { it is Table }} tables), $notes hidden notes, ${book.toc.size} toc, ${book.chapters.sumOf { it.wordCount }} words, " +
                 "${encoded.size / 1024} KiB stored",
         )
+    }
+
+    /** The whole book can be searched: a word from the middle of the text finds its own block, and every match reads as the word. */
+    private fun checkSearch(book: Book) {
+        val stream = ReadingStream(book)
+        val search = BookSearch(stream, Contents(stream))
+        val (index, word) = (stream.size / 2 until stream.size).firstNotNullOfOrNull { index ->
+            WORD.find(stream.block(index).plainText())?.let { index to it.value }
+        } ?: return
+        val matches = search.find(word).matches
+        assertTrue(matches.any { (it.place as? Place.Text)?.index == index }, "searching for \"$word\" misses block $index")
+        for (match in matches) {
+            val found = match.place.text.substring(match.start, match.end)
+            assertTrue(Folding.fold(found).startsWith(Folding.fold(word)), "\"$found\" found for \"$word\"")
+        }
+    }
+
+    private companion object {
+        val WORD = Regex("""\p{L}{4,}""")
     }
 }
