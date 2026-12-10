@@ -63,9 +63,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -136,7 +138,8 @@ private fun BottomBar(state: ChromeState, page: Color, onLibrary: () -> Unit, ac
                 IconButton(onClick = onLibrary, modifier = Modifier.testTag(TAG_LIBRARY)) {
                     Icon(painterResource(R.drawable.ic_library), contentDescription = stringResource(R.string.library))
                 }
-                Column(Modifier.weight(1f).padding(horizontal = 8.dp), verticalArrangement = Arrangement.Center) {
+                // TalkBack reads the title and the time left one after the other.
+                Column(Modifier.weight(1f).padding(horizontal = 8.dp).semantics { isTraversalGroup = true }, verticalArrangement = Arrangement.Center) {
                     Text(
                         state.sections[state.section].title,
                         style = MaterialTheme.typography.titleSmall,
@@ -205,7 +208,7 @@ private fun Scrubber(state: ChromeState) {
             AnimatedVisibility(dragging, enter = fadeIn(tween(EXIT_MS)) + scaleIn(initialScale = 0.85f), exit = fadeOut(tween(EXIT_MS)) + scaleOut(targetScale = 0.85f)) {
                 // Keeps the last title while it fades out.
                 val title = remember { mutableStateOf("") }
-                if (dragging) title.value = state.sections[state.scrubbing].title
+                if (dragging) title.value = state.sections[state.scrubbing].label
                 Surface(
                     shape = RoundedCornerShape(percent = 50),
                     color = MaterialTheme.colorScheme.primaryContainer,
@@ -229,6 +232,8 @@ private fun Scrubber(state: ChromeState) {
                     .testTag(TAG_SCRUBBER)
                     .semantics {
                         contentDescription = description
+                        // TalkBack hears where the handle is as the section there, as the bubble shows it.
+                        stateDescription = state.sections[state.section].label
                         progressBarRangeInfo = ProgressBarRangeInfo(percent / 100f, 0f..1f)
                         setProgress { value ->
                             state.startScrub()

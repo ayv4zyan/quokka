@@ -1,6 +1,7 @@
 package app.quokka.reader.chrome
 
 import app.quokka.engine.position.Contents
+import app.quokka.engine.position.Contents.Section
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
 import app.quokka.engine.position.WordIndex
@@ -46,3 +47,6 @@ data class Place(
      */
     val handle: Float get() = if (above + below == 0) 0f else above.toFloat() / (above + below)
 }
+
+/** The section's title after its part's, as "BOOK ONE: 1805 · CHAPTER I", where War and Peace has seventeen chapters I. */
+val Section.label: String get() = parent?.let { "$it \u00B7 $title" } ?: title
