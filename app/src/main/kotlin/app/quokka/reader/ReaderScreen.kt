@@ -170,6 +170,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
                     onPicture = { viewed = it },
                     // A tap on the text closes an open note; otherwise it shows or hides the chrome.
                     onTextTapped = { if (notes.isOpen) notes.close() else chrome.tapped() },
+                    onLibrary = onLibrary,
                 )
                 // Over the text, under the sheets.
                 ReaderChrome(chrome, page = Color(colors.page), onLibrary = onLibrary) {
@@ -200,7 +201,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
         var away = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> view?.currentLocator()?.let { viewModel.save(book, it) }
+                Lifecycle.Event.ON_PAUSE -> view?.let { shown -> shown.currentLocator()?.let { viewModel.save(book, it, shown.endShown) } }
                 Lifecycle.Event.ON_STOP -> away = true
                 Lifecycle.Event.ON_START -> if (away) {
                     away = false
@@ -237,6 +238,7 @@ private fun ReaderSurface(
     onExcerpt: (Excerpt) -> Unit,
     onPicture: (OpenPicture) -> Unit,
     onTextTapped: () -> Unit,
+    onLibrary: () -> Unit,
 ) {
     val context = LocalContext.current
     val app = QuokkaApp.of(context)
@@ -264,6 +266,10 @@ private fun ReaderSurface(
                     override fun onScrolled(requested: Int, moved: Int) = chrome.scrolled(requested, moved)
 
                     override fun onMoved() = chrome.moved()
+
+                    override fun onFinished() = viewModel.finished(book)
+
+                    override fun onLibrary() = onLibrary()
                 }
                 chrome.reader = this
                 open(book.stream, book.archive, viewModel.resumeAt, app.textSizeSp)
@@ -271,7 +277,7 @@ private fun ReaderSurface(
             }
         },
         onRelease = { released ->
-            released.currentLocator()?.let { viewModel.save(book, it) }
+            released.currentLocator()?.let { viewModel.save(book, it, released.endShown) }
             released.close()
             chrome.reader = null
         },

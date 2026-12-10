@@ -92,6 +92,9 @@ sealed interface Tap {
 
     /** A picture, as drawn at [bounds] in its block, and what it shows in words. */
     class Picture(val picture: app.quokka.reader.layout.Picture, val alt: String, val bounds: RectF) : Tap
+
+    /** The [FinishCard]'s button back to the library, at ([x], [y]) inside it. */
+    data class Library(val x: Float, val y: Float) : Tap
 }
 
 /** A link: the accent color and no underline, like links in the system's own apps. */

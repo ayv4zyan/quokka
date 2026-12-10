@@ -87,12 +87,20 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         show(Screen.Library)
     }
 
-    /** Remembers where the reader is in [book]: at [locator]. */
-    fun save(book: OpenBook, locator: Locator) {
+    /** Remembers where the reader is in [book]: at [locator], with the end of the book on screen when [atEnd]. */
+    fun save(book: OpenBook, locator: Locator, atEnd: Boolean) {
         if ((state.value as? Screen.Reading)?.book === book) resumeAt = locator
         val wordsRead = book.words.before(locator.position)
         app.diskScope.launch {
-            app.library.savePosition(book.id, locator, wordsRead)
+            app.library.savePosition(book.id, locator, wordsRead, atEnd)
+            app.shelf.refresh()
+        }
+    }
+
+    /** The reader reached the end of [book]. */
+    fun finished(book: OpenBook) {
+        app.diskScope.launch {
+            app.library.finished(book.id)
             app.shelf.refresh()
         }
     }

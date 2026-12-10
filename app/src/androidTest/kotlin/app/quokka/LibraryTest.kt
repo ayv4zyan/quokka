@@ -11,6 +11,7 @@ import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import app.quokka.Device.flingForward
 import app.quokka.Device.launch
 import app.quokka.Device.library
 import app.quokka.Device.onMain
@@ -23,6 +24,7 @@ import app.quokka.Device.waitFor
 import app.quokka.engine.position.Locator
 import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
+import app.quokka.engine.position.ReadingStream
 import app.quokka.library.Highlight
 import app.quokka.library.TAG_ADD
 import app.quokka.library.TAG_ADDING
@@ -36,6 +38,7 @@ import app.quokka.library.coverColor
 import app.quokka.reader.ReaderView
 import app.quokka.reader.chrome.TAG_BAR
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -208,6 +211,37 @@ class LibraryTest {
         assertTrue(app.highlights.inBook(id).isEmpty())
         assertNull(app.library.position(id))
         screenshot("library-after-remove")
+    }
+
+    @Test
+    fun readingToTheEndShowsTheFinishCardAndMarksTheBookFinished() {
+        openFromAnotherApp(Books.WASTELAND)
+        val view = reader(Books.WASTELAND_TITLE)
+        val book = view.book!!
+        val stream = ReadingStream(book)
+        val id = app.library.lastOpened()!!.id
+        assertFalse(app.library.shelf().single().finished)
+
+        onMain { view.restore(Locators.locate(book, stream.position(stream.size - 1))) }
+        settled(view)
+        flingForward()
+        waitFor { onMain { view.endShown }.takeIf { it } }
+        settled(view)
+        screenshot("finish-card")
+        waitFor { app.library.shelf().single { it.id == id }.finished.takeIf { it } }
+
+        // The card is the end of the scroll: pulling past it stretches the page, as at the end of any list.
+        val from = android.graphics.PointF(ui.displayWidth / 2f, ui.displayHeight * 0.7f)
+        Device.drag(from, android.graphics.PointF(from.x, ui.displayHeight * 0.3f)) { screenshot("finish-card-stretched") }
+        settled(view)
+
+        val button = checkNotNull(onMain { view.finishButton() }) { "The card's button isn't on screen" }
+        ui.click(button.centerX(), button.centerY())
+        library()
+        assertTrue("The tile doesn't say Finished", hasText(tile(Books.WASTELAND_TITLE), "Finished"))
+        // A finished book isn't the one to continue.
+        assertFalse(ui.hasObject(By.res(TAG_CONTINUE)))
+        screenshot("library-finished")
     }
 
     /** Goes from the book on screen to the library, with the chrome hidden so back leaves the book at once. */

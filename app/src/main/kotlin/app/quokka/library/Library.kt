@@ -93,6 +93,11 @@ class Library(context: Context, name: String = "library.db") : SQLiteOpenHelper(
         writableDatabase.update(BOOKS, values, "id = ?", arrayOf(id))
     }
 
+    /** Records that the reader reached the end of book [id]. It stays finished until their place is saved somewhere else. */
+    fun finished(id: String) {
+        writableDatabase.execSQL("UPDATE $BOOKS SET finished = 1, words_read = IFNULL(words, words_read) WHERE id = ?", arrayOf(id))
+    }
+
     fun position(id: String): Locator? = readableDatabase.query(
         BOOKS,
         arrayOf("chapter", "block", "char_offset", "quote_before", "quote_after"),
@@ -106,8 +111,11 @@ class Library(context: Context, name: String = "library.db") : SQLiteOpenHelper(
         Locator(Position(cursor.getInt(0), cursor.getInt(1), cursor.getInt(2)), cursor.getString(3), cursor.getString(4))
     }
 
-    /** Remembers [locator] as the reader's place in book [id], with [wordsRead] words before it. */
-    fun savePosition(id: String, locator: Locator, wordsRead: Int) {
+    /**
+     * Remembers [locator] as the reader's place in book [id], with [wordsRead] words before it. The
+     * book is [finished] when the end of the book shows at that place.
+     */
+    fun savePosition(id: String, locator: Locator, wordsRead: Int, finished: Boolean) {
         val values = ContentValues().apply {
             put("chapter", locator.position.chapter)
             put("block", locator.position.block)
@@ -115,6 +123,7 @@ class Library(context: Context, name: String = "library.db") : SQLiteOpenHelper(
             put("quote_before", locator.before)
             put("quote_after", locator.after)
             put("words_read", wordsRead)
+            put("finished", if (finished) 1 else 0)
         }
         writableDatabase.update(BOOKS, values, "id = ?", arrayOf(id))
     }

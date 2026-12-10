@@ -12,6 +12,8 @@
     <string name="finished">Finished</string>
     <string name="time_left">%1$s left</string>
     <string name="remove_book">Remove from library</string>
+    <string name="finished_book">You finished %1$s.</string>
+    <string name="back_to_library">Back to library</string>
 
     <string name="problem_title">Quokka can’t open this</string>
     <string name="problem_title_many">Quokka can’t open these</string>

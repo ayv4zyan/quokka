@@ -231,7 +231,8 @@ class PassageView(
                 val wide = checkNotNull(factory).drawWide(tap.table)
                 listener?.onPicture(OpenPicture(Viewable.Drawing(wide), tap.table.plainText(), inWindow(tap.bounds, index)))
             }
-            null -> Unit
+            // A note's passage ends with its text, never with the book's finish card.
+            is Tap.Library, null -> Unit
         }
     }
 

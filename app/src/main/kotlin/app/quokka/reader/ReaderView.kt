@@ -7,8 +7,10 @@ import android.graphics.Insets
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PointF
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.drawable.Drawable
 import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -32,6 +34,7 @@ import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
 import app.quokka.engine.position.excerptFor
 import app.quokka.reader.layout.BlockFactory
+import app.quokka.reader.layout.FinishCard
 import app.quokka.reader.layout.LayoutCache
 import app.quokka.reader.layout.Pictures
 import app.quokka.reader.layout.Tap
@@ -87,6 +90,12 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
 
         /** What the screen shows changed: a scroll, a jump or a new layout. */
         fun onMoved()
+
+        /** The end of the book came on screen: the reader finished it. Called once per book opened. */
+        fun onFinished()
+
+        /** The reader tapped the button back to the library that ends the book. */
+        fun onLibrary()
     }
 
     /** The book on screen: from the reader's line to [next], the first line below the screen, null when the book ends on screen. */
@@ -101,8 +110,11 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
     var textSizeSp = DEFAULT_TEXT_SIZE
         private set
 
-    private class Session(val stream: ReadingStream, val pictures: Pictures, val cache: LayoutCache) {
+    private class Session(val stream: ReadingStream, val pictures: Pictures, val cache: LayoutCache, val finish: FinishCard) {
         val viewport = Viewport(stream, BlockSource { cache.get(it) })
+
+        /** Whether the end of the book has been on screen since it was opened. */
+        var finished = false
     }
 
     private var session: Session? = null
@@ -219,7 +231,7 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         close()
         this.textSizeSp = textSizeSp.coerceIn(MIN_TEXT_SIZE, MAX_TEXT_SIZE)
         val pictures = Pictures(archive, resources.displayMetrics.density) { postInvalidateOnAnimation() }
-        session = Session(stream, pictures, LayoutCache(stream.size))
+        session = Session(stream, pictures, LayoutCache(stream.size), FinishCard(this, stream.book.metadata.title))
         pending = at
         jumps.clear()
         selection.reset()
@@ -294,6 +306,26 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         if (session.cache.factory == null) return null
         val first = session.viewport.lineBelow(systemInsets.top) ?: return null
         return Shown(first, session.viewport.lineBelow(height))
+    }
+
+    /** Whether the screen shows the end of the book: the finish card's message, at least. */
+    val endShown: Boolean
+        get() {
+            val session = session ?: return false
+            if (session.cache.factory == null) return false
+            val bottom = session.viewport.hit(height - 1)
+            val seenAt = session.cache.get(bottom.index).finish?.seenAt ?: return false
+            return bottom.y >= seenAt
+        }
+
+    /** Where the finish card's button back to the library is on screen, or null when the card isn't. */
+    internal fun finishButton(): Rect? {
+        if (!endShown) return null
+        val session = session ?: return null
+        val last = session.stream.size - 1
+        val button = session.cache.get(last).finish?.buttonBounds ?: return null
+        button.offset(0, session.viewport.topOf(last))
+        return button
     }
 
     /**
@@ -421,8 +453,10 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
             locale = language?.let(Locale::forLanguageTag),
             colors = colors,
         )
-        return BlockFactory(session.stream, typography, session.pictures, width, height, systemInsets)
+        return BlockFactory(session.stream, typography, session.pictures, width, height, systemInsets, finish = session.finish)
     }
+
+    override fun verifyDrawable(who: Drawable) = who === session?.finish?.button || super.verifyDrawable(who)
 
     // region Drawing
 
@@ -517,6 +551,10 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         )
         invalidate()
         listener?.onMoved()
+        if (!session.finished && endShown) {
+            session.finished = true
+            listener?.onFinished()
+        }
     }
 
     private fun fling(velocity: Int) {
@@ -719,6 +757,10 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
             is Tap.Table -> {
                 val wide = checkNotNull(session.cache.factory).drawWide(tap.table)
                 listener?.onPicture(OpenPicture(Viewable.Drawing(wide), tap.table.plainText(), inWindow(tap.bounds, session.viewport.topOf(hit.index))))
+            }
+            is Tap.Library -> {
+                session.finish.press(tap.x, tap.y)
+                listener?.onLibrary()
             }
             null -> if (!selection.selectMarkAt(x, y, tapSlop)) listener?.onTextTapped()
         }

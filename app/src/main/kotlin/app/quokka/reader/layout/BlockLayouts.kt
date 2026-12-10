@@ -51,6 +51,29 @@ abstract class BlockLayout : BlockGeometry {
 
     /** The character at ([x], [y]); a resize keeps it under the reader's fingers. */
     open fun offsetAt(x: Float, y: Int): Int = 0
+
+    /** The card that ends the book, below the book's last block; null for every other block. */
+    open val finish: FinishCard.Placed? get() = null
+}
+
+/** The book's last block with the [FinishCard] below it. */
+private class FinishedBlock(private val last: BlockLayout, override val finish: FinishCard.Placed) : BlockLayout() {
+    override val height get() = finish.bottom
+    override val pieces get() = last.pieces
+    override val lineCount get() = last.lineCount
+    override fun lineTop(line: Int) = last.lineTop(line)
+    override fun lineBottom(line: Int) = last.lineBottom(line)
+    override fun lineStart(line: Int) = last.lineStart(line)
+    override fun lineOf(offset: Int) = last.lineOf(offset)
+
+    override fun draw(canvas: Canvas, top: Float) {
+        last.draw(canvas, top)
+        finish.draw(canvas, top)
+    }
+
+    override fun tap(x: Float, y: Int, slop: Int): Tap? = last.tap(x, y, slop) ?: finish.tap(x, y, slop)
+
+    override fun offsetAt(x: Float, y: Int) = last.offsetAt(x, y)
 }
 
 /** A block with nothing to show: an ornament that would only repeat a chapter break, an empty figure. */
@@ -266,6 +289,8 @@ class BlockFactory(
     /** Space above the passage's first block and below its last. */
     private val topPadding: Int = insets.top + typography.lineHeight * 2,
     private val bottomPadding: Int = insets.bottom + typography.lineHeight * 3,
+    /** The card that ends the book, for the reading stream; a note's passage ends with its text. */
+    private val finish: FinishCard? = null,
 ) {
     private val spans = Spans(typography, pictures)
     private val available = max(1, width - insets.left - insets.right - 2 * typography.margin)
@@ -280,7 +305,15 @@ class BlockFactory(
     /** Tallest a picture may be: one screen between the system bars, with some air. */
     private val maxPictureHeight = max(1, height - insets.top - insets.bottom - 2 * typography.lineHeight)
 
+    /** Lays out block [index]. The book's last block carries the [finish] card, which ends the book. */
     fun layout(index: Int): BlockLayout {
+        val block = content(index)
+        if (finish == null || index < passage.size - 1) return block
+        // The card goes in the air that ends the book, from where the last block's own content ends.
+        return FinishedBlock(block, finish.layout(typography, left, measure, above = block.height - bottomPadding, bottomPadding))
+    }
+
+    private fun content(index: Int): BlockLayout {
         val block = passage.block(index)
         if (hidden(index)) return EmptyBlock(if (index == passage.size - 1) bottomPadding else 0)
         val gap = gapBefore(index)

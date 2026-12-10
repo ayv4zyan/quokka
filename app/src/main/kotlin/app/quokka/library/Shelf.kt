@@ -123,7 +123,7 @@ class Shelf(
             books.open(id).use { book ->
                 library.describe(id, describe(book))
                 library.position(id)?.let { place ->
-                    library.savePosition(id, place, book.words.before(Locators.resolve(book.book, place)))
+                    library.savePosition(id, place, book.words.before(Locators.resolve(book.book, place)), finished = false)
                 }
             }
         } catch (_: EpubException) {

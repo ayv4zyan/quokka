@@ -89,11 +89,21 @@ class LibraryStoreTest {
     }
 
     @Test
-    fun timeLeftFollowsTheReadersPlace() {
+    fun aBookIsFinishedWhileItsPlaceShowsTheEnd() {
         library.describe("a", facts("A", words = 5000))
         library.opened("a")
-        library.savePosition("a", Locator(Position(2, 0, 0), "", ""), wordsRead = 1000)
+        val place = Locator(Position(2, 0, 0), "", "")
+        library.savePosition("a", place, wordsRead = 1000, finished = false)
         assertEquals(TIME_LEFT, library.shelf().single().minutesLeft)
+
+        library.finished("a")
+        val finished = library.shelf().single()
+        assertTrue(finished.finished)
+        assertEquals(0, finished.minutesLeft)
+
+        // Read again from earlier on, it isn't finished any more.
+        library.savePosition("a", place, wordsRead = 1000, finished = false)
+        assertFalse(library.shelf().single().finished)
     }
 
     @Test
@@ -118,7 +128,7 @@ class LibraryStoreTest {
         library.describe("a", facts("A"))
         library.opened("a")
         val place = Locator(Position(1, 2, 3), "x", "y")
-        library.savePosition("a", place, wordsRead = 10)
+        library.savePosition("a", place, wordsRead = 10, finished = false)
         library.describe("a", facts("A, again", cover = File("/cover.webp")))
         val book = library.shelf().single()
         assertEquals("A, again", book.title)
