@@ -7,8 +7,8 @@ import android.database.sqlite.SQLiteOpenHelper
 import app.quokka.engine.position.Locator
 import app.quokka.engine.position.Position
 
-/** What Quokka remembers about the reader's books: which one was opened last, and where each was left. */
-class Library(context: Context) : SQLiteOpenHelper(context, "library.db", null, 1) {
+/** What Quokka remembers about the reader's books: which one was opened last, where each was left, and their highlights. */
+class Library(context: Context) : SQLiteOpenHelper(context, "library.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -24,9 +24,12 @@ class Library(context: Context) : SQLiteOpenHelper(context, "library.db", null, 
             )
             """.trimIndent(),
         )
+        Highlights.create(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) Highlights.create(db)
+    }
 
     /** Records that the reader opened book [id] now. */
     fun opened(id: String, title: String) {
