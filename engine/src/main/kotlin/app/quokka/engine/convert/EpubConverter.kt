@@ -37,7 +37,7 @@ object EpubConverter {
      * Version of the converted format. Raise it whenever the converter's output changes, so
      * stored books are converted again.
      */
-    const val FORMAT_VERSION = 1
+    const val FORMAT_VERSION = 2
 
     @Throws(EpubException::class)
     fun convert(file: File): Book = EpubArchive(file).use { convert(it) }

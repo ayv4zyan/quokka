@@ -40,7 +40,7 @@ internal class StyleSheet(private val rules: List<Rule>) {
         private val relevant = setOf(
             "font-style", "font-weight", "font-variant", "font-variant-caps", "font-size", "font",
             "text-align", "text-decoration", "text-decoration-line", "vertical-align",
-            "display", "visibility", "white-space",
+            "display", "visibility", "white-space", "float", "position",
         )
 
         fun parse(css: String, startOrder: Int = 0): StyleSheet {
@@ -201,6 +201,8 @@ internal data class ComputedStyle(
     val display: Display? = null,
     val verticalAlign: VerticalAlign = VerticalAlign.BASELINE,
     val hidden: Boolean = false,
+    /** Floated or absolutely positioned: set in the margin rather than in the text. */
+    val outOfFlow: Boolean = false,
 )
 
 internal enum class TextAlign { START, CENTER, END }
@@ -212,7 +214,7 @@ internal object Cascade {
     fun compute(parent: ComputedStyle, tagDefaults: Map<String, String>, declared: Map<String, String>): ComputedStyle {
         val properties = tagDefaults + declared
         // Inherited properties start from the parent; others start from their initial values.
-        var style = parent.copy(display = null, verticalAlign = VerticalAlign.BASELINE, hidden = parent.hidden)
+        var style = parent.copy(display = null, verticalAlign = VerticalAlign.BASELINE, hidden = parent.hidden, outOfFlow = false)
         properties["font-style"]?.let { style = style.copy(italic = it == "italic" || it == "oblique") }
         properties["font-weight"]?.let { value ->
             style = style.copy(
@@ -258,6 +260,9 @@ internal object Cascade {
             )
         }
         properties["visibility"]?.let { style = style.copy(hidden = it == "hidden" || it == "collapse") }
+        val floated = properties["float"].let { it == "left" || it == "right" }
+        val positioned = properties["position"].let { it == "absolute" || it == "fixed" }
+        if (floated || positioned) style = style.copy(outOfFlow = true)
         // Only the keywords mean superscript or subscript. Lengths are positioning tweaks, for
         // example to sit a formula image on the baseline.
         properties["vertical-align"]?.let { value ->

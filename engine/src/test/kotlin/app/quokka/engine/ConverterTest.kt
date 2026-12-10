@@ -314,6 +314,19 @@ class ConverterTest {
     }
 
     @Test
+    fun `margin line numbers are dropped`() {
+        val css = ".ln { float: right } .tag { position: absolute }"
+        val blocks = blocks("""<div>a handful of dust.<span class="ln">30</span></div><div>So intelligent<span class="tag">xii</span></div><div>Kept<span class="ln">note</span></div>""", css)
+        assertEquals(listOf("a handful of dust.", "So intelligent", "Keptnote"), texts(blocks))
+    }
+
+    @Test
+    fun `drop cap pictures read as their letter`() {
+        val epub = epub3("ch.xhtml" to """<p><img src="t.png" alt="T"/>he night was dark.</p>""").file("OEBPS/t.png", byteArrayOf(1))
+        assertEquals("The night was dark.", epub.convert().chapters.single().blocks.single().plainText())
+    }
+
+    @Test
     fun `quotes from q elements`() {
         assertEquals("“hi”", blocks("<p><q>hi</q></p>").single().plainText())
     }

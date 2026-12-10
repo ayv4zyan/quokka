@@ -150,6 +150,12 @@ internal class ChapterConverter(
 
         val context = contextFor(element, parent)
         if (context.style.display == Display.NONE) return
+        // Line numbers set in the margin of poems and plays belong to print; in the text they
+        // would read as "dust.30".
+        if (context.style.outOfFlow && marginNumber.matches(element.text().trim())) {
+            recordEmptyAnchor(element, context.stream)
+            return
+        }
 
         withAnchor(element, context.stream) {
             when (name) {
@@ -304,6 +310,11 @@ internal class ChapterConverter(
         val (target, _) = EpubArchive.resolveHref(path, src) ?: return
         val resolved = archive.resolve(target) ?: return
         startInline(context)
+        // A decorative drop cap drawn as a picture is read as its letter.
+        if (alt.trim().length == 1 && alt.trim()[0].isLetter()) {
+            builder.append(alt.trim(), context.run, preserveWhitespace = false)
+            return
+        }
         builder.image(resolved, alt.trim(), dimension(element.attr("width")), dimension(element.attr("height")), context.run)
     }
 
@@ -594,6 +605,8 @@ internal class ChapterConverter(
         )
 
         private val noteTypes = setOf("footnote", "endnote", "rearnote", "note")
+
+        private val marginNumber = Regex("^([0-9]{1,5}|[ivxlcdm]{1,8}|[IVXLCDM]{1,8})\\.?$")
 
         private val codeTags = setOf("code", "kbd", "samp", "tt")
 
