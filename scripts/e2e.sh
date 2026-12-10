@@ -112,6 +112,10 @@ instrument -e class app.quokka.StyleTest
 instrument -e class app.quokka.StyleTest#keep -e style keep
 "$adb" shell am force-stop "$package"
 instrument -e class app.quokka.StyleTest#returnAfterKill -e style return
+echo "== TalkBack's view of the page: headings and paragraphs, words, pictures, tables, links, the finish card, the scrubber"
+instrument -e class app.quokka.AccessTest
+echo "== Polish: raised note references, formulas at text size, the viewer and back, the bubble's part, chapter titles"
+instrument -e class app.quokka.PolishTest
 
 "$adb" pull "$remote/." "$out" >/dev/null
 echo "Search times in the debug build (scripts/search-times.sh measures what ships):"

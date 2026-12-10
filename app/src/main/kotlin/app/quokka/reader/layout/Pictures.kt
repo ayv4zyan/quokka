@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
 import android.util.SizeF
+import androidx.core.graphics.createBitmap
 import app.quokka.engine.epub.EpubArchive
 import app.quokka.engine.epub.EpubException
 import app.quokka.engine.model.RelativeSize
@@ -284,7 +285,7 @@ class Pictures(
     /** A drawing drawn into pixels at the size it is shown. */
     private fun render(picture: Picture): Bitmap? {
         val svg = drawings.get(picture.source) ?: read(picture.source)?.let(::parse)?.svg?.also { drawings.put(picture.source, it) } ?: return null
-        val bitmap = Bitmap.createBitmap(picture.width, picture.height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(picture.width, picture.height)
         svg.renderToCanvas(Canvas(bitmap), options().viewPort(0f, 0f, picture.width.toFloat(), picture.height.toFloat()))
         return bitmap
     }

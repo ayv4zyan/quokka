@@ -239,9 +239,8 @@ private fun SheetBody(content: SheetContent, first: FocusRequester, onAction: (A
             .padding(bottom = 8.dp),
     ) {
         // The sheet's first thing is where its focus goes: the word looked up, or else the first action.
-        val lead = Modifier.focusRequester(first)
-        if (content.defines) Definition(content.selection.text, content.lookup, lead.focusable())
-        ActionRow(content.plan.actions, onAction, if (content.defines) Modifier else lead)
+        if (content.defines) Definition(content.selection.text, content.lookup, first)
+        ActionRow(content.plan.actions, onAction, first.takeUnless { content.defines })
         if (content.apps.others.isNotEmpty()) {
             HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
             for (app in content.apps.others) {
@@ -258,7 +257,8 @@ private fun SheetBody(content: SheetContent, first: FocusRequester, onAction: (A
 
 /** The definition: the likeliest entry's top senses, the other entries in a line each, and the rest a tap away. */
 @Composable
-private fun Definition(query: String, lookup: Lookup?, lead: Modifier) {
+private fun Definition(query: String, lookup: Lookup?, first: FocusRequester) {
+    val lead = Modifier.focusRequester(first).focusable()
     if (lookup == null) {
         Text(
             stringResource(R.string.no_definition, query),
@@ -360,11 +360,11 @@ private fun OtherEntry(entry: DictionaryEntry) {
 }
 
 @Composable
-private fun ActionRow(actions: List<Action>, onAction: (Action) -> Unit, lead: Modifier) {
+private fun ActionRow(actions: List<Action>, onAction: (Action) -> Unit, first: FocusRequester?) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
         for ((i, action) in actions.withIndex()) {
             Column(
-                (if (i == 0) lead else Modifier)
+                (if (i == 0 && first != null) Modifier.focusRequester(first) else Modifier)
                     .weight(1f)
                     .clip(MaterialTheme.shapes.large)
                     .clickable(role = Role.Button) { onAction(action) }

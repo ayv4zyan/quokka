@@ -304,6 +304,7 @@ internal class ReadingAccess(private val host: View, private val surface: Readin
                 event.toIndex = selection?.end ?: cursor
                 event.itemCount = textOf(text).length
             }
+            else -> Unit
         }
     }
 
