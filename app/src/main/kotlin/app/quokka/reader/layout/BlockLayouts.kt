@@ -82,7 +82,7 @@ private class TextBlock(
 
     override fun offsetAt(x: Float, y: Int): Int {
         val line = layout.getLineForVertical((y - textTop).coerceIn(0, layout.height - 1))
-        return layout.getOffsetForHorizontal(line, x - left)
+        return layout.drawnOffsetForHorizontal(line, x - left)
     }
 }
 
@@ -180,8 +180,8 @@ private fun linkAt(layout: Layout, x: Float, y: Int, slop: Int): Tap? {
     if (y < -slop || y > layout.height + slop) return null
     val text = layout.text as? Spanned ?: return null
     val line = layout.getLineForVertical(y.coerceIn(0, layout.height - 1))
-    val from = layout.getOffsetForHorizontal(line, x - slop)
-    val to = layout.getOffsetForHorizontal(line, x + slop)
+    val from = layout.drawnOffsetForHorizontal(line, x - slop)
+    val to = layout.drawnOffsetForHorizontal(line, x + slop)
     var best: Tap? = null
     var bestDistance = Float.MAX_VALUE
     for (link in text.getSpans(min(from, to), max(from, to), LinkSpan::class.java)) {
@@ -190,8 +190,8 @@ private fun linkAt(layout: Layout, x: Float, y: Int, slop: Int): Tap? {
         val start = text.getSpanStart(link).coerceIn(lineStart, lineEnd)
         val end = text.getSpanEnd(link).coerceIn(lineStart, lineEnd)
         if (start >= end) continue
-        val a = layout.getPrimaryHorizontal(start)
-        val b = if (end == lineEnd) layout.getLineRight(line) else layout.getPrimaryHorizontal(end)
+        val a = layout.drawnHorizontal(start, line)
+        val b = layout.drawnHorizontal(end, line)
         val distance = if (x in min(a, b)..max(a, b)) 0f else min(abs(x - a), abs(x - b))
         if (distance <= slop && distance < bestDistance) {
             best = link.tap
