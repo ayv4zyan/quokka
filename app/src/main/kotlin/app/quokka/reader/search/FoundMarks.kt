@@ -12,7 +12,7 @@ import app.quokka.reader.selection.TextRange
 import app.quokka.reader.selection.outline
 import kotlin.math.roundToInt
 
-/** A search's matches in the reading stream, ordered by stream index, as compact as the text is long. */
+/** A search's matches in the reading stream, by stream index, in plain arrays: a common word has tens of thousands. */
 class StreamMatches(results: SearchResults) {
     private val indexes: IntArray
     private val starts: IntArray

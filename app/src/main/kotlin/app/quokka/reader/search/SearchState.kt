@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
  * shows them again, one tap from the next result.
  */
 @Stable
-class SearchState(private val stream: ReadingStream, private val book: () -> BookSearch) {
+class SearchState(private val stream: ReadingStream, private val bookSearch: () -> BookSearch) {
     val query = TextFieldState()
 
     /** The list of results, scrolled where the reader left it. */
@@ -57,7 +57,7 @@ class SearchState(private val stream: ReadingStream, private val book: () -> Boo
         snapshotFlow { query.text.toString() }.collectLatest { typed ->
             if (results?.results?.query == typed) return@collectLatest
             val found = withContext(Dispatchers.Default) {
-                val results = book().find(typed) { ensureActive() }
+                val results = bookSearch().find(typed) { ensureActive() }
                 Found(results, StreamMatches(results))
             }
             results = found
