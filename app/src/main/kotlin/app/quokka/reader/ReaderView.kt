@@ -130,7 +130,7 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         this,
         object : SelectionSurface {
             private val current get() = checkNotNull(session) { "A selection without a book" }
-            override val stream get() = current.stream
+            override val passage get() = current.stream
             override val colors get() = checkNotNull(current.cache.factory).typography.colors
             override val insetTop get() = systemInsets.top
             override val insetBottom get() = systemInsets.bottom
@@ -204,8 +204,7 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
 
             override fun onLongPress(e: MotionEvent) {
                 if (gestureStoppedFling || gestureScaled || dragging || pinching) return
-                // The finger stays down, and moving it extends the selection.
-                if (selection.selectWordAt(e.x, e.y, tapSlop)) parent?.requestDisallowInterceptTouchEvent(true)
+                selection.selectWordAt(e.x, e.y, tapSlop)
             }
         },
     )
@@ -545,7 +544,12 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
     @SuppressLint("ClickableViewAccessibility") // Taps call performClick from the gesture detector.
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (session?.cache?.factory == null) return false
-        if (dragSelection(event)) return true
+        if (selection.onTouchEvent(event)) {
+            // The selection has the finger: nothing scrolls or stretches under it.
+            stopFling()
+            if (!selection.dragging) endGesture()
+            return true
+        }
         val tracker = velocityTracker ?: VelocityTracker.obtain().also { velocityTracker = it }
         tracker.addMovement(event)
         scaleDetector.onTouchEvent(event)
@@ -608,35 +612,6 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
             }
 
             MotionEvent.ACTION_CANCEL -> endGesture()
-        }
-        return true
-    }
-
-    /**
-     * A finger that went down on a selection handle, or stayed down after a long-press selected a
-     * word, moves an end of the selection until it lifts. Returns whether it does.
-     */
-    private fun dragSelection(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN && selection.grab(event.x, event.y)) {
-            stopFling()
-            activePointer = event.getPointerId(0)
-            parent?.requestDisallowInterceptTouchEvent(true)
-            return true
-        }
-        if (!selection.dragging) return false
-        when (event.actionMasked) {
-            MotionEvent.ACTION_MOVE -> {
-                val pointer = event.findPointerIndex(activePointer)
-                if (pointer >= 0) selection.moveTo(event.getX(pointer), event.getY(pointer))
-            }
-            MotionEvent.ACTION_POINTER_UP -> if (event.getPointerId(event.actionIndex) == activePointer) {
-                selection.release()
-                endGesture()
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                selection.release()
-                endGesture()
-            }
         }
         return true
     }

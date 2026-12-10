@@ -7,13 +7,13 @@ import app.quokka.engine.model.Paragraph
 import app.quokka.engine.model.Preformatted
 import app.quokka.engine.model.StyledText
 import app.quokka.engine.model.Table
-import app.quokka.engine.position.ReadingStream
+import app.quokka.engine.position.Passage
 
 /** Text a reader can select: paragraphs, headings, preformatted text and table cells. Pictures, ornaments and figure captions are not. */
 fun Block.isSelectable() = this is Paragraph || this is Heading || this is Preformatted || this is Table
 
 /** The text [range] covers, the way a reader would paste it: one paragraph per block, without inline pictures or soft hyphens. */
-fun ReadingStream.text(range: TextRange): String {
+fun Passage.text(range: TextRange): String {
     val parts = ArrayList<String>()
     for (index in range.start.index..range.end.index) {
         val block = block(index)
@@ -29,7 +29,7 @@ fun ReadingStream.text(range: TextRange): String {
  * [range] without spaces at its ends, and with ends inside the text they belong to: it never starts
  * at the end of a block, never ends at the start of one, and never ends in a picture.
  */
-fun ReadingStream.tidy(range: TextRange): TextRange {
+fun Passage.tidy(range: TextRange): TextRange {
     fun text(index: Int) = block(index).let { if (it.isSelectable()) it.plainText() else "" }
     var start = range.start
     var end = range.end
@@ -48,7 +48,7 @@ fun ReadingStream.tidy(range: TextRange): TextRange {
 }
 
 /** The language of the text at [point]: a language span's, else its block's, else the book's. Null when the book doesn't say. */
-fun ReadingStream.languageAt(point: TextPoint): String? {
+fun Passage.languageAt(point: TextPoint): String? {
     val block = block(point.index)
     val styled = when (block) {
         is Paragraph -> block.text
@@ -61,8 +61,8 @@ fun ReadingStream.languageAt(point: TextPoint): String? {
     return languageOf(point.index)
 }
 
-/** The language of stream block [index]: its own, else the book's. Null when the book doesn't say. */
-fun ReadingStream.languageOf(index: Int): String? = when (val block = block(index)) {
+/** The language of block [index]: its own, else the book's. Null when the book doesn't say. */
+fun Passage.languageOf(index: Int): String? = when (val block = block(index)) {
     is Paragraph -> block.lang
     is Heading -> block.lang
     else -> null

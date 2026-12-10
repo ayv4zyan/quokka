@@ -7,10 +7,11 @@ import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Magnifier
 import androidx.core.graphics.withSave
-import app.quokka.engine.position.ReadingStream
+import app.quokka.engine.position.Passage
 import app.quokka.reader.layout.BlockLayout
 import app.quokka.reader.layout.Typography
 import app.quokka.reader.viewport.Viewport
@@ -37,7 +38,8 @@ data class Mark(val id: String, val range: TextRange)
 
 /** What the selection needs from the reading surface. Pixels are on screen. */
 internal interface SelectionSurface {
-    val stream: ReadingStream
+    /** The text being selected in. */
+    val passage: Passage
 
     val colors: Typography.Colors
 
@@ -84,6 +86,10 @@ internal class TextSelection(
     private class Drag(val anchor: TextRange, val dx: Float, val dy: Float, var x: Float, var y: Float)
 
     private var drag: Drag? = null
+
+    /** The finger that went down last; after a long-press it moves the selection's end. */
+    private var pointer = MotionEvent.INVALID_POINTER_ID
+
     private val words = HashMap<Int, Words>()
     private val magnifier = Magnifier.Builder(view).build()
 
@@ -137,6 +143,30 @@ internal class TextSelection(
 
     // region Gestures
 
+    /**
+     * Lets a finger move an end of the selection: one that goes down on a handle, or one still
+     * down after a long-press selected a word. Returns whether [event] was the selection's; the
+     * selection then owns the finger until it lifts.
+     */
+    fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            pointer = event.getPointerId(0)
+            if (!grab(event.x, event.y)) return false
+            view.parent?.requestDisallowInterceptTouchEvent(true)
+            return true
+        }
+        if (drag == null) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val index = event.findPointerIndex(pointer)
+                if (index >= 0) moveTo(event.getX(index), event.getY(index))
+            }
+            MotionEvent.ACTION_POINTER_UP -> if (event.getPointerId(event.actionIndex) == pointer) release()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> release()
+        }
+        return true
+    }
+
     /** Selects the word under a long-press at ([x], [y]) and lets the finger extend it. Returns false when no word is there. */
     fun selectWordAt(x: Float, y: Float, slop: Int): Boolean {
         val hit = surface.hit(y.roundToInt())
@@ -148,6 +178,8 @@ internal class TextSelection(
         val selected = TextRange(TextPoint(hit.index, word.start), TextPoint(hit.index, word.end))
         range = selected
         drag = Drag(selected, 0f, 0f, x, y)
+        // The finger stays down, and moving it extends the selection.
+        view.parent?.requestDisallowInterceptTouchEvent(true)
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         view.invalidate()
         onChange(SelectionState.Adjusting)
@@ -155,7 +187,7 @@ internal class TextSelection(
     }
 
     /** Starts dragging a handle when ([x], [y]) is on one. Returns whether it was. */
-    fun grab(x: Float, y: Float): Boolean {
+    private fun grab(x: Float, y: Float): Boolean {
         val range = range ?: return false
         val start = startCaret?.takeIf { handleBounds(it, start = true).contains(x, y) }
         val end = endCaret?.takeIf { handleBounds(it, start = false).contains(x, y) }
@@ -174,7 +206,7 @@ internal class TextSelection(
     }
 
     /** Follows the finger at ([x], [y]) while dragging. */
-    fun moveTo(x: Float, y: Float) {
+    private fun moveTo(x: Float, y: Float) {
         val drag = drag ?: return
         drag.x = x
         drag.y = y
@@ -186,7 +218,7 @@ internal class TextSelection(
     }
 
     /** The finger lifted: the selection settles and the sheet shows. */
-    fun release() {
+    private fun release() {
         if (drag == null) return
         endDrag()
         if (range != null) settle()
@@ -209,7 +241,7 @@ internal class TextSelection(
             point > anchor.end -> TextRange(anchor.start, snapEnd(point))
             point < anchor.start -> TextRange(snapStart(point), anchor.end)
             else -> anchor
-        }.let(surface.stream::tidy)
+        }.let(surface.passage::tidy)
         if (!next.isEmpty && next != range) {
             range = next
             view.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
@@ -235,15 +267,15 @@ internal class TextSelection(
     private fun snapEnd(point: TextPoint) = TextPoint(point.index, words(point.index).snapEnd(point.offset))
 
     private fun words(index: Int) = words.getOrPut(index) {
-        val block = surface.stream.block(index)
-        Words(if (block.isSelectable()) block.plainText() else "", locale(surface.stream.languageOf(index)))
+        val block = surface.passage.block(index)
+        Words(if (block.isSelectable()) block.plainText() else "", locale(surface.passage.languageOf(index)))
     }
 
     private fun settle() {
         val range = range ?: return
-        val stream = surface.stream
-        val text = stream.text(range)
-        val language = stream.languageAt(range.start)
+        val passage = surface.passage
+        val text = passage.text(range)
+        val language = passage.languageAt(range.start)
         val highlight = marks.firstOrNull { range in it.range }?.id
         onChange(SelectionState.Settled(range, text, Words(text, locale(language)).count(), language, highlight))
     }
@@ -269,7 +301,8 @@ internal class TextSelection(
     private fun stepAutoScroll() {
         val drag = drag
         val dy = drag?.let { edgeSpeed(it.y) } ?: 0
-        if (drag == null || dy == 0 || surface.scroll(dy) == 0) {
+        val moved = if (drag == null || dy == 0) 0 else surface.scroll(dy)
+        if (drag == null || moved == 0) {
             autoScrolling = false
             return
         }

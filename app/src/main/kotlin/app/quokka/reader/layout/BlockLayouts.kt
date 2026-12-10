@@ -23,7 +23,7 @@ import app.quokka.engine.model.SceneBreak
 import app.quokka.engine.model.StyledText
 import app.quokka.engine.model.Table
 import app.quokka.engine.model.TextDirection
-import app.quokka.engine.position.ReadingStream
+import app.quokka.engine.position.Passage
 import app.quokka.reader.selection.isSelectable
 import app.quokka.reader.viewport.BlockGeometry
 import kotlin.math.abs
@@ -39,7 +39,7 @@ class TextPiece(val layout: Layout, val x: Float, val y: Int, val start: Int, va
     val end get() = start + layout.text.length
 }
 
-/** One block of the stream, laid out and ready to draw. Positions are pixels from the block's top. */
+/** One block of a passage, laid out and ready to draw. Positions are pixels from the block's top. */
 abstract class BlockLayout : BlockGeometry {
     abstract fun draw(canvas: Canvas, top: Float)
 
@@ -220,18 +220,21 @@ private fun linkAt(layout: Layout, justified: Boolean, x: Float, y: Int, slop: I
 }
 
 /**
- * Lays out blocks of the stream for one screen size and text size. It holds no mutable state, so
+ * Lays out blocks of a passage for one screen size and text size. It holds no mutable state, so
  * the layout thread and the main thread can both use it.
  */
 class BlockFactory(
-    private val stream: ReadingStream,
+    private val passage: Passage,
     val typography: Typography,
     private val pictures: Pictures,
-    /** Size of the reading surface. */
+    /** Size of the surface the passage is shown on. */
     val width: Int,
     val height: Int,
-    /** System bars and cutouts. Text scrolls under them; they only pad the ends of the book. */
+    /** System bars and cutouts. Text scrolls under them; they only pad the ends of the passage. */
     val insets: Insets,
+    /** Space above the passage's first block and below its last. */
+    private val topPadding: Int = insets.top + typography.lineHeight * 2,
+    private val bottomPadding: Int = insets.bottom + typography.lineHeight * 3,
 ) {
     private val spans = Spans(typography, pictures)
     private val available = max(1, width - insets.left - insets.right - 2 * typography.margin)
@@ -241,18 +244,16 @@ class BlockFactory(
 
     /** Left edge of the text column. */
     val left = insets.left + typography.margin + (available - measure) / 2
-    private val topPadding = insets.top + typography.lineHeight * 2
-    private val bottomPadding = insets.bottom + typography.lineHeight * 3
-    private val bookRtl = stream.book.metadata.direction == TextDirection.RTL
+    private val bookRtl = passage.book.metadata.direction == TextDirection.RTL
 
     /** Tallest a picture may be: one screen between the system bars, with some air. */
     private val maxPictureHeight = max(1, height - insets.top - insets.bottom - 2 * typography.lineHeight)
 
     fun layout(index: Int): BlockLayout {
-        val block = stream.block(index)
-        if (hidden(index)) return EmptyBlock(if (index == stream.size - 1) bottomPadding else 0)
+        val block = passage.block(index)
+        if (hidden(index)) return EmptyBlock(if (index == passage.size - 1) bottomPadding else 0)
         val gap = gapBefore(index)
-        val end = if (index == stream.size - 1) bottomPadding else 0
+        val end = if (index == passage.size - 1) bottomPadding else 0
         return when (block) {
             is Paragraph -> text(index, block.text, typography.body, typography.lineHeight, gap, end, block.nesting, block.lang, block.align, Style.PROSE)
             is Heading -> {
@@ -316,11 +317,11 @@ class BlockFactory(
 
         // Quote rules sit at the start side, one per level; a rule continues from the block above when it shares the quote.
         val depth = nesting.quoteDepth
-        val previousDepth = previousVisible(index)?.let { stream.block(it).nesting.quoteDepth } ?: 0
+        val previousDepth = previousVisible(index)?.let { passage.block(it).nesting.quoteDepth } ?: 0
         val ruleX = FloatArray(depth) { level ->
             if (rtl) (left + measure - level * typography.quoteIndent - typography.ruleWidth) else (left + level * typography.quoteIndent).toFloat()
         }
-        val ruleTop = IntArray(depth) { level -> if (level < previousDepth && !stream.startsChapter(index)) 0 else gap }
+        val ruleTop = IntArray(depth) { level -> if (level < previousDepth && !passage.startsChapter(index)) 0 else gap }
 
         val marker = nesting.marker?.label()
         val markerGap = typography.textSize * 0.4f
@@ -336,7 +337,7 @@ class BlockFactory(
             markerX = if (rtl) textLeft + width + markerGap + typography.marker.measureText(marker.orEmpty()) else textLeft - markerGap,
             markerPaint = typography.marker,
             typography = typography,
-            selectable = stream.block(index).isSelectable(),
+            selectable = passage.block(index).isSelectable(),
             justified = justified,
         )
     }
@@ -462,9 +463,9 @@ class BlockFactory(
     /** Space above block [index], decided by what it is and what comes before it. */
     private fun gapBefore(index: Int): Int {
         val previous = previousVisible(index) ?: return topPadding
-        val block = stream.block(index)
-        if (stream.chapter(previous) != stream.chapter(index)) return max(typography.chapterGap, (block as? Heading)?.let { typography.headingGap(it.level) } ?: 0)
-        val before = stream.block(previous)
+        val block = passage.block(index)
+        if (passage.chapter(previous) != passage.chapter(index)) return max(typography.chapterGap, (block as? Heading)?.let { typography.headingGap(it.level) } ?: 0)
+        val before = passage.block(previous)
         return when {
             block is Heading -> if (before is Heading) typography.headingBelowGap else typography.headingGap(block.level)
             before is Heading -> typography.headingBelowGap
@@ -482,11 +483,11 @@ class BlockFactory(
     }
 
     /** Blocks that show nothing: ornaments next to a chapter break or another ornament, and empty figures. */
-    private fun hidden(index: Int): Boolean = when (val block = stream.block(index)) {
+    private fun hidden(index: Int): Boolean = when (val block = passage.block(index)) {
         is SceneBreak -> {
-            val chapter = stream.chapter(index)
-            index == 0 || stream.startsChapter(index) || stream.block(index - 1) is SceneBreak ||
-                index == stream.size - 1 || stream.chapter(index + 1) != chapter
+            val chapter = passage.chapter(index)
+            index == 0 || passage.startsChapter(index) || passage.block(index - 1) is SceneBreak ||
+                index == passage.size - 1 || passage.chapter(index + 1) != chapter
         }
         is Fallback -> block.description.isBlank()
         is Image -> block.alt.isBlank() && !pictures.readable(block.source)
