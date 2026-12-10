@@ -17,3 +17,8 @@ named in brackets owns it.
 - [U10] The scrubber bubble shows only the deepest contents title; show its parent too
   ("Book One - Chapter I" in War and Peace).
 - [U10] Pride and Prejudice's contents titles include picture captions (converter).
+- [U7] With the bar hidden, leaving a book takes two edge swipes, because the navigation
+  bar is hidden too. Hide only the status bar; the gesture handle stays, and back is always
+  one swipe.
+- [U7] At the finish card the bar still says "1 min left in chapter"; at the end of the book
+  it should say the book is finished.
