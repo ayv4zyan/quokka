@@ -41,9 +41,12 @@ import app.quokka.reader.layout.Tap
 import app.quokka.reader.layout.Typography
 import app.quokka.reader.pictures.OpenPicture
 import app.quokka.reader.pictures.Viewable
+import app.quokka.reader.search.FoundMarks
+import app.quokka.reader.search.StreamMatches
 import app.quokka.reader.selection.Mark
 import app.quokka.reader.selection.SelectionState
 import app.quokka.reader.selection.SelectionSurface
+import app.quokka.reader.selection.TextPoint
 import app.quokka.reader.selection.TextRange
 import app.quokka.reader.selection.TextSelection
 import app.quokka.reader.selection.caret
@@ -133,6 +136,12 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
 
     /** Marks the reader's line once the book is laid out. */
     private var markOnLayout = false
+
+    /** Search's marks on the text: matches on screen while the search sheet is up, and the one the reader went to. */
+    private val found = FoundMarks(this)
+
+    /** Where the last search result put the reader; another result gone to from there shares its step back. */
+    private var searchedTo: Locator? = null
 
     /** The line the re-entry mark is on, while it shows. */
     val markedLine: Position? get() = if (mark.index < 0) null else session?.stream?.position(mark.index, mark.offset)
@@ -244,6 +253,8 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         stopFling()
         mark.clear()
         markOnLayout = false
+        found.clear()
+        searchedTo = null
         session?.let {
             it.cache.close()
             it.pictures.close()
@@ -290,6 +301,40 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         if (here != null) jumps.addLast(here)
         listener?.onBackStackChanged(jumps.isNotEmpty())
         return true
+    }
+
+    /**
+     * Goes to [to] from a search result. Its line sits a quarter of the way down the screen, below
+     * the status bar, with the text that leads to it above, and above where the search sheet's top
+     * comes when it opens again. Back returns to where the reader was before searching: results gone
+     * to one after another, without reading on in between, share one step back.
+     */
+    fun jumpFromSearch(to: TextPoint): Boolean {
+        val session = session ?: return false
+        if (session.cache.factory == null) return false
+        val here = currentLocator()
+        stopFling()
+        mark.clear()
+        markOnLayout = false
+        val block = session.cache.get(to.index)
+        val lineTop = if (block.lineCount == 0) 0 else block.lineTop(block.lineOf(to.offset))
+        session.viewport.place(to.index, lineTop, systemInsets.top + (height - systemInsets.top) / 4)
+        scrolled()
+        if (here != null && here != searchedTo) jumps.addLast(here)
+        searchedTo = currentLocator()
+        listener?.onBackStackChanged(jumps.isNotEmpty())
+        return true
+    }
+
+    /** Marks [range] as the match the reader went to, for a moment that then fades. */
+    fun markFound(range: TextRange) = found.land(range)
+
+    /** The match marked as the one the reader went to, while its mark shows. */
+    val landedMatch: TextRange? get() = found.landed
+
+    /** Marks [matches] softly on the text while the search sheet shows them; null takes the marks away. */
+    fun showMatches(matches: StreamMatches?) {
+        found.matches = matches
     }
 
     /** Returns to where the reader was before the last jump. */
@@ -491,6 +536,7 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
             val block = cache.get(index)
             if (top + block.height > from) {
                 selection.paintBehind(canvas, index, block, top.toFloat())
+                found.paintBehind(canvas, index, block, top.toFloat(), colors.accent)
                 block.draw(canvas, top.toFloat())
                 if (index == mark.index) mark.draw(canvas, block, top, factory, session.stream.book.metadata.direction == TextDirection.RTL)
             }

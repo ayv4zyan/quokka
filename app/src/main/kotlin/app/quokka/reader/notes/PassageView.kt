@@ -24,8 +24,10 @@ import app.quokka.reader.layout.Tap
 import app.quokka.reader.layout.Typography
 import app.quokka.reader.pictures.OpenPicture
 import app.quokka.reader.pictures.Viewable
+import app.quokka.reader.search.FoundMarks
 import app.quokka.reader.selection.SelectionState
 import app.quokka.reader.selection.SelectionSurface
+import app.quokka.reader.selection.TextRange
 import app.quokka.reader.selection.TextSelection
 import app.quokka.reader.selection.caret
 import app.quokka.reader.viewport.Viewport
@@ -139,6 +141,15 @@ class PassageView(
 
     private fun firstLine(typography: Typography) = typography.lineHeight / 3
 
+    /** Search's mark on the match the reader went to in this passage. */
+    private val found = FoundMarks(this)
+
+    /** Marks [range], a match the reader went to from search, for a moment that then fades. */
+    fun markFound(range: TextRange) = found.land(range)
+
+    /** The match marked as the one the reader went to, while its mark shows. */
+    val landedMatch: TextRange? get() = found.landed
+
     /** What is selected in the passage, or null. */
     val selected get() = selection.range
 
@@ -203,6 +214,7 @@ class PassageView(
         for (i in blocks.indices) {
             val top = tops[i].toFloat()
             selection.paintBehind(canvas, i, blocks[i], top)
+            found.paintBehind(canvas, i, blocks[i], top, colors.accent)
             blocks[i].draw(canvas, top)
         }
         selection.drawHandles(canvas)
@@ -252,6 +264,7 @@ class PassageView(
     /** The sheet let this passage go: its selection ends and its pictures are released. */
     fun close() {
         clearSelection()
+        found.clear()
         pictures.close()
     }
 }

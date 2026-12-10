@@ -41,15 +41,22 @@ import app.quokka.R
 import app.quokka.engine.position.Excerpt
 import app.quokka.library.OpenBook
 import app.quokka.reader.layout.Typography
+import app.quokka.reader.selection.TextRange
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 
-/** An excerpt open in the note sheet, and how far the reader scrolled it. */
-class NotePage(val excerpt: Excerpt) {
+/**
+ * An excerpt open in the note sheet, and how far the reader scrolled it. [found] is a match that
+ * search went to in it, which the page opens at and marks.
+ */
+class NotePage(val excerpt: Excerpt, val found: TextRange? = null) {
     val scroll = ScrollState(0)
 
+    /** The block the page opens at. */
+    val focus = found?.start?.index ?: excerpt.focus
+
     /** Whether the sheet has scrolled a document to its target yet. */
-    internal var placed = excerpt.focus == 0
+    internal var placed = focus == 0
 }
 
 /**
@@ -63,9 +70,9 @@ class Notes {
 
     val isOpen get() = pages.isNotEmpty()
 
-    /** Opens [excerpt] from the text, in place of anything open. */
-    fun open(excerpt: Excerpt) {
-        pages = listOf(NotePage(excerpt))
+    /** Opens [excerpt] from the text, in place of anything open, at [found] when search went to a match in it. */
+    fun open(excerpt: Excerpt, found: TextRange? = null) {
+        pages = listOf(NotePage(excerpt, found))
     }
 
     /** Opens [excerpt] from the page on top, over it. */
@@ -195,6 +202,7 @@ private fun Page(
                         override val shownBottom get() = scroll.value + scroll.viewportSize
                         override fun scrollBy(dy: Int) = scroll.dispatchRawDelta(dy.toFloat()).roundToInt()
                     }
+                    page.found?.let(::markFound)
                     view = this
                     onView(this)
                 }
@@ -206,12 +214,12 @@ private fun Page(
             modifier = Modifier.fillMaxWidth(),
         )
     }
-    // A document opens at what the link pointed at, once the sheet knows how far it scrolls.
+    // A document opens at what the link pointed at, or at the match search went to, once the sheet knows how far it scrolls.
     LaunchedEffect(page, view) {
         val laidOut = view ?: return@LaunchedEffect
         if (page.placed) return@LaunchedEffect
         snapshotFlow { scroll.maxValue }.first { it in 1 until Int.MAX_VALUE }
-        scroll.scrollTo(laidOut.scrollTo(page.excerpt.focus))
+        scroll.scrollTo(laidOut.scrollTo(page.focus))
         page.placed = true
     }
 }
