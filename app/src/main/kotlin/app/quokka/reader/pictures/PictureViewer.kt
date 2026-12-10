@@ -71,10 +71,11 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * [open] fullscreen on black: it grows from its place in the text, fitted to the screen, and
- * shrinks back there when it closes. Pinch or double-tap zooms it, a drag pans it, and while it
- * is fitted, a swipe up or down takes it away, the black fading as it follows the finger. A tap
- * or back closes it, and then [onClosed] runs.
+ * [open] fullscreen on black: it grows from its place in the text to rest on the screen, a
+ * picture fitted and a drawing as wide as the screen, and shrinks back there when it closes.
+ * Pinch or double-tap zooms it, a drag pans it, and while it isn't zoomed, a swipe up or down
+ * takes it away, the black fading as it follows the finger. A tap or back closes it, and then
+ * [onClosed] runs.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
