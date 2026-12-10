@@ -192,6 +192,17 @@ object Device {
         touch(down, MotionEvent.ACTION_UP, to.x, to.y)
     }
 
+    /** Two quick taps at ([x], [y]), as a double tap. */
+    fun doubleTap(x: Float, y: Float) {
+        repeat(2) {
+            val down = SystemClock.uptimeMillis()
+            touch(down, MotionEvent.ACTION_DOWN, x, y)
+            SystemClock.sleep(30)
+            touch(down, MotionEvent.ACTION_UP, x, y)
+            SystemClock.sleep(60)
+        }
+    }
+
     private fun touch(downTime: Long, action: Int, x: Float, y: Float) {
         val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
         event.source = InputDevice.SOURCE_TOUCHSCREEN

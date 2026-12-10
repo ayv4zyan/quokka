@@ -25,6 +25,10 @@ object Books {
     const val SPEC = "epub30-spec.epub"
     const val SPEC_TITLE = "EPUB 3.0 Specification"
 
+    /** Pride and Prejudice with Hugh Thomson's illustrations, and decorated initials set in the text. */
+    const val PRIDE = "pg1342.epub3.epub"
+    const val PRIDE_TITLE = "Pride and Prejudice"
+
     /** Not a book at all: bytes that only claim to be an EPUB. */
     const val DAMAGED = "damaged.epub"
 }
