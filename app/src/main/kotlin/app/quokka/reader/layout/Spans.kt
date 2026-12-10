@@ -1,0 +1,143 @@
+package app.quokka.reader.layout
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.text.Spannable
+import android.text.SpannableString
+import android.text.TextPaint
+import android.text.style.CharacterStyle
+import android.text.style.LineHeightSpan
+import android.text.style.LocaleSpan
+import android.text.style.MetricAffectingSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.ReplacementSpan
+import android.text.style.StrikethroughSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
+import android.text.style.UnderlineSpan
+import app.quokka.engine.model.BlockRange
+import app.quokka.engine.model.Code
+import app.quokka.engine.model.Emphasis
+import app.quokka.engine.model.ExternalTarget
+import app.quokka.engine.model.InlineImage
+import app.quokka.engine.model.InternalTarget
+import app.quokka.engine.model.Language
+import app.quokka.engine.model.Link
+import app.quokka.engine.model.NoteRef
+import app.quokka.engine.model.SmallCaps
+import app.quokka.engine.model.Strikethrough
+import app.quokka.engine.model.Strong
+import app.quokka.engine.model.StyledText
+import app.quokka.engine.model.Subscript
+import app.quokka.engine.model.Superscript
+import app.quokka.engine.model.Underline
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/** Turns the engine's styled text into Android styled text. */
+internal class Spans(private val typography: Typography, private val pictures: Pictures) {
+    /**
+     * [lineHeight] is enforced on every line, so a superscript or an inline picture never makes
+     * one line taller than the others. [lang] is the block's language when it differs from the book's.
+     */
+    fun spannable(styled: StyledText, paint: TextPaint, lineHeight: Int, lang: String?): Spannable {
+        val text = SpannableString(styled.text)
+        for (span in styled.spans) {
+            if (span.start >= span.end || span.start < 0 || span.end > styled.text.length) continue
+            val android: Any = when (val style = span.style) {
+                Emphasis -> StyleSpan(Typeface.ITALIC)
+                Strong -> StyleSpan(Typeface.BOLD)
+                SmallCaps -> SmallCapsSpan()
+                Underline -> UnderlineSpan()
+                Strikethrough -> StrikethroughSpan()
+                Superscript -> ScriptSpan(up = true)
+                Subscript -> ScriptSpan(up = false)
+                Code -> {
+                    text.setSpan(RelativeSizeSpan(0.88f), span.start, span.end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    TypefaceSpan(Typeface.MONOSPACE)
+                }
+                is Link -> LinkSpan(
+                    when (val target = style.target) {
+                        is InternalTarget -> Tap.Jump(target.range)
+                        is ExternalTarget -> Tap.Web(target.url)
+                    },
+                )
+                is NoteRef -> LinkSpan(Tap.Note(style.target))
+                is Language -> LocaleSpan(Locale.forLanguageTag(style.tag))
+                is InlineImage -> InlinePictureSpan(pictures.inline(style.source, paint.textSize), paint.textSize)
+            }
+            text.setSpan(android, span.start, span.end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if (lang != null) text.setSpan(LocaleSpan(Locale.forLanguageTag(lang)), 0, text.length, Spannable.SPAN_INCLUSIVE_INCLUSIVE)
+        text.setSpan(LineHeightSpan.Standard(lineHeight), 0, text.length, Spannable.SPAN_INCLUSIVE_INCLUSIVE)
+        return text
+    }
+}
+
+/** What a tap on the text can reach. */
+sealed interface Tap {
+    /** A link to another place in the book. */
+    data class Jump(val range: BlockRange) : Tap
+
+    /** A link that leaves the book. */
+    data class Web(val url: String) : Tap
+
+    /** A footnote or endnote reference. */
+    data class Note(val range: BlockRange) : Tap
+
+    /** A picture, by its path in the EPUB. */
+    data class Picture(val source: String) : Tap
+}
+
+/** A link: the accent color and no underline, like links in the system's own apps. */
+internal class LinkSpan(val tap: Tap) : CharacterStyle() {
+    override fun updateDrawState(paint: TextPaint) {
+        paint.color = paint.linkColor
+        paint.isUnderlineText = false
+    }
+}
+
+/** Small capitals from the font itself, never faked by shrinking capitals. */
+internal class SmallCapsSpan : MetricAffectingSpan() {
+    override fun updateMeasureState(paint: TextPaint) = apply(paint)
+
+    override fun updateDrawState(paint: TextPaint) = apply(paint)
+
+    private fun apply(paint: TextPaint) {
+        paint.fontFeatureSettings = SMALL_CAPS
+    }
+
+    private companion object {
+        const val SMALL_CAPS = "'smcp'"
+    }
+}
+
+/** Superscript and subscript: smaller, and shifted off the baseline. */
+internal class ScriptSpan(private val up: Boolean) : MetricAffectingSpan() {
+    override fun updateMeasureState(paint: TextPaint) = apply(paint)
+
+    override fun updateDrawState(paint: TextPaint) = apply(paint)
+
+    private fun apply(paint: TextPaint) {
+        val ascent = paint.ascent()
+        paint.baselineShift += if (up) (ascent * 0.4f).roundToInt() else -(ascent * 0.2f).roundToInt()
+        paint.textSize *= 0.7f
+    }
+}
+
+/** A picture inside a line of text, as tall as the text around it. */
+internal class InlinePictureSpan(private val picture: Picture?, private val textSize: Float) : ReplacementSpan() {
+    private val bounds = RectF()
+
+    override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int = picture?.width ?: 0
+
+    override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+        val picture = picture ?: return
+        val bitmap = picture.bitmap ?: return
+        val bottomEdge = y + textSize * 0.2f
+        bounds.set(x, bottomEdge - picture.height, x + picture.width, bottomEdge)
+        canvas.drawBitmap(bitmap, null, bounds, paint)
+    }
+}

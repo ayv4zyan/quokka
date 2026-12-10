@@ -1,0 +1,472 @@
+package app.quokka.reader.layout
+
+import android.graphics.Canvas
+import android.graphics.Insets
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.text.LineBreaker
+import android.text.Layout
+import android.text.Spanned
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
+import androidx.core.graphics.withTranslation
+import app.quokka.engine.model.Align
+import app.quokka.engine.model.Block
+import app.quokka.engine.model.Fallback
+import app.quokka.engine.model.Heading
+import app.quokka.engine.model.Image
+import app.quokka.engine.model.Nesting
+import app.quokka.engine.model.Paragraph
+import app.quokka.engine.model.Preformatted
+import app.quokka.engine.model.SceneBreak
+import app.quokka.engine.model.StyledText
+import app.quokka.engine.model.Table
+import app.quokka.engine.model.TextDirection
+import app.quokka.engine.position.ReadingStream
+import app.quokka.reader.viewport.BlockGeometry
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** One block of the stream, laid out and ready to draw. Positions are pixels from the block's top. */
+abstract class BlockLayout : BlockGeometry {
+    abstract fun draw(canvas: Canvas, top: Float)
+
+    /** What a tap at ([x], [y]) reaches, with [slop] pixels of tolerance for small targets. */
+    open fun tap(x: Float, y: Int, slop: Int): Tap? = null
+
+    /** The character at ([x], [y]); a resize keeps it under the reader's fingers. */
+    open fun offsetAt(x: Float, y: Int): Int = 0
+}
+
+/** A block with nothing to show: an ornament that would only repeat a chapter break, an empty figure. */
+private class EmptyBlock(override val height: Int) : BlockLayout() {
+    override val lineCount = 0
+    override fun lineTop(line: Int) = 0
+    override fun lineBottom(line: Int) = 0
+    override fun lineStart(line: Int) = 0
+    override fun lineOf(offset: Int) = 0
+    override fun draw(canvas: Canvas, top: Float) = Unit
+}
+
+/** Paragraphs, headings, preformatted text and figure descriptions. */
+private class TextBlock(
+    private val layout: StaticLayout,
+    private val left: Float,
+    private val textTop: Int,
+    override val height: Int,
+    /** Quote rules: x of each, and where each starts (0 continues the quote above). */
+    private val ruleX: FloatArray,
+    private val ruleTop: IntArray,
+    private val marker: String?,
+    private val markerX: Float,
+    private val markerPaint: Paint,
+    private val typography: Typography,
+) : BlockLayout() {
+    override val lineCount get() = layout.lineCount
+    override fun lineTop(line: Int) = textTop + layout.getLineTop(line)
+    override fun lineBottom(line: Int) = textTop + layout.getLineBottom(line)
+    override fun lineStart(line: Int) = layout.getLineStart(line)
+    override fun lineOf(offset: Int) = layout.getLineForOffset(offset.coerceIn(0, layout.text.length))
+
+    override fun draw(canvas: Canvas, top: Float) {
+        val bottom = top + textTop + layout.height
+        for (i in ruleX.indices) canvas.drawRect(ruleX[i], top + ruleTop[i], ruleX[i] + typography.ruleWidth, bottom, typography.rulePaint)
+        if (marker != null) canvas.drawText(marker, markerX, top + textTop + layout.getLineBaseline(0), markerPaint)
+        canvas.withTranslation(left, top + textTop) { layout.draw(this) }
+    }
+
+    override fun tap(x: Float, y: Int, slop: Int): Tap? = linkAt(layout, x - left, y - textTop, slop)
+
+    override fun offsetAt(x: Float, y: Int): Int {
+        val line = layout.getLineForVertical((y - textTop).coerceIn(0, layout.height - 1))
+        return layout.getOffsetForHorizontal(line, x - left)
+    }
+}
+
+/** A picture on its own. Its height is exact before its pixels arrive. */
+private class PictureBlock(
+    private val picture: Picture,
+    left: Float,
+    private val pictureTop: Int,
+    override val height: Int,
+    private val paint: Paint,
+) : BlockLayout() {
+    private val bounds = RectF(left, 0f, left + picture.width, 0f)
+    override val lineCount = 1
+    override fun lineTop(line: Int) = pictureTop
+    override fun lineBottom(line: Int) = pictureTop + picture.height
+    override fun lineStart(line: Int) = 0
+    override fun lineOf(offset: Int) = 0
+
+    override fun draw(canvas: Canvas, top: Float) {
+        val bitmap = picture.bitmap ?: return
+        bounds.top = top + pictureTop
+        bounds.bottom = bounds.top + picture.height
+        canvas.drawBitmap(bitmap, null, bounds, paint)
+    }
+
+    override fun tap(x: Float, y: Int, slop: Int): Tap? {
+        val inside = x >= bounds.left - slop && x <= bounds.right + slop && y >= pictureTop - slop && y <= pictureTop + picture.height + slop
+        return if (inside) Tap.Picture(picture.source) else null
+    }
+}
+
+/** A scene break: a quiet, centered row of three dots. */
+private class OrnamentBlock(
+    private val centerX: Float,
+    private val dotsY: Int,
+    override val height: Int,
+    private val typography: Typography,
+) : BlockLayout() {
+    private val radius = typography.textSize * 0.09f
+    private val spacing = typography.textSize * 1.1f
+    override val lineCount = 0
+    override fun lineTop(line: Int) = 0
+    override fun lineBottom(line: Int) = 0
+    override fun lineStart(line: Int) = 0
+    override fun lineOf(offset: Int) = 0
+
+    override fun draw(canvas: Canvas, top: Float) {
+        val y = top + dotsY
+        for (i in -1..1) canvas.drawCircle(centerX + i * spacing, y, radius, typography.ornamentPaint)
+    }
+}
+
+/** A table as a grid that fits the width: columns share the width by how much text they hold. */
+private class TableBlock(
+    private val cells: Array<StaticLayout>,
+    /** Left and top of each cell's text. */
+    private val cellX: FloatArray,
+    private val cellY: IntArray,
+    /** Top of each row, plus the table's bottom. */
+    private val rowY: IntArray,
+    /** Where each row starts in the table's plain text. */
+    private val rowStart: IntArray,
+    private val left: Float,
+    private val right: Float,
+    override val height: Int,
+    private val typography: Typography,
+) : BlockLayout() {
+    override val lineCount get() = rowStart.size
+    override fun lineTop(line: Int) = rowY[line]
+    override fun lineBottom(line: Int) = rowY[line + 1]
+    override fun lineStart(line: Int) = rowStart[line]
+    override fun lineOf(offset: Int): Int {
+        var row = 0
+        while (row + 1 < rowStart.size && rowStart[row + 1] <= offset) row++
+        return row
+    }
+
+    override fun draw(canvas: Canvas, top: Float) {
+        for (y in rowY) canvas.drawRect(left, top + y, right, top + y + typography.ruleWidth, typography.rulePaint)
+        for (i in cells.indices) canvas.withTranslation(cellX[i], top + cellY[i]) { cells[i].draw(this) }
+    }
+
+    override fun tap(x: Float, y: Int, slop: Int): Tap? {
+        for (i in cells.indices) {
+            val cell = cells[i]
+            if (x < cellX[i] - slop || x > cellX[i] + cell.width + slop || y < cellY[i] - slop || y > cellY[i] + cell.height + slop) continue
+            linkAt(cell, x - cellX[i], y - cellY[i], slop)?.let { return it }
+        }
+        return null
+    }
+}
+
+/** The link nearest to ([x], [y]) in [layout], within [slop] pixels. */
+private fun linkAt(layout: Layout, x: Float, y: Int, slop: Int): Tap? {
+    if (y < -slop || y > layout.height + slop) return null
+    val text = layout.text as? Spanned ?: return null
+    val line = layout.getLineForVertical(y.coerceIn(0, layout.height - 1))
+    val from = layout.getOffsetForHorizontal(line, x - slop)
+    val to = layout.getOffsetForHorizontal(line, x + slop)
+    var best: Tap? = null
+    var bestDistance = Float.MAX_VALUE
+    for (link in text.getSpans(min(from, to), max(from, to), LinkSpan::class.java)) {
+        val lineStart = layout.getLineStart(line)
+        val lineEnd = layout.getLineEnd(line)
+        val start = text.getSpanStart(link).coerceIn(lineStart, lineEnd)
+        val end = text.getSpanEnd(link).coerceIn(lineStart, lineEnd)
+        if (start >= end) continue
+        val a = layout.getPrimaryHorizontal(start)
+        val b = if (end == lineEnd) layout.getLineRight(line) else layout.getPrimaryHorizontal(end)
+        val distance = if (x in min(a, b)..max(a, b)) 0f else min(abs(x - a), abs(x - b))
+        if (distance <= slop && distance < bestDistance) {
+            best = link.tap
+            bestDistance = distance
+        }
+    }
+    return best
+}
+
+/**
+ * Lays out blocks of the stream for one screen size and text size. It holds no mutable state, so
+ * the layout thread and the main thread can both use it.
+ */
+class BlockFactory(
+    private val stream: ReadingStream,
+    val typography: Typography,
+    private val pictures: Pictures,
+    /** Size of the reading surface. */
+    val width: Int,
+    val height: Int,
+    /** System bars and cutouts. Text scrolls under them; they only pad the ends of the book. */
+    val insets: Insets,
+) {
+    private val spans = Spans(typography, pictures)
+    private val available = max(1, width - insets.left - insets.right - 2 * typography.margin)
+    private val measure = min(available, typography.maxMeasure)
+    private val left = insets.left + typography.margin + (available - measure) / 2
+    private val topPadding = insets.top + typography.lineHeight * 2
+    private val bottomPadding = insets.bottom + typography.lineHeight * 3
+    private val bookRtl = stream.book.metadata.direction == TextDirection.RTL
+
+    /** Tallest a picture may be: one screen between the system bars, with some air. */
+    private val maxPictureHeight = max(1, height - insets.top - insets.bottom - 2 * typography.lineHeight)
+
+    fun layout(index: Int): BlockLayout {
+        val block = stream.block(index)
+        if (hidden(index)) return EmptyBlock(if (index == stream.size - 1) bottomPadding else 0)
+        val gap = gapBefore(index)
+        val end = if (index == stream.size - 1) bottomPadding else 0
+        return when (block) {
+            is Paragraph -> text(index, block.text, typography.body, typography.lineHeight, gap, end, block.nesting, block.lang, block.align, Style.PROSE)
+            is Heading -> {
+                val paint = typography.heading(block.level)
+                text(index, block.text, paint, typography.headingLineHeight(block.level), gap, end, block.nesting, block.lang, Align.START, Style.HEADING)
+            }
+            is Preformatted -> text(index, block.text, typography.mono, (typography.mono.textSize * 1.4f).roundToInt(), gap, end, block.nesting, null, Align.START, Style.CODE)
+            is Fallback -> figureText(index, block.description, gap, end, block.nesting)
+            is Image -> {
+                val (x, width) = box(block.nesting, bookRtl)
+                val picture = pictures.block(block.source, width, maxPictureHeight)
+                if (picture == null) {
+                    figureText(index, block.alt, gap, end, block.nesting)
+                } else {
+                    PictureBlock(picture, x + (width - picture.width) / 2f, gap, gap + picture.height + end, typography.picturePaint)
+                }
+            }
+            is SceneBreak -> OrnamentBlock(left + measure / 2f, gap + typography.lineHeight / 2, gap + typography.lineHeight + end, typography)
+            is Table -> table(block, gap, end)
+        }
+    }
+
+    private enum class Style { PROSE, HEADING, CODE, FIGURE }
+
+    private fun figureText(index: Int, description: String, gap: Int, end: Int, nesting: Nesting) =
+        text(index, StyledText(description), typography.figure, typography.lineHeight, gap, end, nesting, null, Align.CENTER, Style.FIGURE)
+
+    private fun text(
+        index: Int,
+        styled: StyledText,
+        paint: TextPaint,
+        lineHeight: Int,
+        gap: Int,
+        end: Int,
+        nesting: Nesting,
+        lang: String?,
+        align: Align,
+        style: Style,
+    ): BlockLayout {
+        val text = spans.spannable(styled, paint, lineHeight, lang)
+        val width = box(nesting, rtl = false).second
+        val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+            .setAlignment(
+                when (align) {
+                    Align.START -> Layout.Alignment.ALIGN_NORMAL
+                    Align.CENTER -> Layout.Alignment.ALIGN_CENTER
+                    Align.END -> Layout.Alignment.ALIGN_OPPOSITE
+                },
+            )
+            .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
+            .setBreakStrategy(if (style == Style.CODE) LineBreaker.BREAK_STRATEGY_SIMPLE else LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
+            .setHyphenationFrequency(if (style == Style.PROSE) Layout.HYPHENATION_FREQUENCY_FULL_FAST else Layout.HYPHENATION_FREQUENCY_NONE)
+            .setJustificationMode(
+                if (style == Style.PROSE && align == Align.START) LineBreaker.JUSTIFICATION_MODE_INTER_WORD else LineBreaker.JUSTIFICATION_MODE_NONE,
+            )
+            .setIncludePad(false)
+            .setUseLineSpacingFromFallbacks(true)
+            .build()
+        val rtl = layout.lineCount > 0 && layout.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT
+
+        // Quote rules sit at the start side, one per level; a rule continues from the block above when it shares the quote.
+        val depth = nesting.quoteDepth
+        val previousDepth = previousVisible(index)?.let { stream.block(it).nesting.quoteDepth } ?: 0
+        val ruleX = FloatArray(depth) { level ->
+            if (rtl) (left + measure - level * typography.quoteIndent - typography.ruleWidth) else (left + level * typography.quoteIndent).toFloat()
+        }
+        val ruleTop = IntArray(depth) { level -> if (level < previousDepth && !stream.startsChapter(index)) 0 else gap }
+
+        val marker = nesting.marker?.label()
+        val markerGap = typography.textSize * 0.4f
+        val textLeft = box(nesting, rtl).first
+        return TextBlock(
+            layout = layout,
+            left = textLeft.toFloat(),
+            textTop = gap,
+            height = gap + layout.height + end,
+            ruleX = ruleX,
+            ruleTop = ruleTop,
+            marker = marker,
+            markerX = if (rtl) textLeft + width + markerGap + typography.marker.measureText(marker.orEmpty()) else textLeft - markerGap,
+            markerPaint = typography.marker,
+            typography = typography,
+        )
+    }
+
+    private fun table(table: Table, gap: Int, end: Int): BlockLayout {
+        val (x, width) = box(table.nesting, bookRtl)
+        val padX = (typography.textSize * 0.5f).roundToInt()
+        val padY = (typography.textSize * 0.4f).roundToInt()
+        val lineHeight = (typography.table.textSize * 1.4f).roundToInt()
+
+        // Place cells on a grid, honoring column and row spans.
+        class Placed(val row: Int, val column: Int, val columns: Int, val rows: Int, val text: Spanned, val paint: TextPaint)
+        val placed = ArrayList<Placed>()
+        val taken = ArrayList<BooleanArray>()
+        fun takenAt(row: Int, column: Int): Boolean = row < taken.size && column < taken[row].size && taken[row][column]
+        fun take(row: Int, column: Int) {
+            while (taken.size <= row) taken += BooleanArray(0)
+            if (taken[row].size <= column) taken[row] = taken[row].copyOf(column + 1)
+            taken[row][column] = true
+        }
+        for ((r, row) in table.rows.withIndex()) {
+            var column = 0
+            for (cell in row.cells) {
+                while (takenAt(r, column)) column++
+                val columns = cell.colSpan.coerceIn(1, 64)
+                val rows = cell.rowSpan.coerceIn(1, table.rows.size - r)
+                for (dr in 0 until rows) for (dc in 0 until columns) take(r + dr, column + dc)
+                val paint = if (cell.header) typography.tableHeader else typography.table
+                placed += Placed(r, column, columns, rows, spans.spannable(cell.text, paint, lineHeight, null), paint)
+                column += columns
+            }
+        }
+        val columnCount = max(1, placed.maxOfOrNull { it.column + it.columns } ?: 1)
+
+        // Each column wants its longest line and needs its longest word; share the width between the two.
+        val minWidth = FloatArray(columnCount)
+        val maxWidth = FloatArray(columnCount)
+        fun spread(target: FloatArray, cell: Placed, wanted: Float) {
+            var have = 0f
+            for (c in cell.column until cell.column + cell.columns) have += target[c]
+            if (wanted > have) for (c in cell.column until cell.column + cell.columns) target[c] += (wanted - have) / cell.columns
+        }
+        for (cell in placed.sortedBy { it.columns }) {
+            val longest = Layout.getDesiredWidth(cell.text, cell.paint) + 2 * padX
+            val word = cell.text.split(WHITESPACE).maxOfOrNull { cell.paint.measureText(it) }.let { (it ?: 0f) + 2 * padX }
+            spread(minWidth, cell, word)
+            spread(maxWidth, cell, max(longest, word))
+        }
+        val sumMin = minWidth.sum()
+        val sumMax = maxWidth.sum()
+        val columnWidth = FloatArray(columnCount) { c ->
+            when {
+                sumMax <= width -> maxWidth[c]
+                sumMin >= width -> minWidth[c] * width / sumMin
+                else -> minWidth[c] + (maxWidth[c] - minWidth[c]) * (width - sumMin) / (sumMax - sumMin)
+            }
+        }
+        val tableWidth = columnWidth.sum()
+        val rtl = bookRtl
+        val tableLeft = if (rtl) x + width - tableWidth else x.toFloat()
+        val columnX = FloatArray(columnCount + 1)
+        for (c in 0 until columnCount) columnX[c + 1] = columnX[c] + columnWidth[c]
+
+        val layouts = placed.map { cell ->
+            val cellWidth = max(1, (columnX[cell.column + cell.columns] - columnX[cell.column] - 2 * padX).roundToInt())
+            StaticLayout.Builder.obtain(cell.text, 0, cell.text.length, cell.paint, cellWidth)
+                .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
+                .setBreakStrategy(LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
+                .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NORMAL_FAST)
+                .setIncludePad(false)
+                .setUseLineSpacingFromFallbacks(true)
+                .build()
+        }
+
+        // Rows are as tall as their tallest cell; a cell spanning rows stretches the last of them.
+        val rowCount = max(table.rows.size, taken.size)
+        val rowHeight = IntArray(rowCount) { 2 * padY }
+        for ((i, cell) in placed.withIndex()) if (cell.rows == 1) rowHeight[cell.row] = max(rowHeight[cell.row], layouts[i].height + 2 * padY)
+        for ((i, cell) in placed.withIndex()) {
+            if (cell.rows == 1) continue
+            val spanned = (cell.row until cell.row + cell.rows).sumOf { rowHeight[it] }
+            val need = layouts[i].height + 2 * padY
+            if (need > spanned) rowHeight[cell.row + cell.rows - 1] += need - spanned
+        }
+        val rowY = IntArray(rowCount + 1)
+        rowY[0] = gap
+        for (r in 0 until rowCount) rowY[r + 1] = rowY[r] + rowHeight[r]
+
+        // Rows start in the plain text the way Table.plainText joins them: cells by tabs, rows by newlines.
+        val rowStart = IntArray(table.rows.size)
+        for (r in 1 until table.rows.size) {
+            val previous = table.rows[r - 1].cells
+            rowStart[r] = rowStart[r - 1] + previous.sumOf { it.text.text.length } + max(0, previous.size - 1) + 1
+        }
+
+        return TableBlock(
+            cells = layouts.toTypedArray(),
+            cellX = FloatArray(placed.size) { i ->
+                val cell = placed[i]
+                if (rtl) tableLeft + tableWidth - columnX[cell.column + cell.columns] + padX else tableLeft + columnX[cell.column] + padX
+            },
+            cellY = IntArray(placed.size) { i -> rowY[placed[i].row] + padY },
+            rowY = rowY,
+            rowStart = if (rowStart.isEmpty()) intArrayOf(0) else rowStart,
+            left = tableLeft,
+            right = tableLeft + tableWidth,
+            height = rowY[rowCount] + end,
+            typography = typography,
+        )
+    }
+
+    /** Left edge and width of a block, after quote and list insets, which sit on the side where lines start. */
+    private fun box(nesting: Nesting, rtl: Boolean): Pair<Int, Int> {
+        val inset = nestingInset(nesting)
+        return (if (rtl) left else left + inset) to max(1, measure - inset)
+    }
+
+    private fun nestingInset(nesting: Nesting) = nesting.quoteDepth * typography.quoteIndent + nesting.listDepth * typography.listIndent
+
+    /** Space above block [index], decided by what it is and what comes before it. */
+    private fun gapBefore(index: Int): Int {
+        val previous = previousVisible(index) ?: return topPadding
+        val block = stream.block(index)
+        if (stream.chapter(previous) != stream.chapter(index)) return max(typography.chapterGap, (block as? Heading)?.let { typography.headingGap(it.level) } ?: 0)
+        val before = stream.block(previous)
+        return when {
+            block is Heading -> if (before is Heading) typography.headingBelowGap else typography.headingGap(block.level)
+            before is Heading -> typography.headingBelowGap
+            isFigure(block) || isFigure(before) -> typography.figureGap
+            else -> typography.paragraphGap
+        }
+    }
+
+    private fun isFigure(block: Block) = block is Image || block is Table || block is SceneBreak || block is Fallback
+
+    private fun previousVisible(index: Int): Int? {
+        var i = index - 1
+        while (i >= 0 && hidden(i)) i--
+        return if (i >= 0) i else null
+    }
+
+    /** Blocks that show nothing: ornaments next to a chapter break or another ornament, and empty figures. */
+    private fun hidden(index: Int): Boolean = when (val block = stream.block(index)) {
+        is SceneBreak -> {
+            val chapter = stream.chapter(index)
+            index == 0 || stream.startsChapter(index) || stream.block(index - 1) is SceneBreak ||
+                index == stream.size - 1 || stream.chapter(index + 1) != chapter
+        }
+        is Fallback -> block.description.isBlank()
+        is Image -> block.alt.isBlank() && !pictures.readable(block.source)
+        is Table -> block.rows.isEmpty()
+        is Paragraph, is Heading, is Preformatted -> false
+    }
+
+    private companion object {
+        val WHITESPACE = Regex("\\s+")
+    }
+}
