@@ -23,7 +23,7 @@ private fun distance(value: Float, from: Float, to: Float) = if (value < from) f
 internal fun TextPiece.lineAt(y: Int) = layout.getLineForVertical((y - this.y).coerceIn(0, max(0, layout.height - 1)))
 
 /** The place between two characters nearest to ([x], [y]), as an offset in the block's plain text. */
-internal fun TextPiece.offsetAt(x: Float, y: Int) = start + layout.drawnOffsetForHorizontal(lineAt(y), x - this.x)
+internal fun TextPiece.offsetAt(x: Float, y: Int) = start + layout.drawnOffsetForHorizontal(lineAt(y), x - this.x, justified)
 
 /** Whether ([x], [y]) is on this piece's text, give or take [slop] pixels: on a line, not beside a short one. */
 internal fun TextPiece.holds(x: Float, y: Int, slop: Int): Boolean {
@@ -51,7 +51,7 @@ internal fun List<TextPiece>.caret(offset: Int, end: Boolean): Caret? {
     val local = (offset - piece.start).coerceIn(0, layout.text.length)
     var line = layout.getLineForOffset(local)
     if (end && line > 0 && local == layout.getLineStart(line)) line--
-    return Caret(piece.x + layout.drawnHorizontal(local, line), piece.y + layout.getLineTop(line), piece.y + layout.getLineBottom(line))
+    return Caret(piece.x + layout.drawnHorizontal(local, piece.justified, line), piece.y + layout.getLineTop(line), piece.y + layout.getLineBottom(line))
 }
 
 /** Adds the outline of the characters from [from] up to [to], in the block drawn at [top], to [outline]. [scratch] is reused. */
@@ -60,7 +60,7 @@ internal fun List<TextPiece>.outline(top: Float, from: Int, to: Int, outline: Pa
         val start = max(from, piece.start) - piece.start
         val end = min(to, piece.end) - piece.start
         if (start >= end) continue
-        piece.layout.drawnSelectionPath(start, end, scratch)
+        piece.layout.drawnSelectionPath(start, end, piece.justified, scratch)
         outline.addPath(scratch, piece.x, top + piece.y)
     }
 }

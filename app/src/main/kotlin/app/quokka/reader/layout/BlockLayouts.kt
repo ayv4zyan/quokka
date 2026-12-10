@@ -31,8 +31,11 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Part of a block's text as laid out: [layout], drawn at ([x], [y]) in the block, shows the block's plain text from [start] on. */
-class TextPiece(val layout: Layout, val x: Float, val y: Int, val start: Int) {
+/**
+ * Part of a block's text as laid out: [layout], drawn at ([x], [y]) in the block, shows the
+ * block's plain text from [start] on. [justified] when its lines are stretched to the column.
+ */
+class TextPiece(val layout: Layout, val x: Float, val y: Int, val start: Int, val justified: Boolean) {
     val end get() = start + layout.text.length
 }
 
@@ -74,8 +77,9 @@ private class TextBlock(
     private val markerPaint: Paint,
     private val typography: Typography,
     selectable: Boolean,
+    private val justified: Boolean,
 ) : BlockLayout() {
-    override val pieces = if (selectable) listOf(TextPiece(layout, left, textTop, 0)) else emptyList()
+    override val pieces = if (selectable) listOf(TextPiece(layout, left, textTop, 0, justified)) else emptyList()
     override val lineCount get() = layout.lineCount
     override fun lineTop(line: Int) = textTop + layout.getLineTop(line)
     override fun lineBottom(line: Int) = textTop + layout.getLineBottom(line)
@@ -89,11 +93,11 @@ private class TextBlock(
         canvas.withTranslation(left, top + textTop) { layout.draw(this) }
     }
 
-    override fun tap(x: Float, y: Int, slop: Int): Tap? = linkAt(layout, x - left, y - textTop, slop)
+    override fun tap(x: Float, y: Int, slop: Int): Tap? = linkAt(layout, justified, x - left, y - textTop, slop)
 
     override fun offsetAt(x: Float, y: Int): Int {
         val line = layout.getLineForVertical((y - textTop).coerceIn(0, layout.height - 1))
-        return layout.drawnOffsetForHorizontal(line, x - left)
+        return layout.drawnOffsetForHorizontal(line, x - left, justified)
     }
 }
 
@@ -163,7 +167,7 @@ private class TableBlock(
     override val height: Int,
     private val typography: Typography,
 ) : BlockLayout() {
-    override val pieces = List(cells.size) { TextPiece(cells[it], cellX[it], cellY[it], cellStart[it]) }
+    override val pieces = List(cells.size) { TextPiece(cells[it], cellX[it], cellY[it], cellStart[it], justified = false) }
     override val lineCount get() = rowStart.size
     override fun lineTop(line: Int) = rowY[line]
     override fun lineBottom(line: Int) = rowY[line + 1]
@@ -183,19 +187,19 @@ private class TableBlock(
         for (i in cells.indices) {
             val cell = cells[i]
             if (x < cellX[i] - slop || x > cellX[i] + cell.width + slop || y < cellY[i] - slop || y > cellY[i] + cell.height + slop) continue
-            linkAt(cell, x - cellX[i], y - cellY[i], slop)?.let { return it }
+            linkAt(cell, justified = false, x - cellX[i], y - cellY[i], slop)?.let { return it }
         }
         return null
     }
 }
 
 /** The link nearest to ([x], [y]) in [layout], within [slop] pixels. */
-private fun linkAt(layout: Layout, x: Float, y: Int, slop: Int): Tap? {
+private fun linkAt(layout: Layout, justified: Boolean, x: Float, y: Int, slop: Int): Tap? {
     if (y < -slop || y > layout.height + slop) return null
     val text = layout.text as? Spanned ?: return null
     val line = layout.getLineForVertical(y.coerceIn(0, layout.height - 1))
-    val from = layout.drawnOffsetForHorizontal(line, x - slop)
-    val to = layout.drawnOffsetForHorizontal(line, x + slop)
+    val from = layout.drawnOffsetForHorizontal(line, x - slop, justified)
+    val to = layout.drawnOffsetForHorizontal(line, x + slop, justified)
     var best: Tap? = null
     var bestDistance = Float.MAX_VALUE
     for (link in text.getSpans(min(from, to), max(from, to), LinkSpan::class.java)) {
@@ -204,8 +208,8 @@ private fun linkAt(layout: Layout, x: Float, y: Int, slop: Int): Tap? {
         val start = text.getSpanStart(link).coerceIn(lineStart, lineEnd)
         val end = text.getSpanEnd(link).coerceIn(lineStart, lineEnd)
         if (start >= end) continue
-        val a = layout.drawnHorizontal(start, line)
-        val b = layout.drawnHorizontal(end, line)
+        val a = layout.drawnHorizontal(start, justified, line)
+        val b = layout.drawnHorizontal(end, justified, line)
         val distance = if (x in min(a, b)..max(a, b)) 0f else min(abs(x - a), abs(x - b))
         if (distance <= slop && distance < bestDistance) {
             best = link.tap
@@ -286,6 +290,7 @@ class BlockFactory(
     ): BlockLayout {
         val text = spans.spannable(styled, paint, lineHeight, lang)
         val width = box(nesting, rtl = false).second
+        val justified = style == Style.PROSE && align == Align.START
         val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
             .setAlignment(
                 when (align) {
@@ -298,7 +303,7 @@ class BlockFactory(
             .setBreakStrategy(if (style == Style.CODE) LineBreaker.BREAK_STRATEGY_SIMPLE else LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
             .setHyphenationFrequency(if (style == Style.PROSE) Layout.HYPHENATION_FREQUENCY_FULL_FAST else Layout.HYPHENATION_FREQUENCY_NONE)
             .setJustificationMode(
-                if (style == Style.PROSE && align == Align.START) LineBreaker.JUSTIFICATION_MODE_INTER_WORD else LineBreaker.JUSTIFICATION_MODE_NONE,
+                if (justified) LineBreaker.JUSTIFICATION_MODE_INTER_WORD else LineBreaker.JUSTIFICATION_MODE_NONE,
             )
             .setIncludePad(false)
             .setUseLineSpacingFromFallbacks(true)
@@ -328,6 +333,7 @@ class BlockFactory(
             markerPaint = typography.marker,
             typography = typography,
             selectable = stream.block(index).isSelectable(),
+            justified = justified,
         )
     }
 

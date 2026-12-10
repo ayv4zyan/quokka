@@ -1,7 +1,6 @@
 package app.quokka.reader.layout
 
 import android.graphics.Path
-import android.graphics.text.LineBreaker
 import android.text.Layout
 import kotlin.math.abs
 import kotlin.math.max
@@ -13,12 +12,13 @@ import kotlin.math.min
  * weren't justified, so near the end of a long line they land a word or two away from the text
  * on screen. These add the width justification gives each space back in.
  *
- * A line that mixes directions is left to Layout's own measurements.
+ * A line that mixes directions is left to Layout's own measurements. Layout only says whether it
+ * justifies from API 35 on, so callers pass [justified]: whether it was built to.
  */
 
 /** Where the caret before [offset] is drawn, in pixels from the layout's left, on [line] (an offset at a line's end also ends the line before). */
-fun Layout.drawnHorizontal(offset: Int, line: Int = getLineForOffset(offset)): Float {
-    val added = addedPerSpace(line)
+fun Layout.drawnHorizontal(offset: Int, justified: Boolean, line: Int = getLineForOffset(offset)): Float {
+    val added = addedPerSpace(line, justified)
     if (added == 0f) return if (offset == getLineEnd(line)) naturalEnd(line, offset) else getPrimaryHorizontal(offset)
     val natural = naturalEnd(line, offset)
     val spaces = spacesBetween(getLineStart(line), min(offset, visibleEnd(line)))
@@ -26,11 +26,11 @@ fun Layout.drawnHorizontal(offset: Int, line: Int = getLineForOffset(offset)): F
 }
 
 /** The offset on [line] whose caret is drawn nearest to [x]. */
-fun Layout.drawnOffsetForHorizontal(line: Int, x: Float): Int {
-    if (addedPerSpace(line) == 0f) return getOffsetForHorizontal(line, x)
+fun Layout.drawnOffsetForHorizontal(line: Int, x: Float, justified: Boolean): Int {
+    if (addedPerSpace(line, justified) == 0f) return getOffsetForHorizontal(line, x)
     val start = getLineStart(line)
     val rtl = isRtl(line)
-    fun past(offset: Int) = drawnHorizontal(offset, line).let { if (rtl) it <= x else it >= x }
+    fun past(offset: Int) = drawnHorizontal(offset, justified, line).let { if (rtl) it <= x else it >= x }
     // Carets move one way along a line of one direction, so the first one past x is found by halving.
     var low = start
     var high = visibleEnd(line)
@@ -38,28 +38,28 @@ fun Layout.drawnOffsetForHorizontal(line: Int, x: Float): Int {
         val middle = (low + high) ushr 1
         if (past(middle)) high = middle else low = middle + 1
     }
-    if (low > start && abs(drawnHorizontal(low - 1, line) - x) <= abs(drawnHorizontal(low, line) - x)) low--
+    if (low > start && abs(drawnHorizontal(low - 1, justified, line) - x) <= abs(drawnHorizontal(low, justified, line) - x)) low--
     if (low > start && Character.isLowSurrogate(text[low])) low--
     return low
 }
 
 /** The outline of the characters from [start] up to [end] as they are drawn, one rectangle per line. */
-fun Layout.drawnSelectionPath(start: Int, end: Int, path: Path) {
+fun Layout.drawnSelectionPath(start: Int, end: Int, justified: Boolean, path: Path) {
     path.reset()
     if (start >= end) return
     for (line in getLineForOffset(start)..getLineForOffset(end - 1)) {
         val lineEnd = getLineEnd(line)
         val from = max(start, getLineStart(line))
         val to = min(end, lineEnd)
-        if (addedPerSpace(line) == 0f && mixed(line)) {
+        if (addedPerSpace(line, justified) == 0f && mixed(line)) {
             val part = Path()
             getSelectionPath(from, to, part)
             path.addPath(part)
             continue
         }
-        val a = drawnHorizontal(from, line)
+        val a = drawnHorizontal(from, justified, line)
         // A range that runs on past the line covers the line up to where its text ends.
-        val b = drawnHorizontal(if (to == lineEnd && end > lineEnd) visibleEnd(line) else to, line)
+        val b = drawnHorizontal(if (to == lineEnd && end > lineEnd) visibleEnd(line) else to, justified, line)
         path.addRect(min(a, b), getLineTop(line).toFloat(), max(a, b), getLineBottom(line).toFloat(), Path.Direction.CW)
     }
 }
@@ -69,8 +69,8 @@ fun Layout.drawnSelectionPath(start: Int, end: Int, path: Path) {
  * directions. The line breaker may also fit a line slightly wider than the column by shrinking its
  * spaces, and then this is negative.
  */
-private fun Layout.addedPerSpace(line: Int): Float {
-    if (justificationMode == LineBreaker.JUSTIFICATION_MODE_NONE) return 0f
+private fun Layout.addedPerSpace(line: Int, justified: Boolean): Float {
+    if (!justified) return 0f
     val start = getLineStart(line)
     val end = getLineEnd(line)
     // The last line of a paragraph keeps its natural spacing.
