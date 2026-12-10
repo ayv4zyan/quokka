@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -50,15 +51,15 @@ import java.io.File
 import java.io.IOException
 
 /**
- * [book]'s cover, as wide as [modifier] makes it and half as tall again, like most printed books:
- * its own picture, or for a book without one a calm typographic cover in a color of its own.
+ * [book]'s cover in a place as wide as [modifier] makes it and half as tall again, like most
+ * printed books: its own picture, or for a book without one a calm typographic cover in a color of
+ * its own. A picture keeps its own shape, standing on the place's bottom edge like a book on a shelf.
  */
 @Composable
 fun Cover(book: Shelved, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(COVER_CORNER)
-    Box(modifier.aspectRatio(COVER_ASPECT).shadow(1.dp, shape).clip(shape)) {
+    Box(modifier.aspectRatio(COVER_ASPECT), contentAlignment = Alignment.BottomCenter) {
         val file = book.cover
-        if (file == null) TypographicCover(book) else PictureCover(file, book)
+        if (file == null) Bound(Modifier.fillMaxSize()) { TypographicCover(book) } else PictureCover(file, book)
     }
 }
 
@@ -68,18 +69,26 @@ private fun PictureCover(file: File, book: Shelved) {
     val picture by produceState(covers.get(file.path)?.let(Picture::Shown) ?: Picture.Loading, file) {
         if (value == Picture.Loading) value = withContext(Dispatchers.IO) { decode(file) }?.let(Picture::Shown) ?: Picture.Missing
     }
+    // A cover already decoded shows at once; one decoded now fades in.
+    val alpha by animateFloatAsState(if (picture is Picture.Shown) 1f else 0f, label = "cover")
     when (val shown = picture) {
-        Picture.Missing -> TypographicCover(book)
-        else -> {
-            // A cover already decoded shows at once; one decoded now fades in.
-            val alpha by animateFloatAsState(if (shown is Picture.Shown) 1f else 0f, label = "cover")
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-                if (shown is Picture.Shown) {
-                    Image(shown.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha })
-                }
+        Picture.Loading -> Bound(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest)) {}
+        Picture.Missing -> Bound(Modifier.fillMaxSize()) { TypographicCover(book) }
+        is Picture.Shown -> {
+            // Within reason: an odd banner or sliver is cropped toward a book's shape rather than shown as a strip.
+            val aspect = (shown.image.width.toFloat() / shown.image.height).coerceIn(NARROWEST_COVER, WIDEST_COVER)
+            Bound(Modifier.aspectRatio(aspect).graphicsLayer { this.alpha = alpha }) {
+                Image(shown.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
         }
     }
+}
+
+/** A cover's edge: rounded a little and lifted off the page. */
+@Composable
+private fun Bound(modifier: Modifier, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(COVER_CORNER)
+    Box(modifier.shadow(1.dp, shape).clip(shape)) { content() }
 }
 
 private sealed interface Picture {
@@ -178,4 +187,6 @@ private val COVER_COLORS = listOf(
 private val PAPER = Color(0xFFFFFAF2)
 
 private const val COVER_ASPECT = 2f / 3f
+private const val NARROWEST_COVER = 0.5f
+private const val WIDEST_COVER = 1f
 private val COVER_CORNER = 6.dp
