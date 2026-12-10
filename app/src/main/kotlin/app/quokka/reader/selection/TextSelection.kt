@@ -88,6 +88,7 @@ internal class TextSelection(
 
     private val density = view.resources.displayMetrics.density
     private val handleTouch = 48 * density
+    private val clearance = (8 * density).roundToInt()
     private val edgeZone = 56 * density
     private val edgeSpeed = 18 * density
 
@@ -104,6 +105,9 @@ internal class TextSelection(
     /** The carets of the selection's ends as drawn in the last frame, on screen; null when off screen. */
     private var startCaret: Caret? = null
     private var endCaret: Caret? = null
+
+    /** Pixels [keepAbove] scrolled since the last frame was drawn. */
+    private var revealed = 0
 
     private val autoScroll = Runnable { stepAutoScroll() }
     private var autoScrolling = false
@@ -272,6 +276,22 @@ internal class TextSelection(
         view.postOnAnimation(autoScroll)
     }
 
+    /**
+     * Moves the text up so the settled selection ends above row [limit] of the screen, where the
+     * sheet's top is, as far as its start stays below the status bar. Called as the sheet moves, so
+     * the text rises with it.
+     */
+    fun keepAbove(limit: Int) {
+        if (range == null || drag != null) return
+        val end = endCaret ?: return
+        val start = startCaret ?: return
+        // The carets are where the last frame drew them, before any scroll made since.
+        val overlap = end.bottom + handles[1].intrinsicHeight + clearance - limit - revealed
+        val room = start.top - surface.insetTop - revealed
+        val dy = minOf(overlap, room)
+        if (dy > 0) revealed += surface.scroll(dy)
+    }
+
     // endregion
 
     // region Drawing
@@ -280,6 +300,7 @@ internal class TextSelection(
     fun beginFrame() {
         startCaret = null
         endCaret = null
+        revealed = 0
     }
 
     /**

@@ -70,6 +70,7 @@ import app.quokka.library.OpenBook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /** Everything the selection sheet shows for one settled selection. */
 class SheetContent(val selection: SelectionState.Settled, val plan: SheetPlan, val lookup: Lookup?, val apps: TextApps) {
@@ -83,7 +84,8 @@ class SheetContent(val selection: SelectionState.Settled, val plan: SheetPlan, v
  * the finger lifts. The text above it stays scrollable.
  *
  * [onHighlight] and [onRemoveHighlight] change the book's highlights; [onDone] clears the
- * selection, after any action and when the reader swipes the sheet away or goes back.
+ * selection, after any action and when the reader swipes the sheet away or goes back. [onSheetTop]
+ * follows the row of the screen where the sheet's top is while it is up.
  */
 @Composable
 fun SelectionSheet(
@@ -92,6 +94,7 @@ fun SelectionSheet(
     onHighlight: (TextRange) -> Unit,
     onRemoveHighlight: (String) -> Unit,
     onDone: () -> Unit,
+    onSheetTop: (Int) -> Unit,
     body: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -119,6 +122,7 @@ fun SelectionSheet(
             onDone()
         },
         onDismiss = onDone,
+        onSheetTop = onSheetTop,
         body = body,
     )
 }
@@ -146,6 +150,7 @@ private fun SheetScaffold(
     onAction: (SheetContent, Action) -> Unit,
     onApp: (SheetContent, TextApp) -> Unit,
     onDismiss: () -> Unit,
+    onSheetTop: (Int) -> Unit,
     body: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -183,6 +188,10 @@ private fun SheetScaffold(
                 if (latest != null) onDismiss()
             }
         }
+    }
+    LaunchedEffect(sheet) {
+        snapshotFlow { if (latest != null && sheet.targetValue == SheetValue.Expanded) sheet.requireOffset() else null }
+            .collect { top -> if (top != null) onSheetTop(top.roundToInt()) }
     }
     BackHandler(enabled = content != null, onBack = onDismiss)
 

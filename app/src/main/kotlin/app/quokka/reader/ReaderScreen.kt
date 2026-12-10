@@ -97,6 +97,7 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
             view?.showHighlights(highlights.placed.value.marks())
         },
         onDone = { view?.clearSelection() },
+        onSheetTop = { view?.keepSelectionAbove(it) },
     ) {
         ReaderSurface(book, viewModel, onView = { view = it }, onJumpedAway = { jumpedAway = it }, onSelection = { selection = it })
     }

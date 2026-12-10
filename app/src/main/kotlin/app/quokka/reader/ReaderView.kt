@@ -278,6 +278,9 @@ class ReaderView(context: Context) : View(context) {
         if (selection.range != null) selection.clear()
     }
 
+    /** Moves the text up, if it must, so the selection ends above row [y], the top of a sheet rising over it. */
+    fun keepSelectionAbove(y: Int) = selection.keepAbove(y)
+
     /** Where the selection's start and end handles are on screen, as the last frame drew them; null when one is off screen. */
     internal fun selectionHandles(): Pair<PointF?, PointF?> = selection.handleCenters()
 
