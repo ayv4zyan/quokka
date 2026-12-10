@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +71,8 @@ import app.quokka.reader.selection.SelectionSheet
 import app.quokka.reader.selection.SelectionState
 import app.quokka.style.Face
 import app.quokka.style.FaceFonts
+import app.quokka.style.StyleButton
+import app.quokka.style.StyleSheet
 import app.quokka.style.readingColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -99,6 +102,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     val highlights = remember(book) { BookHighlights(book, app.highlights, app.diskScope) }
     val placed by highlights.placed.collectAsState()
     val search = remember(book) { SearchState(book.stream) { book.search } }
+    var styleOpen by rememberSaveable { mutableStateOf(false) }
 
     SystemBars(shown = chrome.shown)
     // Back undoes a jump first, then hides the chrome, then leaves the book: the handler added last runs first.
@@ -194,12 +198,18 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
                         search.open()
                     })
                     HighlightsButton(onClick = viewModel::openHighlights)
+                    StyleButton(onClick = {
+                        view?.clearSelection()
+                        styleOpen = true
+                    })
                 }
             }
         }
     }
     // Over everything, the sheets too.
     viewed?.let { open -> PictureViewer(open, onClosed = { viewed = null }) }
+
+    if (styleOpen) StyleSheet(app.style, onDismiss = { styleOpen = false })
 
     if (search.isOpen) {
         SearchSheet(search) { destination ->
