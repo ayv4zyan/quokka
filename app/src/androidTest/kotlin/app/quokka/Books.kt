@@ -36,6 +36,12 @@ object Books {
     /** Not a book at all: bytes that only claim to be an EPUB. */
     const val DAMAGED = "damaged.epub"
 
+    /** An IDPF sample made of fixed pages, like a picture book. */
+    const val FIXED_LAYOUT = "svg-in-spine.epub"
+
+    /** The Waste Land, locked the way Adobe's DRM locks a book: `scripts/e2e.sh` makes it. */
+    const val LOCKED = "locked.epub"
+
     /** A short poem with a cover picture, quick to read to its end. */
     const val WASTELAND = "wasteland.epub"
     const val WASTELAND_TITLE = "The Waste Land"
