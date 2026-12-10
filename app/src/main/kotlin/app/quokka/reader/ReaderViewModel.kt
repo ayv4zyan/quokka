@@ -1,19 +1,17 @@
 package app.quokka.reader
 
 import android.app.Application
-import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
-import android.provider.OpenableColumns
-import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.quokka.QuokkaApp
-import app.quokka.R
 import app.quokka.engine.epub.EpubException
 import app.quokka.engine.position.Locator
-import app.quokka.library.Library
+import app.quokka.library.CantOpen
 import app.quokka.library.OpenBook
+import app.quokka.library.Problem
+import app.quokka.library.Shelf
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,28 +23,16 @@ sealed interface Screen {
     /** Loading the last book; the system splash stays up meanwhile. */
     data object Starting : Screen
 
-    /** No book yet. */
-    data object Welcome : Screen
+    /** The reader's books. It is also what shows when no book is open. */
+    data object Library : Screen
 
     /** Copying or converting a book; shown only when that takes a moment. */
     data object Opening : Screen
 
     data class Reading(val book: OpenBook) : Screen
-
-    data class CantOpen(val problem: Problem, val lastBook: Library.Shelved?) : Screen
 }
 
-/** Why a file can't be read, in the words the reader sees. */
-enum class Problem(@param:StringRes val message: Int) {
-    FIXED_LAYOUT(R.string.problem_fixed_layout),
-    DRM(R.string.problem_drm),
-    DAMAGED(R.string.problem_damaged),
-    EMPTY(R.string.problem_empty),
-    NOT_EPUB(R.string.problem_not_epub),
-    UNREADABLE(R.string.problem_unreadable),
-}
-
-/** Opens books from other apps and from the last session, and keeps the reader's place. */
+/** Opens books from the library, from other apps and from the last session, and keeps the reader's place. */
 class ReaderViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as QuokkaApp
     private val state = MutableStateFlow<Screen>(Screen.Starting)
@@ -72,69 +58,111 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     private var started = false
     private var loading: Job? = null
 
-    /** Opens the book [intent] carries, or on the first start without one, the book read last. */
+    /**
+     * Opens the book [intent] carries. Without one, the first start and every start from the
+     * launcher open the book read last, unless a book is open already.
+     */
     fun start(intent: Intent?) {
         val uri = intent?.let(::bookIn)
-        if (uri != null) {
-            open(uri, intent.type)
-        } else if (!started) {
-            openLast()
+        when {
+            uri != null -> open(uri, intent.type)
+            !started -> openLast()
+            intent?.action == Intent.ACTION_MAIN && state.value == Screen.Library -> openLast()
         }
         started = true
     }
 
-    fun openLast() = load {
-        val last = app.library.lastOpened()
-        if (last == null) Screen.Welcome else open(last.id)
+    /** Opens the book read last at the reader's place; the library when there is none, or when they finished it. */
+    private fun openLast() = load {
+        val last = app.library.lastOpened()?.takeUnless { it.finished }
+        if (last == null) Screen.Library else attempt(last.title, null) { reading(last.id) }
     }
 
-    /** Puts the open book away and shows the welcome screen. The reader view saves its place as it goes. */
+    /** Opens book [id] from the library, at the reader's place in it. */
+    fun open(id: String, title: String) = load { attempt(title, null) { reading(id) } }
+
+    /** Puts the open book away and shows the library. The reader view saves its place as it goes. */
     fun close() {
         loading?.cancel()
-        show(Screen.Welcome)
+        show(Screen.Library)
     }
 
-    /** Remembers where the reader is in book [id]. */
-    fun save(id: String, locator: Locator) {
-        if ((state.value as? Screen.Reading)?.book?.id == id) resumeAt = locator
-        app.diskScope.launch { app.library.savePosition(id, locator) }
+    /** Remembers where the reader is in [book]: at [locator]. */
+    fun save(book: OpenBook, locator: Locator) {
+        if ((state.value as? Screen.Reading)?.book === book) resumeAt = locator
+        val wordsRead = book.words.before(locator.position)
+        app.diskScope.launch {
+            app.library.savePosition(book.id, locator, wordsRead)
+            app.shelf.refresh()
+        }
     }
 
     private fun open(uri: Uri, declaredType: String?) = load {
         val resolver = app.contentResolver
-        val type = declaredType ?: resolver.getType(uri)
-        if (type != EPUB_TYPE && displayName(resolver, uri)?.endsWith(".epub", ignoreCase = true) != true) {
-            return@load Screen.CantOpen(Problem.NOT_EPUB, app.library.lastOpened())
-        }
-        // A book being read stays on screen until the new one is ready.
+        // A book being read stays on screen until the new one is ready, and when it can't be opened.
         val reading = state.value as? Screen.Reading
-        if (reading == null) state.value = Screen.Opening
-        val id = (resolver.openInputStream(uri) ?: throw IOException("No content at $uri")).use { app.books.add(it) }
-        // Opening the book that is already open keeps it as it is, at the reader's place.
-        if (reading?.book?.id == id) reading else open(id)
+        val name = Shelf.fileName(resolver, uri)
+        if (!Shelf.isEpub(resolver, uri, declaredType)) return@load cantOpen(name, Problem.NOT_EPUB, reading)
+        attempt(name, reading) {
+            // The library stays too while the file is copied; converting it says so.
+            if (state.value == Screen.Starting) state.value = Screen.Opening
+            val id = (resolver.openInputStream(uri) ?: throw IOException("No content at $uri")).use { app.books.add(it) }
+            // Opening the book that is already open keeps it as it is, at the reader's place.
+            val opened = if (reading?.book?.id == id) reading else reading(id)
+            // Why an earlier file couldn't be opened is old news now.
+            app.shelf.dismissCantOpen()
+            opened
+        }
     }
 
-    /** Opens stored book [id] at its saved place. Runs on the disk dispatcher. */
-    private fun open(id: String): Screen {
-        val book = app.books.open(id) { state.value = Screen.Opening }
-        app.library.opened(id, book.book.metadata.title)
+    /**
+     * Opens stored book [id] at its saved place, adding it to the library if it is new. A book that
+     * can't be read as a book leaves the library. Runs on the disk dispatcher.
+     */
+    private fun reading(id: String): Screen.Reading {
+        val book = try {
+            app.books.open(id) { state.value = Screen.Opening }
+        } catch (e: EpubException) {
+            app.shelf.forget(id)
+            app.shelf.refresh()
+            throw e
+        }
+        if (id !in app.library) app.library.describe(id, app.shelf.describe(book))
+        app.library.opened(id)
+        app.shelf.refresh()
         resumeAt = app.library.position(id)
         return Screen.Reading(book)
     }
 
+    /**
+     * Runs [work], which opens a book. When the book can't be opened, the reader hears why, under
+     * the [name] they know it by, over the book they were [reading] or else over the library.
+     */
+    private inline fun attempt(name: String, reading: Screen.Reading?, work: () -> Screen): Screen {
+        val problem = try {
+            return work()
+        } catch (e: EpubException) {
+            Problem.of(e)
+        } catch (_: IOException) {
+            Problem.UNREADABLE
+        } catch (_: SecurityException) {
+            Problem.UNREADABLE
+        }
+        return cantOpen(name, problem, reading)
+    }
+
+    private fun cantOpen(name: String, problem: Problem, reading: Screen.Reading?): Screen {
+        app.shelf.report(CantOpen(name, problem))
+        return reading ?: Screen.Library
+    }
+
+    /** Runs [work] on the disk dispatcher, after the library has been read, and shows the screen it returns. */
     private fun load(work: suspend () -> Screen) {
         loading?.cancel()
         loading = viewModelScope.launch {
             val next = withContext(app.disk) {
-                try {
-                    work()
-                } catch (e: EpubException) {
-                    Screen.CantOpen(problemOf(e), app.library.lastOpened())
-                } catch (_: IOException) {
-                    Screen.CantOpen(Problem.UNREADABLE, app.library.lastOpened())
-                } catch (_: SecurityException) {
-                    Screen.CantOpen(Problem.UNREADABLE, app.library.lastOpened())
-                }
+                app.shelf.load()
+                work()
             }
             show(next)
         }
@@ -151,24 +179,10 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private companion object {
-        const val EPUB_TYPE = "application/epub+zip"
-
         fun bookIn(intent: Intent): Uri? = when (intent.action) {
             Intent.ACTION_VIEW -> intent.data
             Intent.ACTION_SEND -> intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
             else -> null
-        }
-
-        fun displayName(resolver: ContentResolver, uri: Uri): String? =
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(0) else null
-            } ?: uri.lastPathSegment
-
-        fun problemOf(e: EpubException) = when (e) {
-            is EpubException.FixedLayout -> Problem.FIXED_LAYOUT
-            is EpubException.DrmProtected -> Problem.DRM
-            is EpubException.Empty -> Problem.EMPTY
-            is EpubException.NotAnEpub -> Problem.DAMAGED
         }
     }
 }

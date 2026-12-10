@@ -104,14 +104,15 @@ class ChromeTest {
         assertTrue(ui.wait(Until.gone(By.res(TAG_BUBBLE)), 5_000))
         screenshot("scrub-released")
 
-        // Back returns to where the reader was before the scrub, then hides the chrome, then leaves the book.
+        // Back returns to where the reader was before the scrub, then hides the chrome, then leaves the book for the library.
         ui.pressBack()
         assertEquals(start.position, settled(view).position)
         assertChrome(shown = true)
         ui.pressBack()
         assertChrome(shown = false)
         ui.pressBack()
-        assertTrue("The book is still open", ui.wait(Until.gone(By.pkg(PACKAGE)), 5_000))
+        Device.library()
+        assertTrue("The book is still open", ui.wait(Until.gone(By.res(PACKAGE, "reader")), 5_000))
     }
 
     @Test
@@ -131,12 +132,13 @@ class ChromeTest {
     }
 
     @Test
-    fun theLibraryButtonClosesTheBook() {
+    fun theLibraryButtonGoesToTheLibrary() {
         openAt(Position(8, 2))
         ui.findObject(By.res(TAG_LIBRARY)).click()
-        assertNotNull(ui.wait(Until.findObject(By.text("Welcome to Quokka")), 5_000))
+        Device.library()
         assertTrue(ui.wait(Until.gone(By.res(TAG_BAR)), 5_000))
-        screenshot("library-closes-book")
+        assertTrue(ui.wait(Until.gone(By.res(PACKAGE, "reader")), 5_000))
+        screenshot("library-from-bar")
     }
 
     @Test
@@ -177,9 +179,8 @@ class ChromeTest {
         openAt(Position(8, 2))
         flingForward()
         assertChrome(shown = false)
-        // A book that can't be opened replaces the reader.
-        openFromAnotherApp(Books.DAMAGED)
-        assertNotNull(ui.wait(Until.findObject(By.textContains("damaged")), 30_000))
+        ui.pressBack()
+        Device.library()
         assertEquals(true, waitFor { Device.statusBarVisible().takeIf { it } })
     }
 

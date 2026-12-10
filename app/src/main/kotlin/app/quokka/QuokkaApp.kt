@@ -7,6 +7,7 @@ import app.quokka.dictionary.Dictionary
 import app.quokka.library.Books
 import app.quokka.library.Highlights
 import app.quokka.library.Library
+import app.quokka.library.Shelf
 import app.quokka.reader.ReaderView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +20,7 @@ class QuokkaApp : Application() {
     val books by lazy { Books(File(filesDir, "books")) }
     val library by lazy { Library(this) }
     val highlights by lazy { Highlights(library) }
+    val shelf by lazy { Shelf(books, library, highlights, contentResolver, diskScope) }
 
     /** The offline English dictionary, read in place from its uncompressed asset. Any thread may use it. */
     val dictionary: Dictionary by lazy {

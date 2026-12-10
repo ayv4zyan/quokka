@@ -31,4 +31,12 @@ object Books {
 
     /** Not a book at all: bytes that only claim to be an EPUB. */
     const val DAMAGED = "damaged.epub"
+
+    /** A short poem with a cover picture, quick to read to its end. */
+    const val WASTELAND = "wasteland.epub"
+    const val WASTELAND_TITLE = "The Waste Land"
+
+    /** A textbook without a cover picture. */
+    const val LINEAR_ALGEBRA = "linear-algebra.epub"
+    const val LINEAR_ALGEBRA_TITLE = "A First Course in Linear Algebra"
 }

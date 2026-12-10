@@ -9,23 +9,19 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.fadeIn
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -76,25 +72,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
+/** [book], open for reading, with everything around it. [onLibrary] goes back to the library. */
 @Composable
-fun QuokkaScreen(viewModel: ReaderViewModel) {
-    MaterialTheme(colorScheme = dynamicLightColorScheme(LocalContext.current)) {
-        when (val screen = viewModel.screen.collectAsState().value) {
-            Screen.Starting -> Unit
-            Screen.Welcome -> Message(stringResource(R.string.welcome_title), stringResource(R.string.welcome_body))
-            Screen.Opening -> Opening()
-            is Screen.Reading -> key(screen.book.id) { Reader(screen.book, viewModel) }
-            is Screen.CantOpen -> Message(stringResource(R.string.problem_title), stringResource(screen.problem.message)) {
-                screen.lastBook?.let { last ->
-                    TextButton(onClick = viewModel::openLast) { Text(stringResource(R.string.back_to_book, last.title)) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
+fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     val context = LocalContext.current
     val app = QuokkaApp.of(context)
     val accent = colorResource(android.R.color.system_accent1_600).toArgb()
@@ -169,7 +149,8 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
             onView = { noteView = it },
             onViewReleased = { if (noteView === it) noteView = null },
         ) {
-            Box(Modifier.fillMaxSize()) {
+            // The page is opaque, so the library under the reader shows only around it as the reader leaves.
+            Box(Modifier.fillMaxSize().background(Color(colors.page))) {
                 ReaderSurface(
                     book,
                     viewModel,
@@ -191,7 +172,7 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
                     onTextTapped = { if (notes.isOpen) notes.close() else chrome.tapped() },
                 )
                 // Over the text, under the sheets.
-                ReaderChrome(chrome, page = Color(colors.page), onLibrary = viewModel::close) {
+                ReaderChrome(chrome, page = Color(colors.page), onLibrary = onLibrary) {
                     HighlightsButton(onClick = viewModel::openHighlights)
                 }
             }
@@ -219,7 +200,7 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
         var away = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> view?.currentLocator()?.let { viewModel.save(book.id, it) }
+                Lifecycle.Event.ON_PAUSE -> view?.currentLocator()?.let { viewModel.save(book, it) }
                 Lifecycle.Event.ON_STOP -> away = true
                 Lifecycle.Event.ON_START -> if (away) {
                     away = false
@@ -290,7 +271,7 @@ private fun ReaderSurface(
             }
         },
         onRelease = { released ->
-            released.currentLocator()?.let { viewModel.save(book.id, it) }
+            released.currentLocator()?.let { viewModel.save(book, it) }
             released.close()
             chrome.reader = null
         },
@@ -331,26 +312,23 @@ private fun ChromeBackHandler(chrome: ChromeState) {
     }
 }
 
-/** Shown only if opening takes long enough to notice. */
+/** "Opening your book…", shown only if copying or converting a book takes long enough to notice. */
 @Composable
-private fun Opening() {
+fun Opening() {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(400)
         visible = true
     }
     AnimatedVisibility(visible, enter = fadeIn()) {
-        Message(title = null, body = stringResource(R.string.opening))
-    }
-}
-
-@Composable
-private fun Message(title: String?, body: String, action: @Composable () -> Unit = {}) {
-    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 420.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (title != null) Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface)
-            Text(body, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            action()
+        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp), contentAlignment = Alignment.Center) {
+            Text(
+                stringResource(R.string.opening),
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.widthIn(max = 420.dp),
+            )
         }
     }
 }

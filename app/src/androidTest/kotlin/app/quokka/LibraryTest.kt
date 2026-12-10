@@ -1,0 +1,247 @@
+package app.quokka
+
+import android.graphics.Color
+import android.os.SystemClock
+import androidx.activity.BackEventCompat
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.toArgb
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
+import app.quokka.Device.launch
+import app.quokka.Device.library
+import app.quokka.Device.onMain
+import app.quokka.Device.openFromAnotherApp
+import app.quokka.Device.reader
+import app.quokka.Device.screenshot
+import app.quokka.Device.settled
+import app.quokka.Device.ui
+import app.quokka.Device.waitFor
+import app.quokka.engine.position.Locator
+import app.quokka.engine.position.Locators
+import app.quokka.engine.position.Position
+import app.quokka.library.Highlight
+import app.quokka.library.TAG_ADD
+import app.quokka.library.TAG_ADDING
+import app.quokka.library.TAG_BOOK
+import app.quokka.library.TAG_CANT_OPEN
+import app.quokka.library.TAG_CONTINUE
+import app.quokka.library.TAG_EMPTY
+import app.quokka.library.TAG_REMOVE
+import app.quokka.library.TAG_SHEET
+import app.quokka.library.coverColor
+import app.quokka.reader.ReaderView
+import app.quokka.reader.chrome.TAG_BAR
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import kotlin.math.abs
+
+/** The library, driven through the real UI: adding books, covers, the way back from a book, removing and finishing books. */
+@RunWith(AndroidJUnit4::class)
+class LibraryTest {
+    private val app get() = QuokkaApp.of(Device.instrumentation.targetContext)
+
+    @Before
+    fun startEmpty() = Device.emptyLibrary()
+
+    @Test
+    fun theFirstStartShowsTheEmptyLibrary() {
+        launch()
+        library()
+        assertNotNull("No empty state", ui.wait(Until.findObject(By.res(TAG_EMPTY)), 5_000))
+        assertNotNull(ui.findObject(By.res(TAG_ADD)))
+        screenshot("library-empty")
+    }
+
+    @Test
+    fun booksAddedThroughThePickerShowAtOnceAndBecomeTheirCovers() {
+        launch()
+        library()
+        ui.wait(Until.findObject(By.res(TAG_ADD)), 5_000).click()
+        Picker.pickFromDownloads(Books.FRANKENSTEIN, Books.LINEAR_ALGEBRA, Books.DAMAGED)
+
+        // Each book shows at once, gently, while it is converted.
+        assertNotNull("No book being added", ui.wait(Until.findObject(By.res(TAG_ADDING)), 5_000))
+        screenshot("library-adding")
+
+        // A file that isn't a book is explained under its name, and doesn't stay.
+        assertNotNull("No explanation", ui.wait(Until.findObject(By.res(TAG_CANT_OPEN)), 60_000))
+        assertNotNull(ui.findObject(By.text(Books.DAMAGED)))
+        assertNotNull(ui.findObject(By.textContains("damaged")))
+        screenshot("library-cant-open")
+        ui.pressBack()
+        assertTrue(ui.wait(Until.gone(By.res(TAG_CANT_OPEN)), 5_000))
+        assertTrue(ui.wait(Until.gone(By.res(TAG_ADDING)), 60_000))
+
+        val books = app.library.shelf()
+        assertEquals(2, books.size)
+        val frankenstein = books.single { it.title.startsWith(Books.FRANKENSTEIN_TITLE) }
+        val algebra = books.single { it.title == Books.LINEAR_ALGEBRA_TITLE }
+        // The cover picture is decoded once into a thumbnail beside the book; a book without one has none.
+        assertTrue(frankenstein.cover!!.isFile)
+        assertEquals(File(app.books.epub(frankenstein.id).parentFile, "cover.webp"), frankenstein.cover)
+        assertNull(algebra.cover)
+        assertNotNull(frankenstein.author)
+        assertTrue("${frankenstein.words} words", frankenstein.words!! > 50_000)
+
+        // On screen, the coverless book gets a typographic cover in its own color, never a grey box.
+        val coverless = tile(Books.LINEAR_ALGEBRA_TITLE)
+        val pictured = tile(Books.FRANKENSTEIN_TITLE)
+        screenshot("library-grid")
+        val shot = Device.pixels()
+        val typeset = coverless.visibleBounds
+        // Between the cover's edge and its thin frame, low down, where no type is.
+        val ink = shot.getPixel(typeset.left + typeset.width() / 40, typeset.top + typeset.width() * 5 / 4)
+        assertClose(coverColor(algebra.id).toArgb(), ink)
+        // The picture cover is a picture: many colors, not one.
+        val picture = pictured.visibleBounds
+        val colors = (1..9).flatMap { x -> (1..9).map { y -> shot.getPixel(picture.left + picture.width() * x / 10, picture.top + picture.width() * 3 / 2 * y / 10) } }.toSet()
+        assertTrue("${colors.size} colors in the cover picture", colors.size > 20)
+        shot.recycle()
+    }
+
+    @Test
+    fun addingABookAgainOnlyBringsItToTheTop() {
+        openFromAnotherApp(Books.GEORGIA)
+        reader(Books.GEORGIA_TITLE)
+        openFromAnotherApp(Books.FRANKENSTEIN)
+        reader(Books.FRANKENSTEIN_TITLE)
+        backToLibrary()
+        assertTrue(app.library.shelf().first().title.startsWith(Books.FRANKENSTEIN_TITLE))
+
+        ui.findObject(By.res(TAG_ADD)).click()
+        Picker.pickFromDownloads(Books.GEORGIA)
+        waitFor { app.library.shelf().first().title.takeIf { it.startsWith(Books.GEORGIA_TITLE) } }
+        assertEquals(2, app.library.shelf().size)
+        assertEquals(2, app.books.ids().size)
+        screenshot("library-added-again")
+    }
+
+    @Test
+    fun backFromABookGoesToTheLibraryAndBackFromTheLibraryLeaves() {
+        openFromAnotherApp(Books.FRANKENSTEIN)
+        settled(reader(Books.FRANKENSTEIN_TITLE))
+        backToLibrary()
+        val current = ui.wait(Until.findObject(By.res(TAG_CONTINUE)), 5_000)
+        assertNotNull("No book to continue", current)
+        assertTrue(hasText(current, Books.FRANKENSTEIN_TITLE))
+        screenshot("library-continue")
+
+        ui.pressBack()
+        assertTrue("The library is still open", ui.wait(Until.gone(By.pkg(PACKAGE)), 5_000))
+    }
+
+    @Test
+    fun aBackGestureShowsTheLibraryUnderTheBookAsItGoes() {
+        openFromAnotherApp(Books.FRANKENSTEIN)
+        val view = reader(Books.FRANKENSTEIN_TITLE)
+        hideChrome(view)
+        val activity = onMain { ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).single() as ComponentActivity }
+        val back = activity.onBackPressedDispatcher
+        val x = ui.displayWidth / 3f
+        val y = ui.displayHeight / 2f
+        onMain { back.dispatchOnBackStarted(BackEventCompat(0f, y, 0f, BackEventCompat.EDGE_LEFT)) }
+        for (step in 1..10) {
+            onMain { back.dispatchOnBackProgressed(BackEventCompat(x * step / 10, y, step / 10f, BackEventCompat.EDGE_LEFT)) }
+            SystemClock.sleep(16)
+        }
+        // Held part way: the library shows around the book, which has drawn back.
+        assertTrue("The library isn't under the book", ui.wait(Until.hasObject(By.res(TAG_CONTINUE)), 5_000))
+        screenshot("back-to-library-held")
+
+        // Letting go of it goes back to the book...
+        onMain { back.dispatchOnBackCancelled() }
+        assertTrue(ui.wait(Until.gone(By.res(TAG_CONTINUE)), 5_000))
+        settled(view)
+
+        // ...and finishing it lands in the library.
+        onMain { back.dispatchOnBackStarted(BackEventCompat(0f, y, 0f, BackEventCompat.EDGE_LEFT)) }
+        onMain { back.dispatchOnBackProgressed(BackEventCompat(x, y, 1f, BackEventCompat.EDGE_LEFT)) }
+        onMain { back.onBackPressed() }
+        library()
+        assertTrue(ui.wait(Until.gone(By.res(PACKAGE, "reader")), 5_000))
+    }
+
+    @Test
+    fun aLauncherStartAfterLeavingTheLibraryResumesTheBookAtTheReadersLine() {
+        openFromAnotherApp(Books.FRANKENSTEIN)
+        val view = reader(Books.FRANKENSTEIN_TITLE)
+        onMain { view.restore(Locators.locate(view.book!!, Position(8, 2))) }
+        val here = settled(view).position
+        backToLibrary()
+        ui.pressBack()
+        assertTrue(ui.wait(Until.gone(By.pkg(PACKAGE)), 5_000))
+
+        launch()
+        val again = reader(Books.FRANKENSTEIN_TITLE)
+        assertEquals(here, settled(again).position)
+        screenshot("launcher-resumes-book")
+    }
+
+    @Test
+    fun removingABookDeletesItsFilesPlaceAndHighlights() {
+        openFromAnotherApp(Books.GEORGIA)
+        reader(Books.GEORGIA_TITLE)
+        val id = app.library.lastOpened()!!.id
+        val start = Locator(Position(0, 0, 0), "", "")
+        app.highlights.add(id, Highlight("removed-with-the-book", start, start.copy(position = Position(0, 0, 3)), "Geo"), emptyList())
+        backToLibrary()
+
+        tile(Books.GEORGIA_TITLE).longClick()
+        val sheet = ui.wait(Until.findObject(By.res(TAG_SHEET)), 5_000)
+        assertNotNull("No sheet", sheet)
+        assertTrue(hasText(sheet, Books.GEORGIA_TITLE))
+        screenshot("book-sheet")
+        ui.findObject(By.res(TAG_REMOVE)).click()
+
+        assertNotNull("The library isn't empty", ui.wait(Until.findObject(By.res(TAG_EMPTY)), 10_000))
+        waitFor { (id !in app.library && !app.books.epub(id).parentFile!!.exists()).takeIf { it } }
+        assertTrue(app.highlights.inBook(id).isEmpty())
+        assertNull(app.library.position(id))
+        screenshot("library-after-remove")
+    }
+
+    /** Goes from the book on screen to the library, with the chrome hidden so back leaves the book at once. */
+    private fun backToLibrary() {
+        val view = reader("")
+        hideChrome(view)
+        ui.pressBack()
+        library()
+        assertTrue(ui.wait(Until.gone(By.res(PACKAGE, "reader")), 5_000))
+    }
+
+    /** A book opens with its chrome up; back puts it away first, as it does for the reader. */
+    private fun hideChrome(view: ReaderView) {
+        settled(view)
+        if (ui.wait(Until.hasObject(By.res(TAG_BAR)), 3_000)) ui.pressBack()
+        assertTrue(ui.wait(Until.gone(By.res(TAG_BAR)), 5_000))
+    }
+
+    /** The grid's tile for the book titled [title]. */
+    private fun tile(title: String): UiObject2 = waitFor(5_000) {
+        ui.findObjects(By.res(TAG_BOOK)).firstOrNull { hasText(it, title) }
+    }
+
+    /** Whether [node] or something in it reads [text] at the start of a line. */
+    private fun hasText(node: UiObject2, text: String): Boolean =
+        node.text?.lines()?.any { it.startsWith(text) } == true || node.findObject(By.textStartsWith(text)) != null
+
+    private fun assertClose(expected: Int, actual: Int) {
+        val distance = abs(Color.red(expected) - Color.red(actual)) + abs(Color.green(expected) - Color.green(actual)) + abs(Color.blue(expected) - Color.blue(actual))
+        assertTrue("Color %06x isn't the cover's %06x".format(actual and 0xFFFFFF, expected and 0xFFFFFF), distance < 24)
+    }
+
+
+    private companion object {
+        const val PACKAGE = "app.quokka.reader"
+    }
+}

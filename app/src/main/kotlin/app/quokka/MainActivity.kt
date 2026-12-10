@@ -9,7 +9,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import app.quokka.reader.QuokkaScreen
 import app.quokka.reader.ReaderViewModel
 import app.quokka.reader.Screen
 

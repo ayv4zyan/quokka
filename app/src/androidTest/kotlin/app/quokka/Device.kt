@@ -1,6 +1,7 @@
 package app.quokka
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.PointF
 import android.os.Handler
@@ -20,8 +21,12 @@ import java.util.Collections
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
 import app.quokka.engine.position.Locator
+import app.quokka.library.TAG_SHELF
 import app.quokka.reader.ReaderView
 import app.quokka.reader.ReaderViewModel
 import java.io.FileInputStream
@@ -212,4 +217,42 @@ object Device {
 
     /** The colors on screen now, as a picture to sample. */
     fun pixels(): Bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot()) { "No screenshot" }
+
+    /** Starts Quokka the way the launcher does. */
+    fun launch() {
+        val context = instrumentation.targetContext
+        context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /** Waits until the library shows. */
+    fun library(): UiObject2 = ui.wait(Until.findObject(By.res(TAG_SHELF)), 10_000) ?: error("The library never showed")
+
+    /**
+     * Empties the library, as before the first start: every book, its files, its place and its
+     * highlights. A book on screen is put away first.
+     */
+    fun emptyLibrary() {
+        val app = QuokkaApp.of(instrumentation.targetContext)
+        if (resumedActivity() != null) {
+            val viewModel = viewModel()
+            onMain { viewModel.close() }
+        }
+        app.shelf.dismissCantOpen()
+        for (id in app.library.ids() + app.books.ids()) app.shelf.remove(id)
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        while (app.library.ids().isNotEmpty() || app.books.ids().isNotEmpty()) {
+            check(SystemClock.uptimeMillis() < deadline) { "The library never emptied" }
+            SystemClock.sleep(50)
+        }
+    }
+
+    /** Polls [value] until it isn't null, for up to [timeoutMs]. */
+    fun <T : Any> waitFor(timeoutMs: Long = 10_000, value: () -> T?): T {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            value()?.let { return it }
+            SystemClock.sleep(50)
+        }
+        error("Waited ${timeoutMs / 1000} s in vain")
+    }
 }

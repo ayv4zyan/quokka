@@ -11,6 +11,7 @@ import app.quokka.Device.screenshot
 import app.quokka.Device.settled
 import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
+import app.quokka.library.TAG_CANT_OPEN
 import app.quokka.reader.ReaderView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -114,10 +115,15 @@ class ReaderTest {
     @Test
     fun aDamagedFileGetsAKindExplanation() {
         openFromAnotherApp(Books.DAMAGED)
-        val message = Device.ui.wait(Until.findObject(By.textContains("damaged")), 30_000)
+        val message = Device.ui.wait(Until.findObject(By.textContains("seems to be damaged")), 30_000)
         assertNotNull("No explanation on screen", message)
         assertNotNull(Device.ui.findObject(By.text("Quokka can’t open this")))
+        // Under the name the reader knows the file by, and it doesn't join the library.
+        assertNotNull(Device.ui.findObject(By.text(Books.DAMAGED)))
+        assertTrue(app.library.shelf().none { it.title.contains("damaged") })
         screenshot("cant-open")
+        Device.ui.pressBack()
+        assertTrue(Device.ui.wait(Until.gone(By.res(TAG_CANT_OPEN)), 5_000))
     }
 
     /** Whether the screen shows some of the book's text, sampled down the middle of the screen. */

@@ -59,10 +59,10 @@ head -c 4096 /dev/urandom > "$out/damaged.epub"
 put "$out/damaged.epub" damaged.epub
 rm "$out/damaged.epub"
 
-# First start, before any book: the welcome message.
+# First start, before any book: the library's empty state.
 "$adb" shell am start -W -n "$package/app.quokka.MainActivity" >/dev/null
 sleep 2
-"$adb" exec-out screencap -p > "$out/welcome.png"
+"$adb" exec-out screencap -p > "$out/first-start.png"
 
 failed=0
 instrument() {
@@ -75,6 +75,9 @@ instrument() {
   fi
 }
 
+echo "== Library: adding through the picker, covers, back, the launcher, removing, finishing"
+instrument -e class app.quokka.LibraryStoreTest
+instrument -e class app.quokka.LibraryTest
 echo "== Reader"
 instrument -e class app.quokka.ReaderTest
 echo "== Chrome: bars, time left, the scrubber, back"
