@@ -64,7 +64,11 @@ fun Layout.drawnSelectionPath(start: Int, end: Int, path: Path) {
     }
 }
 
-/** Pixels justification adds to each space of [line]; 0 when the line isn't justified or mixes directions. */
+/**
+ * Pixels justification adds to each space of [line]; 0 when the line isn't justified or mixes
+ * directions. The line breaker may also fit a line slightly wider than the column by shrinking its
+ * spaces, and then this is negative.
+ */
 private fun Layout.addedPerSpace(line: Int): Float {
     if (justificationMode == LineBreaker.JUSTIFICATION_MODE_NONE) return 0f
     val start = getLineStart(line)
@@ -75,7 +79,7 @@ private fun Layout.addedPerSpace(line: Int): Float {
     val spaces = spacesBetween(start, visible)
     if (spaces == 0 || mixed(line)) return 0f
     val natural = abs(naturalEnd(line, visible) - getPrimaryHorizontal(start))
-    return max(0f, (width - natural) / spaces)
+    return (width - natural) / spaces
 }
 
 /**
