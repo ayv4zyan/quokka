@@ -10,6 +10,7 @@ import app.quokka.engine.model.BlockRange
 import app.quokka.engine.model.Image
 import app.quokka.engine.model.Series
 import app.quokka.engine.model.TextDirection
+import app.quokka.engine.model.TocEntry
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -114,6 +115,85 @@ class BookStructureTest {
     fun `table of contents falls back to headings`() {
         val book = epub2("<dc:title>T</dc:title>") { file("OEBPS/toc.ncx", "<ncx><navMap/></ncx>") }.convert()
         assertEquals(listOf("One", "Two"), book.toc.map { it.title })
+    }
+
+    /** The table of contents as indented titles. */
+    private fun outline(entries: List<TocEntry>, depth: Int = 0): List<String> =
+        entries.flatMap { listOf("  ".repeat(depth) + it.title) + outline(it.children, depth + 1) }
+
+    private fun flatNav(vararg links: Pair<String, String>) =
+        links.joinToString("", "<nav epub:type=\"toc\"><ol>", "</ol></nav>") { (href, title) -> "<li><a href=\"$href\">$title</a></li>" }
+
+    @Test
+    fun `a flat table of contents whose chapters restart goes under the entries that open each run`() {
+        // As Project Gutenberg's War and Peace: books and chapters are siblings, and both are h2.
+        val book = epub3(
+            "title.xhtml" to "<h1>WAR AND PEACE</h1><p>By Leo Tolstoy</p>",
+            "b1.xhtml" to """<h2 id="b">BOOK ONE: 1805</h2><h2 id="c">CHAPTER I</h2><p>Well, Prince.</p>""",
+            "b1c2.xhtml" to "<h2>CHAPTER II</h2><p>Anna Pávlovna.</p>",
+            "b2.xhtml" to """<h2 id="b">BOOK TWO: 1805</h2><h2 id="c">CHAPTER I</h2><p>In October.</p>""",
+            "b2c2.xhtml" to "<h2>CHAPTER II</h2><p>The regiment.</p>",
+            "epilogue.xhtml" to """<h2 id="b">SECOND EPILOGUE</h2><h2 id="c">CHAPTER I</h2><p>History.</p>""",
+            "license.xhtml" to "<h2>THE FULL PROJECT GUTENBERG LICENSE</h2><p>Terms.</p>",
+            nav = flatNav(
+                "title.xhtml" to "WAR AND PEACE",
+                "b1.xhtml#b" to "BOOK ONE: 1805", "b1.xhtml#c" to "CHAPTER I", "b1c2.xhtml" to "CHAPTER II",
+                "b2.xhtml#b" to "BOOK TWO: 1805", "b2.xhtml#c" to "CHAPTER I", "b2c2.xhtml" to "CHAPTER II",
+                "epilogue.xhtml#b" to "SECOND EPILOGUE", "epilogue.xhtml#c" to "CHAPTER I",
+                "license.xhtml" to "THE FULL PROJECT GUTENBERG LICENSE",
+            ),
+        ).convert()
+        assertEquals(
+            listOf(
+                "WAR AND PEACE",
+                "BOOK ONE: 1805", "  CHAPTER I", "  CHAPTER II",
+                "BOOK TWO: 1805", "  CHAPTER I", "  CHAPTER II",
+                "SECOND EPILOGUE", "  CHAPTER I",
+                "THE FULL PROJECT GUTENBERG LICENSE",
+            ),
+            outline(book.toc),
+        )
+        assertEquals(BlockRange(3, 1, 2), book.toc[2].children[0].target)
+    }
+
+    @Test
+    fun `a flat table of contents stays flat unless its chapters restart under entries that only open them`() {
+        // As Pride and Prejudice: the chapters never restart.
+        val novel = epub3(
+            "title.xhtml" to "<h1>PRIDE. and PREJUDICE</h1>",
+            "c1.xhtml" to "<h2>CHAPTER I.</h2><p>It is a truth.</p>",
+            "c2.xhtml" to "<h2>CHAPTER II.</h2><p>Mr. Bennet.</p>",
+            nav = flatNav("title.xhtml" to "PRIDE. and PREJUDICE", "c1.xhtml" to "CHAPTER I.", "c2.xhtml" to "CHAPTER II."),
+        ).convert()
+        assertEquals(listOf("PRIDE. and PREJUDICE", "CHAPTER I.", "CHAPTER II."), outline(novel.toc))
+
+        // The chapters restart, but the notes list them again after an introduction that is
+        // text of its own, not the opening of a part.
+        val notes = epub3(
+            "intro.xhtml" to "<h2>Introduction</h2><p>Why this book.</p>",
+            "c1.xhtml" to "<h2>Chapter 1</h2><p>One.</p>",
+            "c2.xhtml" to "<h2>Chapter 2</h2><p>Two.</p>",
+            "notes.xhtml" to """<h2>Notes</h2><h3 id="n1">Chapter 1</h3><p>A note.</p><h3 id="n2">Chapter 2</h3><p>A note.</p>""",
+            nav = flatNav(
+                "intro.xhtml" to "Introduction", "c1.xhtml" to "Chapter 1", "c2.xhtml" to "Chapter 2",
+                "notes.xhtml" to "Notes", "notes.xhtml#n1" to "Chapter 1", "notes.xhtml#n2" to "Chapter 2",
+            ),
+        ).convert()
+        assertEquals(listOf("Introduction", "Chapter 1", "Chapter 2", "Notes", "Chapter 1", "Chapter 2"), outline(notes.toc))
+    }
+
+    @Test
+    fun `a nested table of contents is left as it is`() {
+        val book = epub3(
+            "p1.xhtml" to """<h1>Part One</h1><h2 id="c">Chapter 1</h2><p>a</p>""",
+            "p1c2.xhtml" to "<h2>Chapter 2</h2><p>b</p>",
+            "p2.xhtml" to """<h1>Part Two</h1><h2 id="c">Chapter 1</h2><p>c</p>""",
+            nav = """<nav epub:type="toc"><ol>
+                <li><a href="p1.xhtml">Part One</a><ol><li><a href="p1.xhtml#c">Chapter 1</a></li><li><a href="p1c2.xhtml">Chapter 2</a></li></ol></li>
+                <li><a href="p2.xhtml">Part Two</a><ol><li><a href="p2.xhtml#c">Chapter 1</a></li></ol></li>
+            </ol></nav>""",
+        ).convert()
+        assertEquals(listOf("Part One", "  Chapter 1", "  Chapter 2", "Part Two", "  Chapter 1"), outline(book.toc))
     }
 
     @Test

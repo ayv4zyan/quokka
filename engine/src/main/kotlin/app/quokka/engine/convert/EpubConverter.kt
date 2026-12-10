@@ -99,7 +99,7 @@ object EpubConverter {
         // the book's own headings do better when there are more of them.
         val declaredToc = rawToc.mapNotNull { resolveToc(it, anchors, chapters, dropped) }
         val headingToc = tocFromHeadings(chapters)
-        val toc = if (declaredToc.size <= 1 && headingToc.size > maxOf(declaredToc.size, 1)) headingToc else declaredToc.ifEmpty { headingToc }
+        val toc = TocNesting.nest(if (declaredToc.size <= 1 && headingToc.size > maxOf(declaredToc.size, 1)) headingToc else declaredToc.ifEmpty { headingToc }, chapters)
         val titled = chapters.map { chapter -> chapter.copy(title = chapterTitle(chapter, toc)) }
 
         val metadata = pkg.metadata.let { metadata ->
