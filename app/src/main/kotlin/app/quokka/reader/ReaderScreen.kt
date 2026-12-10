@@ -4,7 +4,9 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,7 +66,9 @@ import app.quokka.reader.selection.SelectionSheet
 import app.quokka.reader.selection.SelectionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
 
 @Composable
 fun QuokkaScreen(viewModel: ReaderViewModel) {
@@ -97,6 +102,8 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
     val placed by highlights.placed.collectAsState()
 
     SystemBars(shown = chrome.shown)
+    // Back undoes a jump first, then hides the chrome, then leaves the book: the handler added last runs first.
+    ChromeBackHandler(chrome)
     BackHandler(enabled = jumpedAway) { view?.goBack() }
     LaunchedEffect(highlights) { highlights.load() }
     LaunchedEffect(view, placed) { view?.showHighlights(placed.marks()) }
@@ -238,6 +245,21 @@ private fun SystemBars(shown: Boolean) {
     }
     DisposableEffect(controller) {
         onDispose { controller.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+}
+
+/** Back hides open chrome, and the bar follows the back gesture down until the reader lets go or changes their mind. */
+@Composable
+private fun ChromeBackHandler(chrome: ChromeState) {
+    val scope = rememberCoroutineScope()
+    PredictiveBackHandler(enabled = chrome.shown) { progress ->
+        try {
+            progress.collect { chrome.backProgress = it.progress }
+            chrome.hide()
+        } catch (e: CancellationException) {
+            scope.launch { animate(chrome.backProgress, 0f) { value, _ -> chrome.backProgress = value } }
+            throw e
+        }
     }
 }
 

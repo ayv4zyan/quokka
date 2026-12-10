@@ -103,10 +103,14 @@ class ChromeTest {
         assertTrue(ui.wait(Until.gone(By.res(TAG_BUBBLE)), 5_000))
         screenshot("scrub-released")
 
-        // Back returns to where the reader was before the scrub.
+        // Back returns to where the reader was before the scrub, then hides the chrome, then leaves the book.
         ui.pressBack()
         assertEquals(start.position, settled(view).position)
         assertChrome(shown = true)
+        ui.pressBack()
+        assertChrome(shown = false)
+        ui.pressBack()
+        assertTrue("The book is still open", ui.wait(Until.gone(By.pkg(PACKAGE)), 5_000))
     }
 
     @Test

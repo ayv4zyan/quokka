@@ -46,6 +46,9 @@ class ChromeState(private val progress: Progress, density: Float) {
     var scrubbing by mutableIntStateOf(-1)
         private set
 
+    /** How far a back gesture that would hide the chrome has come, from 0 to 1. */
+    var backProgress by mutableFloatStateOf(0f)
+
     val sections get() = progress.contents.sections
 
     /** The place on screen when it last changed. */
@@ -72,6 +75,7 @@ class ChromeState(private val progress: Progress, density: Float) {
     }
 
     private fun show() {
+        if (visibility.shown && !shown) backProgress = 0f
         shown = visibility.shown
     }
 

@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
@@ -87,7 +88,9 @@ fun ReaderChrome(
     Box(modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
         AnimatedVisibility(
             visible = state.shown && state.ready,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .graphicsLayer { translationY = state.backProgress * size.height * BACK_SHIFT },
             enter = slideInVertically(tween(ENTER_MS, easing = EmphasizedDecelerate)) { it } + fadeIn(tween(ENTER_MS / 2)),
             exit = slideOutVertically(tween(EXIT_MS, easing = EmphasizedAccelerate)) { it } + fadeOut(tween(EXIT_MS)),
         ) {
@@ -95,7 +98,9 @@ fun ReaderChrome(
         }
         AnimatedVisibility(
             visible = (state.shown && state.ready) || state.scrubbing >= 0,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = 1f - state.backProgress * BACK_FADE },
             enter = slideInHorizontally(tween(ENTER_MS, easing = EmphasizedDecelerate)) { it / 2 } + fadeIn(tween(ENTER_MS / 2)),
             exit = slideOutHorizontally(tween(EXIT_MS, easing = EmphasizedAccelerate)) { it / 2 } + fadeOut(tween(EXIT_MS)),
         ) {
@@ -273,6 +278,10 @@ private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 private val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 private const val ENTER_MS = 350
 private const val EXIT_MS = 200
+
+/** How far a back gesture moves the bar down, as a share of its height, and fades the handle, before it lets go. */
+private const val BACK_SHIFT = 0.35f
+private const val BACK_FADE = 0.6f
 
 private const val BAR_ALPHA = 0.96f
 private val BAR_HEIGHT = 64.dp
