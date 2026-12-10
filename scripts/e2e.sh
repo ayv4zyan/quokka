@@ -75,6 +75,12 @@ echo "== Relaunch after the process is killed"
 instrument -e class app.quokka.RelaunchTest#leave -e relaunch leave
 "$adb" shell am force-stop "$package"
 instrument -e class app.quokka.RelaunchTest#returnAfterKill -e relaunch return
+echo "== Selection: a word's meaning, a sentence's actions, another language's Translate"
+instrument -e class app.quokka.SelectionTest
+echo "== Highlights survive the process being killed, and can be listed and removed"
+instrument -e class app.quokka.HighlightTest#keep -e highlights keep
+"$adb" shell am force-stop "$package"
+instrument -e class app.quokka.HighlightTest#returnAfterKill -e highlights return
 
 "$adb" pull "$remote/." "$out" >/dev/null
 echo "Screenshots: $out"

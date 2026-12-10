@@ -1,14 +1,21 @@
 package app.quokka
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.PointF
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.TypedValue
 import android.view.FrameMetrics
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.Window
 import android.view.WindowInsets
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.ViewModelProvider
 import java.util.Collections
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -16,6 +23,7 @@ import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.UiDevice
 import app.quokka.engine.position.Locator
 import app.quokka.reader.ReaderView
+import app.quokka.reader.ReaderViewModel
 import java.io.FileInputStream
 
 /**
@@ -146,4 +154,42 @@ object Device {
         val x = ui.displayWidth / 2
         ui.swipe(x, ui.displayHeight * 3 / 4, x, ui.displayHeight / 4, 8)
     }
+
+    /** The view model of the activity on screen. */
+    fun viewModel(): ReaderViewModel {
+        val activity = resumedActivity() as? ComponentActivity ?: error("No activity on screen")
+        return onMain { ViewModelProvider(activity)[ReaderViewModel::class.java] }
+    }
+
+    /** A finger held still at ([x], [y]) for twice the long-press timeout, then lifted. */
+    fun longPress(x: Float, y: Float) {
+        val down = SystemClock.uptimeMillis()
+        touch(down, MotionEvent.ACTION_DOWN, x, y)
+        SystemClock.sleep(ViewConfiguration.getLongPressTimeout() * 2L)
+        touch(down, MotionEvent.ACTION_UP, x, y)
+    }
+
+    /** A finger put down at [from], moved to [to] at a reader's pace, and lifted; [held] runs while it is still down at [to]. */
+    fun drag(from: PointF, to: PointF, held: () -> Unit = {}) {
+        val down = SystemClock.uptimeMillis()
+        touch(down, MotionEvent.ACTION_DOWN, from.x, from.y)
+        val steps = 30
+        for (step in 1..steps) {
+            SystemClock.sleep(16)
+            touch(down, MotionEvent.ACTION_MOVE, from.x + (to.x - from.x) * step / steps, from.y + (to.y - from.y) * step / steps)
+        }
+        SystemClock.sleep(300)
+        held()
+        touch(down, MotionEvent.ACTION_UP, to.x, to.y)
+    }
+
+    private fun touch(downTime: Long, action: Int, x: Float, y: Float) {
+        val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+        event.source = InputDevice.SOURCE_TOUCHSCREEN
+        check(instrumentation.uiAutomation.injectInputEvent(event, true)) { "The system refused a touch at ($x, $y)" }
+        event.recycle()
+    }
+
+    /** The colors on screen now, as a picture to sample. */
+    fun pixels(): Bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot()) { "No screenshot" }
 }

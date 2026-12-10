@@ -1,0 +1,118 @@
+package app.quokka
+
+import android.graphics.Color
+import android.graphics.PointF
+import android.graphics.Rect
+import android.os.SystemClock
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiObject2
+import app.quokka.Device.onMain
+import app.quokka.Device.settled
+import app.quokka.Device.ui
+import app.quokka.engine.model.Book
+import app.quokka.engine.model.Paragraph
+import app.quokka.engine.position.Position
+import app.quokka.engine.position.ReadingStream
+import app.quokka.reader.ReaderView
+import app.quokka.reader.selection.text
+import org.junit.Assert.assertTrue
+import java.util.regex.Pattern
+import kotlin.math.abs
+import kotlin.math.min
+
+/** Selecting text the way a reader does, with a long-press and a handle. */
+object Selecting {
+    /** [word] at characters [start] up to [end] of a paragraph, whose sentence ends with the period at [stop]. */
+    data class Found(val chapter: Int, val block: Int, val start: Int, val end: Int, val stop: Int) {
+        fun at(offset: Int) = Position(chapter, block, offset)
+    }
+
+    /**
+     * The first [word] in a paragraph past the front matter, near the paragraph's start, whose
+     * sentence ends a few lines later in the same paragraph, so both are on screen when the
+     * paragraph is at the top.
+     */
+    fun find(book: Book, word: String): Found {
+        val pattern = Regex("\\b$word\\b")
+        for (chapter in book.chapters.filter { it.linear }.drop(2)) {
+            for ((index, block) in chapter.blocks.withIndex()) {
+                val text = (block as? Paragraph)?.text?.text ?: continue
+                for (match in pattern.findAll(text)) {
+                    if (match.range.first > 120) break
+                    val stop = text.indexOf('.', match.range.last)
+                    if (stop - match.range.first in 40..150) return Found(chapter.index, index, match.range.first, match.range.last + 1, stop)
+                }
+            }
+        }
+        error("No \"$word\" with a short sentence after it in ${book.metadata.title}")
+    }
+
+    /** Puts [found]'s paragraph at the top and long-presses the middle of its word. Returns the sheet. */
+    fun longPress(view: ReaderView, found: Found): UiObject2 {
+        onMain { view.jumpTo(Position(found.chapter, found.block)) }
+        settled(view)
+        val middle = checkNotNull(onMain { view.centerOf(found.at((found.start + found.end) / 2)) }) { "The word isn't on screen" }
+        Device.longPress(middle.x, middle.y)
+        return sheet()
+    }
+
+    /** Drags the selection's end handle from the end of [found]'s word to the end of its sentence. Returns the sheet. */
+    fun dragToSentenceEnd(view: ReaderView, found: Found, held: () -> Unit = {}): UiObject2 {
+        val handle = checkNotNull(onMain { view.selectionHandles().second }) { "No end handle on screen" }
+        val from = checkNotNull(onMain { view.centerOf(found.at(found.end - 1)) })
+        val to = checkNotNull(onMain { view.centerOf(found.at(found.stop - 1)) })
+        Device.drag(handle, PointF(handle.x + to.x - from.x, handle.y + to.y - from.y), held)
+        return sheet()
+    }
+
+    /** Waits for the selection sheet to be up and still. A hidden sheet keeps its last content below the screen. */
+    fun sheet(): UiObject2 {
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        var last: Rect? = null
+        while (SystemClock.uptimeMillis() < deadline) {
+            val sheet = ui.findObject(By.res("selection-sheet"))
+            val bounds = sheet?.visibleBounds
+            if (bounds != null && shown(bounds)) {
+                if (bounds == last) return sheet
+                last = bounds
+            }
+            SystemClock.sleep(150)
+        }
+        error("The selection sheet never came up")
+    }
+
+    private fun shown(bounds: Rect) = !bounds.isEmpty && bounds.top < ui.displayHeight * 9 / 10
+
+    /** The sheet's actions, left to right. */
+    fun actions(sheet: UiObject2): List<String> = sheet.findObjects(By.res(Pattern.compile("action-.*")))
+        .sortedBy { it.visibleBounds.left }
+        .map { it.resourceName.removePrefix("action-") }
+
+    fun selectedText(view: ReaderView): String? = onMain { view.selected?.let { ReadingStream(view.book!!).text(it) } }
+
+    /**
+     * How much of a band just inside the top of the line holding [position] shows [color], from that
+     * character on. Line tops sit above the letters, so the band shows what is painted behind them.
+     */
+    fun share(view: ReaderView, position: Position, color: Int): Float {
+        val top = checkNotNull(onMain { view.lineTopOf(position) })
+        val start = checkNotNull(onMain { view.centerOf(position) })
+        val pixels = Device.pixels()
+        val xs = (start.x.toInt() until min(pixels.width - 80, start.x.toInt() + 400) step 4).toList()
+        assertTrue("No room to sample", xs.size > 10)
+        return xs.count { close(pixels.getPixel(it, top + 4), color) } / xs.size.toFloat()
+    }
+
+    private fun close(a: Int, b: Int) = abs(Color.red(a) - Color.red(b)) + abs(Color.green(a) - Color.green(b)) + abs(Color.blue(a) - Color.blue(b)) < 24
+
+    /** Waits until the selection sheet has slid away. */
+    fun sheetGone() {
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            val bounds = ui.findObject(By.res("selection-sheet"))?.visibleBounds
+            if (bounds == null || !shown(bounds)) return
+            SystemClock.sleep(100)
+        }
+        error("The selection sheet stayed up")
+    }
+}

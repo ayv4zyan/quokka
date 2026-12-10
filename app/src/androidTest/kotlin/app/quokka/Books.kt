@@ -9,6 +9,10 @@ object Books {
     const val GEORGIA = "georgia-cfi.epub"
     const val GEORGIA_TITLE = "Georgia"
 
+    /** A French guide to wines, with no definitions to look up. */
+    const val FRENCH = "GhV-oeb-page.epub"
+    const val FRENCH_TITLE = "Guide Hachette"
+
     /** Not a book at all: bytes that only claim to be an EPUB. */
     const val DAMAGED = "damaged.epub"
 }
