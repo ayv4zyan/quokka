@@ -28,6 +28,7 @@ class Dictionary(data: ByteBuffer) {
     private val buffer: ByteBuffer = data.slice().order(ByteOrder.BIG_ENDIAN)
     private val keyCount: Int
     private val keyTable: Int
+    private val tokenTable: Int
 
     init {
         require(buffer.capacity() >= Format.HEADER_SIZE && buffer.getInt(0) == Format.MAGIC) { "Not a Quokka dictionary" }
@@ -35,6 +36,7 @@ class Dictionary(data: ByteBuffer) {
         require(version == Format.VERSION) { "Dictionary format $version, expected ${Format.VERSION}" }
         keyCount = buffer.getInt(8)
         keyTable = buffer.getInt(12)
+        tokenTable = buffer.getInt(16)
     }
 
     /**
@@ -90,23 +92,22 @@ class Dictionary(data: ByteBuffer) {
     private fun entry(offset: Int, mask: Int): DictionaryEntry {
         val cursor = Cursor(offset)
         val headword = string(cursor.varint())
-        val spelling = spellingOf(headword)
         val senses = ArrayList<Sense>()
         repeat(cursor.varint()) {
             val partOfSpeech = partOfSpeech(cursor.byte())
             repeat(cursor.varint()) {
                 val synset = cursor.varint()
-                if (mask and partOfSpeech.bit != 0) senses += sense(partOfSpeech, synset, spelling)
+                if (mask and partOfSpeech.bit != 0) senses += sense(partOfSpeech, synset, headword)
             }
         }
         return DictionaryEntry(headword, senses)
     }
 
-    private fun sense(partOfSpeech: PartOfSpeech, offset: Int, headwordSpelling: String): Sense {
+    private fun sense(partOfSpeech: PartOfSpeech, offset: Int, headword: String): Sense {
         val cursor = Cursor(offset)
-        val definition = cursor.string()
-        val examples = List(cursor.varint()) { cursor.string() }
-        val synonyms = List(cursor.varint()) { string(cursor.varint()) }.filter { spellingOf(it) != headwordSpelling }
+        val definition = cursor.text()
+        val examples = List(cursor.varint()) { cursor.text() }
+        val synonyms = List(cursor.varint()) { string(cursor.varint()) }.filterNot { sameSpelling(it, headword) }
         return Sense(partOfSpeech, definition, examples, synonyms)
     }
 
@@ -178,6 +179,25 @@ class Dictionary(data: ByteBuffer) {
             position += length
             return String(ByteArray(length) { buffer.get(start + it) }, Charsets.UTF_8)
         }
+
+        fun text(): String {
+            val count = varint()
+            val starts = IntArray(count)
+            val ends = IntArray(count)
+            var length = 0
+            for (i in 0 until count) {
+                val entry = tokenTable + 4 * varint()
+                starts[i] = buffer.getInt(entry)
+                ends[i] = buffer.getInt(entry + 4)
+                length += ends[i] - starts[i]
+            }
+            val bytes = ByteArray(length)
+            var at = 0
+            for (i in 0 until count) {
+                for (byte in starts[i] until ends[i]) bytes[at++] = buffer.get(byte)
+            }
+            return String(bytes, Charsets.UTF_8)
+        }
     }
 
     private class Record(val headwords: List<Headword>, val inflections: List<Inflection>)
@@ -209,6 +229,15 @@ class Dictionary(data: ByteBuffer) {
             text.length != headword.length || headword.indices.all { !headword[it].isUpperCase() || text[it].isUpperCase() }
 
         /** Spellings that differ only in case, spaces or hyphens are the same word, not synonyms. */
-        fun spellingOf(text: String): String = keyOf(text).filterNot { it == ' ' || it == '-' }
+        fun sameSpelling(a: String, b: String): Boolean {
+            var i = 0
+            var j = 0
+            while (true) {
+                while (i < a.length && (a[i] == ' ' || a[i] == '-')) i++
+                while (j < b.length && (b[j] == ' ' || b[j] == '-')) j++
+                if (i == a.length || j == b.length) return i == a.length && j == b.length
+                if (a[i++].lowercaseChar() != b[j++].lowercaseChar()) return false
+            }
+        }
     }
 }

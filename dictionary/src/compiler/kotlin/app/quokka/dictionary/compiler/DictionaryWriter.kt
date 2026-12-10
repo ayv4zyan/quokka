@@ -12,8 +12,19 @@ internal fun writeDictionary(wordNet: WordNet): ByteArray {
     val headwords = headwords(wordNet)
     val keys = keys(wordNet, headwords)
     val writtenForms = wordNet.entries.mapValues { it.value.writtenForm }
+    val codebook = Codebook(wordNet.synsets.values.flatMap { listOf(it.definition) + it.examples })
     val out = Output()
     out.write(ByteArray(Format.HEADER_SIZE))
+
+    val tokens = codebook.tokens.map { it.toByteArray(Charsets.UTF_8) }
+    val tokenStarts = IntArray(tokens.size + 1)
+    for ((index, token) in tokens.withIndex()) {
+        tokenStarts[index] = out.size()
+        out.write(token)
+    }
+    tokenStarts[tokens.size] = out.size()
+    val tokenTable = out.size()
+    out.ints(tokenStarts)
 
     val strings = HashMap<String, Int>()
     for (string in keys.keys + headwords.keys) {
@@ -26,9 +37,9 @@ internal fun writeDictionary(wordNet: WordNet): ByteArray {
     val synsets = HashMap<String, Int>()
     for ((id, synset) in wordNet.synsets) {
         synsets[id] = out.size()
-        out.string(synset.definition)
+        out.text(codebook, synset.definition)
         out.varint(synset.examples.size)
-        synset.examples.forEach(out::string)
+        for (example in synset.examples) out.text(codebook, example)
         out.varint(synset.members.size)
         for (member in synset.members) out.varint(strings.getValue(checkNotNull(writtenForms[member]) { "$id lists unknown member $member" }))
     }
@@ -58,12 +69,10 @@ internal fun writeDictionary(wordNet: WordNet): ByteArray {
     }
 
     val keyTable = out.size()
-    val table = ByteBuffer.allocate(4 * records.size)
-    records.forEach(table::putInt)
-    out.write(table.array())
+    out.ints(records)
 
     val bytes = out.toByteArray()
-    ByteBuffer.wrap(bytes).putInt(Format.MAGIC).putInt(Format.VERSION).putInt(records.size).putInt(keyTable)
+    ByteBuffer.wrap(bytes).putInt(Format.MAGIC).putInt(Format.VERSION).putInt(records.size).putInt(keyTable).putInt(tokenTable)
     return bytes
 }
 
@@ -107,7 +116,39 @@ private fun compareUnsigned(a: ByteArray, b: ByteArray): Int {
     return a.size - b.size
 }
 
+/** Definition and example text as tokens, numbered from the most frequent so common words take one byte. */
+private class Codebook(texts: List<String>) {
+    val tokens: List<String>
+    private val indices: Map<String, Int>
+
+    init {
+        val counts = texts.flatMap(::tokenize).groupingBy { it }.eachCount()
+        tokens = counts.keys.sortedWith(compareByDescending<String> { counts.getValue(it) }.thenBy { it })
+        indices = tokens.withIndex().associate { (index, token) -> token to index }
+    }
+
+    fun encode(text: String): List<Int> = tokenize(text).map(indices::getValue)
+
+    private companion object {
+        val TOKEN = Regex("""\p{L}+ ?|.""", RegexOption.DOT_MATCHES_ALL)
+
+        fun tokenize(text: String): List<String> = TOKEN.findAll(text).map { it.value }.toList()
+    }
+}
+
 private class Output : ByteArrayOutputStream(1 shl 24) {
+    fun ints(values: IntArray) {
+        val buffer = ByteBuffer.allocate(4 * values.size)
+        values.forEach(buffer::putInt)
+        write(buffer.array())
+    }
+
+    fun text(codebook: Codebook, value: String) {
+        val tokens = codebook.encode(value)
+        varint(tokens.size)
+        tokens.forEach(::varint)
+    }
+
     fun varint(value: Int) {
         var rest = value
         while (rest >= 0x80) {
