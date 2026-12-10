@@ -16,6 +16,8 @@ and this document gets fixed.
 | Minimum Android version | Android 13 (API 33) | Modern text APIs, predictive back, Material You. Raise it whenever a newer API makes the reading experience better. |
 | Supported books | Reflowable, DRM-free EPUB 2 and EPUB 3 | Fixed-layout books are inherently paged, and DRM books are not the reader's own files. Both get a friendly message, never a crash or a broken view. |
 | Dictionary | Open English WordNet 2025+ (CC BY 4.0), compiled at build time into one asset the app memory-maps | Principle 7 needs English definitions offline and at once. OEWN is the maintained successor to Princeton WordNet. A lookup reads only the senses it returns, so nothing loads at startup. |
+| Typefaces | Literata (default), Fira Sans and Andika, all SIL Open Font License 1.1, bundled and built by `fonts/build.py` from pinned google/fonts files | Three real choices: a book serif made for screens, a clean humanist sans, a face made to be legible. Each has real italics, bolds and small capitals in Latin and Cyrillic; Literata and Fira Sans have Greek too. Atkinson Hyperlegible Next was the legible candidate but has no Cyrillic. Each face is sized so its lowercase is as tall as Literata's. |
+| Light and dark | The reader's theme is the app's night mode, set with `UiModeManager.setApplicationNightMode`; the activity handles `uiMode` changes itself | The system then draws the splash screen and the window in the reader's theme, and a change re-sets the page in place, at the same line. |
 
 ## The rule for what we build ourselves
 
