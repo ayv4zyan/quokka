@@ -38,6 +38,7 @@ import app.quokka.library.TAG_SHEET
 import app.quokka.library.coverColor
 import app.quokka.reader.ReaderView
 import app.quokka.reader.chrome.TAG_BAR
+import app.quokka.reader.chrome.TAG_TIME_LEFT
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -244,6 +245,10 @@ class LibraryTest {
         settled(view)
         screenshot("finish-card")
         waitFor { app.library.shelf().single { it.id == id }.finished.takeIf { it } }
+        // At the end there is no time left: the bar says the book is finished.
+        if (!ui.hasObject(By.res(TAG_BAR))) ui.click(ui.displayWidth / 2, ui.displayHeight / 4)
+        assertEquals("Book finished", ui.wait(Until.findObject(By.res(TAG_TIME_LEFT)), 5_000).text)
+        screenshot("finish-card-bar")
 
         // The card is the end of the scroll: pulling past it stretches the page, as at the end of any list.
         val from = android.graphics.PointF(ui.displayWidth / 2f, ui.displayHeight * 0.7f)

@@ -175,6 +175,21 @@ class ChromeTest {
     }
 
     @Test
+    fun withTheChromeHiddenOneBackSwipeFromTheEdgeLeavesTheBook() {
+        openAt(Position(8, 2))
+        flingForward()
+        assertChrome(shown = false)
+        // The gesture handle stays over the text while the status bar is away.
+        assertTrue("The navigation bar hid", Device.activity().let { activity -> onMain { activity.window.decorView.rootWindowInsets.isVisible(android.view.WindowInsets.Type.navigationBars()) } })
+        screenshot("bars-hidden")
+        // A real back gesture: a finger from the very left edge toward the middle, through the system's gesture navigation.
+        val y = ui.displayHeight / 2
+        ui.swipe(0, y, ui.displayWidth * 2 / 3, y, 30)
+        Device.library()
+        assertTrue("One swipe didn't leave the book", ui.wait(Until.gone(By.res(PACKAGE, "reader")), 5_000))
+    }
+
+    @Test
     fun leavingTheReaderBringsTheSystemBarsBack() {
         openAt(Position(8, 2))
         flingForward()

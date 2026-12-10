@@ -52,6 +52,7 @@ import app.quokka.reader.selection.TextSelection
 import app.quokka.reader.selection.caret
 import app.quokka.reader.viewport.BlockSource
 import app.quokka.reader.viewport.Viewport
+import app.quokka.style.Face
 import app.quokka.style.FaceFonts
 import java.util.Locale
 import kotlin.math.abs
@@ -116,6 +117,9 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     /** Body text size in scale-independent pixels; a pinch changes it. */
     var textSizeSp = DEFAULT_TEXT_SIZE
         private set
+
+    /** The face the text is set in. */
+    internal val face: Face get() = fonts.face
 
     private class Session(val stream: ReadingStream, val pictures: Pictures, val cache: LayoutCache, var finish: FinishCard) {
         val viewport = Viewport(stream, BlockSource { cache.get(it) })

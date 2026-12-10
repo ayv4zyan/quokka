@@ -13,6 +13,7 @@ import app.quokka.Device.screenshot
 import app.quokka.Device.settled
 import app.quokka.engine.position.Position
 import app.quokka.reader.ReentryMark
+import app.quokka.reader.layout.Typography
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -73,7 +74,7 @@ class RelaunchTest {
     /** Pixels of the accent color in the left margin beside the line from [top], [height] pixels tall. */
     private fun markPixels(top: Int, height: Int): Int {
         val context = Device.instrumentation.targetContext
-        val accent = context.getColor(android.R.color.system_accent1_600)
+        val accent = Typography.Colors.of(context).accent
         val margin = (24 * context.resources.displayMetrics.density).toInt()
         val shot = Device.instrumentation.uiAutomation.takeScreenshot()
         var count = 0
