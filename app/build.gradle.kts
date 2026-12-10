@@ -3,6 +3,16 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+/** The asset name the app opens the dictionary by. */
+val DICTIONARY_ASSET = "dictionary.bin"
+
+// The dictionary file that :dictionary compiles from Open English WordNet.
+val dictionary = configurations.dependencyScope("dictionary")
+val dictionaryFile = configurations.resolvable("dictionaryFile") {
+    extendsFrom(dictionary.get())
+    attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class.java, "quokka-dictionary"))
+}
+
 android {
     namespace = "app.quokka"
     compileSdk {
@@ -41,6 +51,11 @@ android {
         resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/LICENSE*", "META-INF/NOTICE*")
     }
 
+    androidResources {
+        // The app memory-maps the dictionary, which only works on an uncompressed asset.
+        noCompress += DICTIONARY_ASSET
+    }
+
     lint {
         warningsAsErrors = false
         abortOnError = true
@@ -70,8 +85,39 @@ dependencies {
     androidTestImplementation(libs.test.core)
     androidTestImplementation(libs.test.ext.junit)
     androidTestImplementation(libs.uiautomator)
+    "dictionary"(project(":dictionary"))
 }
 
 tasks.withType<Test> {
     useJUnitPlatform()
+}
+
+/** Copies the compiled dictionary into a generated assets directory. */
+abstract class DictionaryAsset : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val dictionary: ConfigurableFileCollection
+
+    @get:Input
+    abstract val assetName: Property<String>
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val directory = assets.get().asFile
+        directory.deleteRecursively()
+        dictionary.singleFile.copyTo(File(directory, assetName.get()))
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val asset = tasks.register<DictionaryAsset>("${variant.name}DictionaryAsset") {
+            dictionary.from(dictionaryFile)
+            assetName.set(DICTIONARY_ASSET)
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(asset, DictionaryAsset::assets)
+    }
 }

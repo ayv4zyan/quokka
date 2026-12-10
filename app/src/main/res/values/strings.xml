@@ -15,4 +15,5 @@
     <string name="problem_not_epub">This file isn’t an EPUB book. Quokka reads books in the EPUB format.</string>
     <string name="problem_unreadable">Quokka couldn’t read this file. Try opening it again from where you found it.</string>
     <string name="back_to_book">Back to %1$s</string>
+    <string name="dictionary_attribution">Definitions from Open English WordNet 2025+ (https://en-word.net), copyright 2019-present the Open English WordNet team, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Open English WordNet is based on Princeton WordNet 3.1, copyright 2011 Princeton University. Quokka converts the data to its own format.</string>
 </resources>
