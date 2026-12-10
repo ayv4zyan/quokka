@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.core.database.sqlite.transaction
 import app.quokka.engine.position.Locator
 import app.quokka.engine.position.Position
 
@@ -31,14 +32,9 @@ class Highlights(private val database: SQLiteOpenHelper) {
 
     /** Stores [highlight] in book [bookId] in place of the highlights [replaced], all at once. */
     fun add(bookId: String, highlight: Highlight, replaced: Collection<String>) {
-        val db = database.writableDatabase
-        db.beginTransaction()
-        try {
-            for (id in replaced) db.delete(TABLE, "id = ?", arrayOf(id))
-            db.insertOrThrow(TABLE, null, highlight.values(bookId))
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+        database.writableDatabase.transaction {
+            for (id in replaced) delete(TABLE, "id = ?", arrayOf(id))
+            insertOrThrow(TABLE, null, highlight.values(bookId))
         }
     }
 

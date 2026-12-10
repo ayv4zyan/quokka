@@ -9,6 +9,7 @@ import android.graphics.drawable.Drawable
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.Magnifier
+import androidx.core.graphics.withSave
 import app.quokka.engine.position.ReadingStream
 import app.quokka.reader.layout.BlockLayout
 import app.quokka.reader.layout.Typography
@@ -322,7 +323,10 @@ internal class TextSelection(
         }
         if (!markOutline.isEmpty) {
             markPaint.color = colors.highlight
-            canvas.withClip({ if (!selectionOutline.isEmpty) clipOutPath(selectionOutline) }) { drawPath(markOutline, markPaint) }
+            canvas.withSave {
+                if (!selectionOutline.isEmpty) clipOutPath(selectionOutline)
+                drawPath(markOutline, markPaint)
+            }
         }
         if (range == null) return
         selectionPaint.color = colors.selection
@@ -331,12 +335,6 @@ internal class TextSelection(
         if (index == range.end.index) endCaret = pieces.caret(range.end.offset, end = true)?.onScreen(top)
     }
 
-    private inline fun Canvas.withClip(clip: Canvas.() -> Unit, draw: Canvas.() -> Unit) {
-        val saved = save()
-        clip()
-        draw()
-        restoreToCount(saved)
-    }
 
     /** Draws the handles at the selection's ends that the last frame showed. */
     fun drawHandles(canvas: Canvas) {

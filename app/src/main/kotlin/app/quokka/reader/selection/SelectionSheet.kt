@@ -1,6 +1,7 @@
 package app.quokka.reader.selection
 
 import android.content.Context
+import android.content.res.Resources
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -51,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -98,6 +100,7 @@ fun SelectionSheet(
     body: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val iconSize = with(LocalDensity.current) { 24.dp.roundToPx() }
     val content by produceState<SheetContent?>(null, selection) {
         value = null
@@ -112,7 +115,7 @@ fun SelectionSheet(
                 Action.HIGHLIGHT -> onHighlight(sheet.selection.range)
                 Action.REMOVE_HIGHLIGHT -> sheet.selection.highlight?.let(onRemoveHighlight)
                 Action.COPY -> TextApps.copy(context, book.book.metadata.title, text)
-                Action.SHARE -> TextApps.share(context, context.getString(R.string.shared_from, text, source(context, book)), book.book.metadata.title)
+                Action.SHARE -> TextApps.share(context, resources.getString(R.string.shared_from, text, source(resources, book)), book.book.metadata.title)
                 Action.TRANSLATE -> sheet.apps.translate(context, text)
             }
             onDone()
@@ -137,10 +140,10 @@ private fun sheetContent(context: Context, selection: SelectionState.Settled, ic
 }
 
 /** The book a shared passage comes from: its title, and its author when it names one. */
-private fun source(context: Context, book: OpenBook): String {
+private fun source(resources: Resources, book: OpenBook): String {
     val metadata = book.book.metadata
     val author = metadata.authors.firstOrNull()?.name ?: return metadata.title
-    return context.getString(R.string.book_by, metadata.title, author)
+    return resources.getString(R.string.book_by, metadata.title, author)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
