@@ -1,4 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Quokka</string>
+
+    <string name="welcome_title">Welcome to Quokka</string>
+    <string name="welcome_body">To start reading, open an EPUB book from Files or from any app, like your browser’s downloads or a chat.</string>
+
+    <string name="opening">Opening your book…</string>
+
+    <string name="problem_title">Quokka can’t open this</string>
+    <string name="problem_fixed_layout">This book is made of fixed pages, like a comic or a picture book. Quokka reads books whose text flows to fit your screen, so it can’t show this one well.</string>
+    <string name="problem_drm">This book is locked with DRM by the store that sold it, so it only opens in that store’s app. Quokka reads DRM-free books, the kind that are yours to keep.</string>
+    <string name="problem_damaged">This book seems to be damaged, so Quokka can’t read it. Downloading it again often helps.</string>
+    <string name="problem_empty">This book has no text in it, so there’s nothing to read.</string>
+    <string name="problem_not_epub">This file isn’t an EPUB book. Quokka reads books in the EPUB format.</string>
+    <string name="problem_unreadable">Quokka couldn’t read this file. Try opening it again from where you found it.</string>
+    <string name="back_to_book">Back to %1$s</string>
 </resources>

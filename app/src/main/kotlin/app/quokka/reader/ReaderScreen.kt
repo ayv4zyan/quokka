@@ -1,0 +1,142 @@
+package app.quokka.reader
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.quokka.QuokkaApp
+import app.quokka.R
+import app.quokka.engine.model.BlockRange
+import app.quokka.engine.model.Stream
+import app.quokka.engine.position.Position
+import app.quokka.library.OpenBook
+import kotlinx.coroutines.delay
+
+@Composable
+fun QuokkaScreen(viewModel: ReaderViewModel) {
+    MaterialTheme(colorScheme = dynamicLightColorScheme(LocalContext.current)) {
+        when (val screen = viewModel.screen.collectAsState().value) {
+            Screen.Starting -> Unit
+            Screen.Welcome -> Message(stringResource(R.string.welcome_title), stringResource(R.string.welcome_body))
+            Screen.Opening -> Opening()
+            is Screen.Reading -> key(screen.book.id) { Reader(screen.book, viewModel) }
+            is Screen.CantOpen -> Message(stringResource(R.string.problem_title), stringResource(screen.problem.message)) {
+                screen.lastBook?.let { last ->
+                    TextButton(onClick = viewModel::openLast) { Text(stringResource(R.string.back_to_book, last.title)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
+    val context = LocalContext.current
+    val app = QuokkaApp.of(context)
+    var view by remember { mutableStateOf<ReaderView?>(null) }
+    var jumpedAway by remember { mutableStateOf(false) }
+    BackHandler(enabled = jumpedAway) { view?.goBack() }
+
+    AndroidView(
+        factory = { viewContext ->
+            ReaderView(viewContext).apply {
+                id = R.id.reader
+                listener = object : ReaderView.Listener {
+                    override fun onExternalLink(url: String) {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+                        } catch (_: ActivityNotFoundException) {
+                            // No app on this phone opens this kind of link; the tap does nothing.
+                        }
+                    }
+
+                    override fun onNote(target: BlockRange) {
+                        if (target.stream == Stream.MAIN) jumpTo(Position(target.chapter, target.start))
+                    }
+
+                    override fun onPicture(source: String) = Unit
+
+                    override fun onTextSizeChanged(sizeSp: Float) {
+                        app.textSizeSp = sizeSp
+                    }
+
+                    override fun onBackStackChanged(canGoBack: Boolean) {
+                        jumpedAway = canGoBack
+                    }
+                }
+                open(book.stream, book.archive, viewModel.resumeAt, app.textSizeSp)
+                view = this
+            }
+        },
+        onRelease = { released ->
+            released.currentLocator()?.let { viewModel.save(book.id, it) }
+            released.close()
+        },
+        modifier = Modifier.fillMaxSize(),
+    )
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, view) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) view?.currentLocator()?.let { viewModel.save(book.id, it) }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+}
+
+/** Shown only if opening takes long enough to notice. */
+@Composable
+private fun Opening() {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(400)
+        visible = true
+    }
+    AnimatedVisibility(visible, enter = fadeIn()) {
+        Message(title = null, body = stringResource(R.string.opening))
+    }
+}
+
+@Composable
+private fun Message(title: String?, body: String, action: @Composable () -> Unit = {}) {
+    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 420.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (title != null) Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface)
+            Text(body, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            action()
+        }
+    }
+}
