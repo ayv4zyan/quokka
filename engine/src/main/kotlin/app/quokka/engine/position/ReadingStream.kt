@@ -1,0 +1,72 @@
+package app.quokka.engine.position
+
+import app.quokka.engine.model.Block
+import app.quokka.engine.model.Book
+
+/**
+ * What the reader scrolls through: the blocks of every linear chapter, in order, as one sequence.
+ * A stream index addresses one block. Non-linear chapters are not in the stream; only links
+ * reach them.
+ *
+ * A book that marks every chapter non-linear would have nothing to scroll, so then every chapter
+ * is in the stream.
+ */
+class ReadingStream(val book: Book) {
+    /** Book chapter index of each chapter in the stream, in reading order. */
+    private val chapters: IntArray
+
+    /** Stream index of each stream chapter's first block, plus the stream size at the end. */
+    private val starts: IntArray
+
+    init {
+        val linear = book.chapters.filter { it.linear }.ifEmpty { book.chapters }
+        chapters = IntArray(linear.size) { linear[it].index }
+        starts = IntArray(linear.size + 1)
+        for (i in linear.indices) starts[i + 1] = starts[i] + linear[i].blocks.size
+    }
+
+    val size: Int get() = starts.last()
+
+    fun block(index: Int): Block = book.chapters[chapter(index)].blocks[index - starts[segment(index)]]
+
+    /** The book chapter that stream block [index] belongs to. */
+    fun chapter(index: Int): Int = chapters[segment(index)]
+
+    /** True for the first block of a chapter other than the first one. */
+    fun startsChapter(index: Int): Boolean = index > 0 && starts[segment(index)] == index
+
+    /** The engine position of character [offset] in stream block [index]. */
+    fun position(index: Int, offset: Int = 0): Position {
+        val segment = segment(index)
+        return Position(chapters[segment], index - starts[segment], offset)
+    }
+
+    /** The stream index of block [block] in chapter [chapter], or null when that chapter isn't in the stream. */
+    fun indexOf(chapter: Int, block: Int): Int? {
+        val segment = chapters.indexOf(chapter)
+        if (segment < 0) return null
+        val count = starts[segment + 1] - starts[segment]
+        return starts[segment] + block.coerceIn(0, count - 1)
+    }
+
+    /**
+     * The stream index for [position]. A position in a chapter outside the stream lands on the
+     * first block of the next chapter in the stream, or on the last block when none follows.
+     */
+    fun indexAtOrAfter(position: Position): Int {
+        indexOf(position.chapter, position.block)?.let { return it }
+        val segment = chapters.indexOfFirst { it > position.chapter }
+        return if (segment < 0) size - 1 else starts[segment]
+    }
+
+    private fun segment(index: Int): Int {
+        require(index in 0 until size) { "Stream index $index outside 0 until $size" }
+        var low = 0
+        var high = chapters.size - 1
+        while (low < high) {
+            val mid = (low + high + 1) ushr 1
+            if (starts[mid] <= index) low = mid else high = mid - 1
+        }
+        return low
+    }
+}
