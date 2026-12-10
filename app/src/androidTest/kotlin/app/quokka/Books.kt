@@ -5,6 +5,10 @@ object Books {
     const val FRANKENSTEIN = "pg84.epub3.epub"
     const val FRANKENSTEIN_TITLE = "Frankenstein"
 
+    /** War and Peace, whose chapters restart in each of its fifteen books. */
+    const val WAR_AND_PEACE = "pg2600.epub3.epub"
+    const val WAR_AND_PEACE_TITLE = "War and Peace"
+
     /** An IDPF sample with pictures, a table and footnotes. */
     const val GEORGIA = "georgia-cfi.epub"
     const val GEORGIA_TITLE = "Georgia"
