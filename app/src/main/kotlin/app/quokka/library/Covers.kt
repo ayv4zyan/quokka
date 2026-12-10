@@ -78,7 +78,8 @@ private fun PictureCover(file: File, book: Shelved) {
             // Within reason: an odd banner or sliver is cropped toward a book's shape rather than shown as a strip.
             val aspect = (shown.image.width.toFloat() / shown.image.height).coerceIn(NARROWEST_COVER, WIDEST_COVER)
             Bound(Modifier.aspectRatio(aspect).graphicsLayer { this.alpha = alpha }) {
-                Image(shown.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                // A picture with see-through parts was made for a white page: it stands on paper, so its ink shows in the dark too.
+                Image(shown.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().background(PAPER))
             }
         }
     }

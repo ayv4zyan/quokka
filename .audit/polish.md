@@ -22,5 +22,5 @@ named in brackets owns it.
   one swipe.
 - [U7, done] At the finish card the bar still says "1 min left in chapter"; at the end of the book
   it should say the book is finished.
-- [U10b] Covers with transparent backgrounds vanish in the dark library (georgia-cfi).
+- [U10b, done] Covers with transparent backgrounds vanish in the dark library (georgia-cfi).
   Draw covers on a paper-colored backing.

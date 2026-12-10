@@ -39,6 +39,7 @@ import app.quokka.library.coverColor
 import app.quokka.reader.ReaderView
 import app.quokka.reader.chrome.TAG_BAR
 import app.quokka.reader.chrome.TAG_TIME_LEFT
+import app.quokka.style.Theme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -213,6 +214,28 @@ class LibraryTest {
         assertTrue(app.highlights.inBook(id).isEmpty())
         assertNull(app.library.position(id))
         screenshot("library-after-remove")
+    }
+
+    @Test
+    fun aSeeThroughCoverStandsOnPaperInTheDark() {
+        // Georgia's cover is black type on a see-through picture, made for a white page.
+        onMain { app.style.choose(Theme.DARK) }
+        try {
+            openFromAnotherApp(Books.GEORGIA)
+            reader(Books.GEORGIA_TITLE)
+            backToLibrary()
+            val tile = tile(Books.GEORGIA_TITLE).visibleBounds
+            SystemClock.sleep(600)
+            screenshot("library-dark-see-through-cover")
+            // The picture is wider than a book, so it stands in the bottom of the cover's place, two thirds of it.
+            val shot = Device.pixels()
+            val light = (1..9).flatMap { x -> (1..9).map { y -> shot.getPixel(tile.left + tile.width() * x / 10, tile.top + tile.width() / 2 + tile.width() * y / 10) } }
+                .count { Color.red(it) + Color.green(it) + Color.blue(it) > 3 * 200 }
+            shot.recycle()
+            assertTrue("Only $light of 81 points of the cover are paper", light > 60)
+        } finally {
+            onMain { app.style.choose(Theme.AUTO) }
+        }
     }
 
     @Test
