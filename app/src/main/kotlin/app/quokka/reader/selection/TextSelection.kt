@@ -140,7 +140,7 @@ internal class TextSelection(
     }
 
     /** Selects [range] at rest, and tells the sheet. */
-    private fun select(range: TextRange) {
+    fun select(range: TextRange) {
         endDrag()
         this.range = range
         view.invalidate()

@@ -253,7 +253,7 @@ class PassageView(
             is Tap.Web -> listener?.onExternalLink(tap.url)
             is Tap.Picture -> listener?.onPicture(OpenPicture(Viewable.Pixels(tap.picture), tap.alt, inWindow(tap.bounds, index)))
             is Tap.Table -> {
-                val wide = checkNotNull(factory).drawWide(tap.table)
+                val wide = checkNotNull(factory).drawWide(index, tap.table)
                 listener?.onPicture(OpenPicture(Viewable.Drawing(wide), tap.table.plainText(), inWindow(tap.bounds, index)))
             }
             // A note's passage ends with its text, never with the book's finish card.

@@ -65,6 +65,11 @@
 
     <string name="library">Library</string>
     <string name="scrubber">Place in the book</string>
+    <!-- What TalkBack says a double tap on a picture or a table does: "Double-tap to view full screen". -->
+    <string name="access_open_full_screen">view full screen</string>
+    <!-- What TalkBack says a double tap and hold on text does. -->
+    <string name="access_select">select</string>
+    <string name="access_table">Table</string>
     <string name="duration_minutes">%1$d min</string>
     <string name="duration_hours">%1$d h</string>
     <string name="duration_hours_minutes">%1$d h %2$d min</string>

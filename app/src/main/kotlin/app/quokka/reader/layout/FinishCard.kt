@@ -117,6 +117,16 @@ class FinishCard(private val view: View, title: String, colors: Typography.Color
         /** The button back to the library, in pixels from the block's top. */
         val buttonBounds get() = Rect(buttonLeft, buttonTop, buttonLeft + buttonWidth, buttonTop + buttonHeight)
 
+        /** The message, then the button; the quokka is decoration. */
+        val readables: List<Readable>
+            get() {
+                val piece = TextPiece(text, textLeft.toFloat(), messageTop, 0, justified = false)
+                return listOf(
+                    Readable.Text(piece.bounds(), piece, selectable = false),
+                    Readable.Button(buttonBounds, label, Tap.Library(buttonWidth / 2f, buttonHeight / 2f)),
+                )
+            }
+
         fun draw(canvas: Canvas, top: Float) {
             art.setBounds(0, 0, artSize, artSize)
             canvas.withTranslation(artLeft.toFloat(), top + artTop) { art.draw(this) }

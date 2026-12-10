@@ -23,6 +23,7 @@ import android.widget.EdgeEffect
 import android.widget.OverScroller
 import androidx.core.graphics.withRotation
 import androidx.core.graphics.withTranslation
+import androidx.core.view.ViewCompat
 import app.quokka.engine.epub.EpubArchive
 import app.quokka.engine.model.BlockRange
 import app.quokka.engine.model.Book
@@ -33,9 +34,13 @@ import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
 import app.quokka.engine.position.excerptFor
+import app.quokka.reader.access.ReadingAccess
+import app.quokka.reader.access.ReadingSurface
 import app.quokka.reader.layout.BlockFactory
 import app.quokka.reader.layout.FinishCard
 import app.quokka.reader.layout.LayoutCache
+import app.quokka.reader.layout.LinkFollower
+import app.quokka.reader.layout.LinkSpan
 import app.quokka.reader.layout.Pictures
 import app.quokka.reader.layout.Tap
 import app.quokka.reader.layout.Typography
@@ -50,6 +55,7 @@ import app.quokka.reader.selection.TextPoint
 import app.quokka.reader.selection.TextRange
 import app.quokka.reader.selection.TextSelection
 import app.quokka.reader.selection.caret
+import app.quokka.reader.selection.languageOf
 import app.quokka.reader.viewport.BlockSource
 import app.quokka.reader.viewport.Viewport
 import app.quokka.style.Face
@@ -66,7 +72,7 @@ import kotlin.math.roundToInt
  * stretch, and resizes the text with a pinch while the sentence under the fingers stays put.
  */
 @SuppressLint("ViewConstructor") // Made in code with the reader's face and colors; never inflated from a layout.
-class ReaderView(context: Context, private var fonts: FaceFonts, private var colors: Typography.Colors) : View(context) {
+class ReaderView(context: Context, private var fonts: FaceFonts, private var colors: Typography.Colors) : View(context), LinkFollower {
     interface Listener {
         fun onExternalLink(url: String)
 
@@ -175,6 +181,37 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         },
     ) { listener?.onSelection(it) }
 
+    /** The page as TalkBack reads it. */
+    private val access = ReadingAccess(
+        this,
+        object : ReadingSurface {
+            private val laidOut get() = session?.takeIf { it.cache.factory != null }
+            private val current get() = checkNotNull(laidOut) { "Reading a book that isn't laid out" }
+            override val count get() = laidOut?.stream?.size ?: 0
+            override fun layout(index: Int) = current.cache.get(index)
+            override fun topOf(index: Int) = current.viewport.topOf(index)
+            override fun hit(y: Int) = current.viewport.hit(y)
+            override val shown get() = laidOut?.viewport?.let { it.hit(0).index..it.hit(height - 1).index } ?: IntRange.EMPTY
+            override val readingTop get() = systemInsets.top
+            override val readingBottom get() = height - maxOf(systemInsets.bottom, coveredBottom)
+            override fun locale(index: Int): Locale = current.stream.languageOf(index)?.let(Locale::forLanguageTag) ?: Locale.getDefault()
+            override fun perform(tap: Tap, index: Int) = this@ReaderView.perform(tap, index)
+            override val selected get() = selection.range
+            override fun select(range: TextRange?) = if (range == null) clearSelection() else selection.select(range)
+            override val scrolls = true
+            override fun scroll(dy: Int) = scrollByReader(dy)
+            override fun canScroll(forward: Boolean): Boolean {
+                val viewport = laidOut?.viewport ?: return false
+                if (!forward) return viewport.index > 0 || viewport.offset > 0
+                val bottom = viewport.hit(height)
+                return bottom.index < current.stream.size - 1 || bottom.y < current.cache.get(bottom.index).height
+            }
+        },
+    )
+
+    /** Rows at the bottom of the view that the chrome covers while it shows. */
+    var coveredBottom = 0
+
     private val scroller = OverScroller(context)
     private var flingY = 0
     private val flingStep = Runnable { stepFling() }
@@ -243,6 +280,10 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         },
     )
 
+    init {
+        ViewCompat.setAccessibilityDelegate(this, access)
+    }
+
     /** Shows [stream], at [at] or at the book's start. Pictures are read from [archive], which stays open while reading. */
     fun open(stream: ReadingStream, archive: EpubArchive, at: Locator?, textSizeSp: Float) {
         close()
@@ -252,6 +293,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         pending = at
         jumps.clear()
         selection.reset()
+        access.reset()
         markOnLayout = at != null
         relayout()
     }
@@ -624,6 +666,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
             behind = height * 2 + if (forward) 0 else flingAhead,
         )
         invalidate()
+        access.moved()
         listener?.onMoved()
         if (!session.finished && endShown) {
             session.finished = true
@@ -657,6 +700,9 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         scroller.forceFinished(true)
         removeCallbacks(flingStep)
     }
+
+    /** A finger exploring the page with TalkBack on. */
+    override fun dispatchHoverEvent(event: MotionEvent) = access.hover(event) || super.dispatchHoverEvent(event)
 
     @SuppressLint("ClickableViewAccessibility") // Taps call performClick from the gesture detector.
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -823,23 +869,32 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
             return true
         }
         val hit = session.viewport.hit(y.roundToInt())
-        when (val tap = session.cache.get(hit.index).tap(x, hit.y, tapSlop)) {
-            is Tap.Jump -> follow(session, tap.range, note = false, hit.index)
-            is Tap.Note -> follow(session, tap.range, note = true, hit.index)
+        val tap = session.cache.get(hit.index).tap(x, hit.y, tapSlop)
+        if (tap != null) perform(tap, hit.index) else if (!selection.selectMarkAt(x, y, tapSlop)) listener?.onTextTapped()
+        return true
+    }
+
+    /** Does what a tap on block [index] reaching [tap] does: follows a link, opens a note or a picture, or leaves the finished book. */
+    private fun perform(tap: Tap, index: Int) {
+        val session = session ?: return
+        when (tap) {
+            is Tap.Jump -> follow(session, tap.range, note = false, index)
+            is Tap.Note -> follow(session, tap.range, note = true, index)
             is Tap.Web -> listener?.onExternalLink(tap.url)
-            is Tap.Picture -> listener?.onPicture(OpenPicture(Viewable.Pixels(tap.picture), tap.alt, inWindow(tap.bounds, session.viewport.topOf(hit.index))))
+            is Tap.Picture -> listener?.onPicture(OpenPicture(Viewable.Pixels(tap.picture), tap.alt, inWindow(tap.bounds, session.viewport.topOf(index))))
             is Tap.Table -> {
-                val wide = checkNotNull(session.cache.factory).drawWide(tap.table)
-                listener?.onPicture(OpenPicture(Viewable.Drawing(wide), tap.table.plainText(), inWindow(tap.bounds, session.viewport.topOf(hit.index))))
+                val wide = checkNotNull(session.cache.factory).drawWide(index, tap.table)
+                listener?.onPicture(OpenPicture(Viewable.Drawing(wide), tap.table.plainText(), inWindow(tap.bounds, session.viewport.topOf(index))))
             }
             is Tap.Library -> {
                 session.finish.press(tap.x, tap.y)
                 listener?.onLibrary()
             }
-            null -> if (!selection.selectMarkAt(x, y, tapSlop)) listener?.onTextTapped()
         }
-        return true
     }
+
+    /** TalkBack followed a link it found in the text. */
+    override fun follow(link: LinkSpan) = perform(link.tap, link.block)
 
     /** [bounds] in a block whose top is [top] on screen, moved into the window. */
     private fun inWindow(bounds: RectF, top: Int): RectF {

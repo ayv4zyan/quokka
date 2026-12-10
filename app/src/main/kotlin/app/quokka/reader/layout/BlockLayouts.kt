@@ -3,6 +3,7 @@ package app.quokka.reader.layout
 import android.graphics.Canvas
 import android.graphics.Insets
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.text.LineBreaker
 import android.text.Layout
@@ -54,7 +55,13 @@ abstract class BlockLayout : BlockGeometry {
 
     /** The card that ends the book, below the book's last block; null for every other block. */
     open val finish: FinishCard.Placed? get() = null
+
+    /** What the block reads to TalkBack, in reading order. */
+    open val readables: List<Readable> get() = emptyList()
 }
+
+/** Where [piece] is drawn in its block. */
+internal fun TextPiece.bounds() = Rect(x.roundToInt(), y, (x + layout.width).roundToInt(), y + layout.height)
 
 /** The book's last block with the [FinishCard] below it. */
 private class FinishedBlock(private val last: BlockLayout, override val finish: FinishCard.Placed) : BlockLayout() {
@@ -74,6 +81,8 @@ private class FinishedBlock(private val last: BlockLayout, override val finish: 
     override fun tap(x: Float, y: Int, slop: Int): Tap? = last.tap(x, y, slop) ?: finish.tap(x, y, slop)
 
     override fun offsetAt(x: Float, y: Int) = last.offsetAt(x, y)
+
+    override val readables by lazy { last.readables + finish.readables }
 }
 
 /** A block with nothing to show: an ornament that would only repeat a chapter break, an empty figure. */
@@ -99,10 +108,13 @@ private class TextBlock(
     private val markerX: Float,
     private val markerPaint: Paint,
     private val typography: Typography,
-    selectable: Boolean,
+    private val selectable: Boolean,
     private val justified: Boolean,
+    private val heading: Boolean,
 ) : BlockLayout() {
-    override val pieces = if (selectable) listOf(TextPiece(layout, left, textTop, 0, justified)) else emptyList()
+    private val piece = TextPiece(layout, left, textTop, 0, justified)
+    override val pieces = if (selectable) listOf(piece) else emptyList()
+    override val readables by lazy { listOf(Readable.Text(piece.bounds(), piece, heading, marker, selectable)) }
     override val lineCount get() = layout.lineCount
     override fun lineTop(line: Int) = textTop + layout.getLineTop(line)
     override fun lineBottom(line: Int) = textTop + layout.getLineBottom(line)
@@ -151,7 +163,14 @@ private class PictureBlock(
 
     override fun tap(x: Float, y: Int, slop: Int): Tap? {
         val inside = x >= bounds.left - slop && x <= bounds.right + slop && y >= pictureTop - slop && y <= pictureTop + picture.height + slop
-        return if (inside) Tap.Picture(picture, alt, RectF(bounds.left, pictureTop.toFloat(), bounds.right, (pictureTop + picture.height).toFloat())) else null
+        return if (inside) open() else null
+    }
+
+    private fun open() = Tap.Picture(picture, alt, RectF(bounds.left, pictureTop.toFloat(), bounds.right, (pictureTop + picture.height).toFloat()))
+
+    /** A picture nothing describes is decoration to TalkBack. */
+    override val readables by lazy {
+        if (alt.isBlank()) emptyList() else listOf(Readable.Picture(Rect().also { open().bounds.roundOut(it) }, alt, open()))
     }
 }
 
@@ -193,6 +212,9 @@ private class TableBlock(
     private val rowStart: IntArray,
     /** Where each cell starts in the table's plain text. */
     cellStart: IntArray,
+    /** Where each cell sits in the grid. */
+    private val places: Array<Readable.Cell>,
+    private val columns: Int,
     private val left: Float,
     val right: Float,
     override val height: Int,
@@ -207,6 +229,12 @@ private class TableBlock(
         var row = 0
         while (row + 1 < rowStart.size && rowStart[row + 1] <= offset) row++
         return row
+    }
+
+    override val readables by lazy {
+        val open = squeezed?.let { Tap.Table(it, RectF(left, rowY.first().toFloat(), right, rowY.last().toFloat())) }
+        val table = Readable.Table(Rect(left.roundToInt(), rowY.first(), right.roundToInt(), rowY.last()), rowY.size - 1, columns, open)
+        listOf(table) + pieces.mapIndexed { i, piece -> Readable.Text(piece.bounds(), piece, cell = places[i]) }
     }
 
     override fun draw(canvas: Canvas, top: Float) {
@@ -339,7 +367,7 @@ class BlockFactory(
                 }
             }
             is SceneBreak -> OrnamentBlock(left + measure / 2f, gap + typography.lineHeight / 2, gap + typography.lineHeight + end, typography)
-            is Table -> table(block, gap, end)
+            is Table -> table(index, block, gap, end)
         }
     }
 
@@ -360,7 +388,7 @@ class BlockFactory(
         align: Align,
         style: Style,
     ): BlockLayout {
-        val text = spans.spannable(styled, paint, lineHeight, lang)
+        val text = spans.spannable(styled, paint, lineHeight, lang, index)
         val width = box(nesting, rtl = false).second
         val wide = setting == LineSetting.JUSTIFIED
         val justified = style == Style.PROSE && align == Align.START && wide
@@ -413,6 +441,7 @@ class BlockFactory(
             typography = typography,
             selectable = passage.block(index).isSelectable(),
             justified = justified,
+            heading = style == Style.HEADING,
         )
     }
 
@@ -420,9 +449,9 @@ class BlockFactory(
      * [table] as wide as its columns want, up to [WIDE_MEASURES] lines of text across, on the page
      * color with a margin all round: how the viewer shows a table squeezed narrower than its words.
      */
-    fun drawWide(table: Table): android.graphics.Picture {
+    fun drawWide(index: Int, table: Table): android.graphics.Picture {
         val margin = typography.margin
-        val block = table(table, margin, margin, wide = true)
+        val block = table(index, table, margin, margin, wide = true)
         val drawing = android.graphics.Picture()
         val width = (block.right + margin).roundToInt()
         val canvas = drawing.beginRecording(width, block.height)
@@ -433,8 +462,8 @@ class BlockFactory(
         return drawing
     }
 
-    /** [table] in the column, or, when [wide], at its natural width from the margin. */
-    private fun table(table: Table, gap: Int, end: Int, wide: Boolean = false): TableBlock {
+    /** [table], block [index], in the column, or, when [wide], at its natural width from the margin. */
+    private fun table(index: Int, table: Table, gap: Int, end: Int, wide: Boolean = false): TableBlock {
         val (boxX, boxWidth) = box(table.nesting, bookRtl)
         val padX = (typography.textSize * 0.5f).roundToInt()
         val padY = (typography.textSize * 0.4f).roundToInt()
@@ -448,7 +477,7 @@ class BlockFactory(
         }
 
         // Place cells on a grid, honoring column and row spans.
-        class Placed(val row: Int, val column: Int, val columns: Int, val rows: Int, val text: Spanned, val paint: TextPaint, val start: Int)
+        class Placed(val row: Int, val column: Int, val columns: Int, val rows: Int, val text: Spanned, val paint: TextPaint, val start: Int, val header: Boolean)
         val placed = ArrayList<Placed>()
         val taken = ArrayList<BooleanArray>()
         fun takenAt(row: Int, column: Int): Boolean = row < taken.size && column < taken[row].size && taken[row][column]
@@ -466,7 +495,7 @@ class BlockFactory(
                 val rows = cell.rowSpan.coerceIn(1, table.rows.size - r)
                 for (dr in 0 until rows) for (dc in 0 until columns) take(r + dr, column + dc)
                 val paint = if (cell.header) typography.tableHeader else typography.table
-                placed += Placed(r, column, columns, rows, spans.spannable(cell.text, paint, lineHeight, null), paint, start)
+                placed += Placed(r, column, columns, rows, spans.spannable(cell.text, paint, lineHeight, null, index), paint, start, cell.header)
                 column += columns
                 start += cell.text.text.length + 1
             }
@@ -540,6 +569,8 @@ class BlockFactory(
             rowY = rowY,
             rowStart = if (rowStart.isEmpty()) intArrayOf(0) else rowStart,
             cellStart = IntArray(placed.size) { placed[it].start },
+            places = Array(placed.size) { i -> placed[i].run { Readable.Cell(row, column, rows, columns, header) } },
+            columns = columnCount,
             left = tableLeft,
             right = tableLeft + tableWidth,
             height = rowY[rowCount] + end,

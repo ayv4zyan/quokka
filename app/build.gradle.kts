@@ -80,6 +80,7 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.splashscreen)
+    implementation(libs.customview)
     implementation(libs.coroutines.android)
     testImplementation(kotlin("test-junit5"))
     androidTestImplementation(libs.test.runner)

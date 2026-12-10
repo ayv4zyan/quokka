@@ -7,7 +7,7 @@ import android.graphics.Typeface
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.TextPaint
-import android.text.style.CharacterStyle
+import android.text.style.ClickableSpan
 import android.text.style.LineHeightSpan
 import android.text.style.LocaleSpan
 import android.text.style.MetricAffectingSpan
@@ -17,6 +17,7 @@ import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
 import android.text.style.UnderlineSpan
+import android.view.View
 import app.quokka.engine.model.BlockRange
 import app.quokka.engine.model.Code
 import app.quokka.engine.model.Emphasis
@@ -41,8 +42,9 @@ internal class Spans(private val typography: Typography, private val pictures: P
     /**
      * [lineHeight] is enforced on every line, so a superscript or an inline picture never makes
      * one line taller than the others. [lang] is the block's language when it differs from the book's.
+     * The text belongs to block [block] of its passage, where its links lead from.
      */
-    fun spannable(styled: StyledText, paint: TextPaint, lineHeight: Int, lang: String?): Spannable {
+    fun spannable(styled: StyledText, paint: TextPaint, lineHeight: Int, lang: String?, block: Int): Spannable {
         val text = SpannableString(styled.text)
         for (span in styled.spans) {
             if (span.start >= span.end || span.start < 0 || span.end > styled.text.length) continue
@@ -63,8 +65,9 @@ internal class Spans(private val typography: Typography, private val pictures: P
                         is InternalTarget -> Tap.Jump(target.range)
                         is ExternalTarget -> Tap.Web(target.url)
                     },
+                    block,
                 )
-                is NoteRef -> LinkSpan(Tap.Note(style.target))
+                is NoteRef -> LinkSpan(Tap.Note(style.target), block)
                 is Language -> LocaleSpan(Locale.forLanguageTag(style.tag))
                 is InlineImage -> InlinePictureSpan(pictures.inline(style.source, paint.textSize), style.alt, paint.textSize)
             }
@@ -97,8 +100,21 @@ sealed interface Tap {
     data class Library(val x: Float, val y: Float) : Tap
 }
 
-/** A link: the accent color and no underline, like links in the system's own apps. */
-internal class LinkSpan(val tap: Tap) : CharacterStyle() {
+/** A view that follows the links in the text it draws, when TalkBack activates one. */
+interface LinkFollower {
+    fun follow(link: LinkSpan)
+}
+
+/**
+ * A link from block [block] of its passage: the accent color and no underline, like links in the
+ * system's own apps. Taps find links by where they land; TalkBack lists them from the text it reads
+ * and clicks them here.
+ */
+class LinkSpan(val tap: Tap, val block: Int) : ClickableSpan() {
+    override fun onClick(widget: View) {
+        (widget as? LinkFollower)?.follow(this)
+    }
+
     override fun updateDrawState(paint: TextPaint) {
         paint.color = paint.linkColor
         paint.isUnderlineText = false
@@ -133,9 +149,13 @@ internal class ScriptSpan(private val up: Boolean) : MetricAffectingSpan() {
     }
 }
 
-/** A picture inside a line of text, as tall as the text around it. [alt] says what it shows. */
+/** A picture inside a line of text, as tall as the text around it. [alt] says what it shows, and TalkBack reads it in its place. */
 internal class InlinePictureSpan(val picture: Picture?, val alt: String, private val textSize: Float) : ReplacementSpan() {
     private val bounds = RectF()
+
+    init {
+        if (alt.isNotBlank()) contentDescription = alt
+    }
 
     override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int = picture?.width ?: 0
 
