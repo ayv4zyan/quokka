@@ -15,6 +15,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -65,6 +66,10 @@ dependencies {
     implementation(libs.splashscreen)
     implementation(libs.coroutines.android)
     testImplementation(kotlin("test-junit5"))
+    androidTestImplementation(libs.test.runner)
+    androidTestImplementation(libs.test.core)
+    androidTestImplementation(libs.test.ext.junit)
+    androidTestImplementation(libs.uiautomator)
 }
 
 tasks.withType<Test> {

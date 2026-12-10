@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Checks Quokka end to end on the running emulator (or a connected phone):
+# builds the app and its instrumented tests, installs both, puts corpus books in Downloads,
+# drives the real UI with UI Automator, and saves screenshots to build/e2e/.
+#
+# Needs the corpus (scripts/fetch-corpus.sh) and one device in `adb devices`.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+adb="${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb"
+out="$root/build/e2e"
+remote=/data/local/tmp/quokka-e2e
+package=app.quokka.reader
+runner=$package.test/androidx.test.runner.AndroidJUnitRunner
+books=(
+  corpus/gutenberg/pg84.epub3.epub
+  corpus/gutenberg/pg2600.epub3.epub
+  corpus/idpf/georgia-cfi.epub
+  # The tour of every kind of block (TourTest).
+  corpus/gutenberg/pg2701.epub3.epub
+  corpus/gutenberg/pg1342.epub3.epub
+  corpus/idpf/wasteland.epub
+  corpus/idpf/internallinks.epub
+  corpus/idpf/linear-algebra.epub
+  corpus/idpf/GhV-oeb-page.epub
+  corpus/idpf/childrens-literature.epub
+  corpus/idpf/WCAG.epub
+  corpus/idpf/regime-anticancer-arabic.epub
+)
+
+cd "$root"
+for book in "${books[@]}"; do
+  [[ -f $book ]] || { echo "Missing $book; run scripts/fetch-corpus.sh" >&2; exit 1; }
+done
+
+mise exec -- ./gradlew -q :app:assembleDebug :app:assembleDebugAndroidTest
+"$adb" wait-for-device
+"$adb" install -r -t app/build/outputs/apk/debug/app-debug.apk >/dev/null
+"$adb" install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null
+"$adb" shell pm clear "$package" >/dev/null
+"$adb" shell "rm -rf $remote && mkdir -p $remote"
+rm -rf "$out" && mkdir -p "$out"
+
+# Books arrive in Downloads, where Files and MediaStore see them.
+put() {
+  "$adb" push "$1" "/sdcard/Download/$2" >/dev/null
+  "$adb" shell content call --uri content://media/external/file --method scan_file --arg "/sdcard/Download/$2" >/dev/null
+}
+for book in "${books[@]}"; do put "$book" "$(basename "$book")"; done
+head -c 4096 /dev/urandom > "$out/damaged.epub"
+put "$out/damaged.epub" damaged.epub
+rm "$out/damaged.epub"
+
+# First start, before any book: the welcome message.
+"$adb" shell am start -W -n "$package/app.quokka.MainActivity" >/dev/null
+sleep 2
+"$adb" exec-out screencap -p > "$out/welcome.png"
+
+failed=0
+instrument() {
+  local result
+  result="$("$adb" shell am instrument -w "$@" "$runner" 2>&1)"
+  echo "$result" | grep -E "^(OK|FAILURES|Tests run|There w)" || true
+  if ! grep -q "^OK (" <<<"$result"; then
+    echo "$result" >&2
+    failed=1
+  fi
+}
+
+echo "== Reader"
+instrument -e class app.quokka.ReaderTest
+echo "== A tour of every kind of block, in screenshots"
+instrument -e class app.quokka.TourTest
+echo "== Relaunch after the process is killed"
+instrument -e class app.quokka.RelaunchTest#leave -e relaunch leave
+"$adb" shell am force-stop "$package"
+instrument -e class app.quokka.RelaunchTest#returnAfterKill -e relaunch return
+
+"$adb" pull "$remote/." "$out" >/dev/null
+echo "Screenshots: $out"
+ls "$out"
+exit "$failed"

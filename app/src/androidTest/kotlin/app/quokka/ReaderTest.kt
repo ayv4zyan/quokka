@@ -1,0 +1,121 @@
+package app.quokka
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
+import app.quokka.Device.flingForward
+import app.quokka.Device.onMain
+import app.quokka.Device.openFromAnotherApp
+import app.quokka.Device.reader
+import app.quokka.Device.screenshot
+import app.quokka.Device.settled
+import app.quokka.engine.position.Locators
+import app.quokka.engine.position.Position
+import app.quokka.reader.ReaderView
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+@RunWith(AndroidJUnit4::class)
+class ReaderTest {
+    private val app get() = QuokkaApp.of(Device.instrumentation.targetContext)
+
+    @Test
+    fun opensAnEpubFromAnotherAppAndShowsItsText() {
+        openFromAnotherApp(Books.FRANKENSTEIN)
+        val view = reader(Books.FRANKENSTEIN_TITLE)
+        screenshot("open-frankenstein")
+        assertTrue("No text on screen", textOnScreen(view))
+
+        // The file is stored by its content, beside its conversion.
+        val id = app.library.lastOpened()!!.id
+        val folder = File(Device.instrumentation.targetContext.filesDir, "books/$id")
+        assertTrue(File(folder, "book.epub").isFile)
+        val converted = File(folder, "book.qk")
+        assertTrue(converted.isFile)
+        val convertedAt = converted.lastModified()
+
+        // An IDPF sample with pictures and footnotes opens too.
+        openFromAnotherApp(Books.GEORGIA)
+        val georgia = reader(Books.GEORGIA_TITLE)
+        screenshot("open-georgia")
+        assertTrue("No text on screen", textOnScreen(georgia))
+
+        // Opening the same file again uses the stored conversion.
+        openFromAnotherApp(Books.FRANKENSTEIN)
+        reader(Books.FRANKENSTEIN_TITLE)
+        assertEquals(convertedAt, converted.lastModified())
+    }
+
+    @Test
+    fun aFlingCrossesFromOneChapterIntoTheNext() {
+        openFromAnotherApp(Books.FRANKENSTEIN)
+        val view = reader(Books.FRANKENSTEIN_TITLE)
+        val book = view.book!!
+        // The last paragraph of a letter in the middle of the book.
+        val chapter = (3 until book.chapters.size - 1).first { book.chapters[it].linear && book.chapters[it + 1].linear }
+        val last = book.chapters[chapter].blocks.size - 1
+        assertTrue(onMain { view.jumpTo(Position(chapter, last)) })
+        settled(view)
+        screenshot("chapter-join")
+
+        flingForward()
+        val after = settled(view)
+        screenshot("after-fling")
+        assertTrue("Still in chapter ${after.position.chapter}", after.position.chapter > chapter)
+        assertTrue("No text on screen", textOnScreen(view))
+    }
+
+    @Test
+    fun pinchResizesTheTextAndKeepsTheLineUnderTheFingers() {
+        openFromAnotherApp(Books.FRANKENSTEIN)
+        val view = reader(Books.FRANKENSTEIN_TITLE)
+        onMain { view.jumpTo(Position(6, 4)) }
+        settled(view)
+        val surface = Device.ui.findObject(By.res("app.quokka.reader", "reader"))
+        val center = surface.visibleCenter
+
+        fun pinch(open: Boolean, name: String) {
+            val before = onMain { view.textSizeSp }
+            val under = onMain { view.positionAt(center.x.toFloat(), center.y.toFloat()) }!!
+            if (open) surface.pinchOpen(0.6f) else surface.pinchClose(0.6f)
+            settled(view)
+            screenshot(name)
+            val after = onMain { view.textSizeSp }
+            if (open) assertTrue("Text size $before -> $after", after > before * 1.1f)
+            else assertTrue("Text size $before -> $after", after < before / 1.1f)
+            assertEquals(after, app.textSizeSp)
+
+            // The line that held the character under the fingers is still under them.
+            val lineTop = onMain { view.lineTopOf(under) }!!
+            val lineHeight = Device.px(after) * 1.5f
+            assertTrue(
+                "Line moved: top $lineTop, fingers at ${center.y}, line height $lineHeight",
+                center.y >= lineTop - lineHeight * 0.3f && center.y <= lineTop + lineHeight * 1.3f,
+            )
+        }
+        pinch(open = true, name = "pinch-larger")
+        pinch(open = false, name = "pinch-smaller")
+    }
+
+    @Test
+    fun aDamagedFileGetsAKindExplanation() {
+        openFromAnotherApp(Books.DAMAGED)
+        val message = Device.ui.wait(Until.findObject(By.textContains("damaged")), 30_000)
+        assertNotNull("No explanation on screen", message)
+        assertNotNull(Device.ui.findObject(By.text("Quokka can’t open this")))
+        screenshot("cant-open")
+    }
+
+    /** Whether the screen shows some of the book's text, sampled down the middle of the screen. */
+    private fun textOnScreen(view: ReaderView): Boolean = onMain {
+        val book = view.book!!
+        (1 until 10).any { step ->
+            val position = view.positionAt(view.width / 2f, view.height * step / 10f) ?: return@any false
+            Locators.locate(book, position).let { it.before + it.after }.isNotBlank()
+        }
+    }.also { assertNotNull(view.book) }
+}
