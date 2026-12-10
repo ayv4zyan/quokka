@@ -20,7 +20,9 @@ class Typography(
     val locale: Locale?,
     val colors: Colors,
 ) {
+    /** The page and everything on it; the chrome around the text takes the page color from here too. */
     class Colors(
+        val page: Int,
         val text: Int,
         val muted: Int,
         val rule: Int,
@@ -89,6 +91,7 @@ class Typography(
 
         /** Reading colors for a light page. Links and the selection take the system's own accent color. */
         fun lightColors(accent: Int) = Colors(
+            page = Color.WHITE,
             text = Color.rgb(0x1F, 0x1D, 0x1A),
             muted = Color.rgb(0x8C, 0x87, 0x80),
             rule = Color.rgb(0xDD, 0xD8, 0xD0),

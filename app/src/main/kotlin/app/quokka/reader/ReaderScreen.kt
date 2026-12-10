@@ -27,7 +27,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -45,6 +47,7 @@ import app.quokka.library.OpenBook
 import app.quokka.reader.highlights.BookHighlights
 import app.quokka.reader.highlights.HighlightsSheet
 import app.quokka.reader.highlights.PlacedHighlight
+import app.quokka.reader.layout.Typography
 import app.quokka.reader.selection.Mark
 import app.quokka.reader.selection.SelectionSheet
 import app.quokka.reader.selection.SelectionState
@@ -73,6 +76,8 @@ fun QuokkaScreen(viewModel: ReaderViewModel) {
 private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
     val context = LocalContext.current
     val app = QuokkaApp.of(context)
+    val accent = colorResource(android.R.color.system_accent1_600).toArgb()
+    val colors = remember(accent) { Typography.lightColors(accent) }
     var view by remember { mutableStateOf<ReaderView?>(null) }
     var jumpedAway by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf<SelectionState>(SelectionState.None) }
@@ -99,7 +104,7 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
         onDone = { view?.clearSelection() },
         onSheetTop = { view?.keepSelectionAbove(it) },
     ) {
-        ReaderSurface(book, viewModel, onView = { view = it }, onJumpedAway = { jumpedAway = it }, onSelection = { selection = it })
+        ReaderSurface(book, viewModel, colors, onView = { view = it }, onJumpedAway = { jumpedAway = it }, onSelection = { selection = it })
     }
 
     if (viewModel.highlightsOpen.collectAsState().value) {
@@ -131,6 +136,7 @@ private fun List<PlacedHighlight>.marks() = map { Mark(it.highlight.id, it.range
 private fun ReaderSurface(
     book: OpenBook,
     viewModel: ReaderViewModel,
+    colors: Typography.Colors,
     onView: (ReaderView) -> Unit,
     onJumpedAway: (Boolean) -> Unit,
     onSelection: (SelectionState) -> Unit,
@@ -139,7 +145,7 @@ private fun ReaderSurface(
     val app = QuokkaApp.of(context)
     AndroidView(
         factory = { viewContext ->
-            ReaderView(viewContext).apply {
+            ReaderView(viewContext, colors).apply {
                 id = R.id.reader
                 listener = object : ReaderView.Listener {
                     override fun onExternalLink(url: String) {

@@ -4,7 +4,10 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Insets
+import android.graphics.LinearGradient
+import android.graphics.Paint
 import android.graphics.PointF
+import android.graphics.Shader
 import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -49,7 +52,8 @@ import kotlin.math.roundToInt
  * It draws the stream with Android's text system, scrolls with the platform's own fling and
  * stretch, and resizes the text with a pinch while the sentence under the fingers stays put.
  */
-class ReaderView(context: Context) : View(context) {
+@SuppressLint("ViewConstructor") // Made in code with the page's colors; never inflated from a layout.
+class ReaderView(context: Context, private val colors: Typography.Colors) : View(context) {
     interface Listener {
         fun onExternalLink(url: String)
 
@@ -88,6 +92,9 @@ class ReaderView(context: Context) : View(context) {
 
     /** Places the reader jumped away from, most recent last. */
     private val jumps = ArrayDeque<Locator>()
+
+    /** A fade in the page color behind the status bar, so text scrolling under it never meets the clock and icons. */
+    private val statusFade = Paint()
 
     private val configuration = ViewConfiguration.get(context)
     private val touchSlop = configuration.scaledTouchSlop
@@ -339,6 +346,9 @@ class ReaderView(context: Context) : View(context) {
         session.cache.configure(factory(session))
         session.viewport.height = height
         if (locator != null) session.viewport.restore(locator, systemInsets.top)
+        val fadeEnd = systemInsets.top.toFloat()
+        val clear = colors.page and 0x00FFFFFF
+        statusFade.shader = LinearGradient(0f, 0f, 0f, fadeEnd, intArrayOf(colors.page, colors.page, clear), floatArrayOf(0f, STATUS_FADE_SOLID, 1f), Shader.TileMode.CLAMP)
         scrolled()
     }
 
@@ -349,7 +359,7 @@ class ReaderView(context: Context) : View(context) {
             textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, textSizeSp, metrics),
             density = metrics.density,
             locale = language?.let(Locale::forLanguageTag),
-            colors = Typography.lightColors(context.getColor(android.R.color.system_accent1_600)),
+            colors = colors,
         )
         return BlockFactory(session.stream, typography, session.pictures, width, height, systemInsets)
     }
@@ -372,6 +382,7 @@ class ReaderView(context: Context) : View(context) {
             selection.drawHandles(canvas)
         }
         drawEdges(canvas)
+        if (systemInsets.top > 0) canvas.drawRect(0f, 0f, width.toFloat(), systemInsets.top.toFloat(), statusFade)
     }
 
     /** Draws the blocks that cross the band from [from] to [to], in unscaled screen pixels. */
@@ -666,5 +677,8 @@ class ReaderView(context: Context) : View(context) {
         const val MIN_TEXT_SIZE = 12f
         const val MAX_TEXT_SIZE = 40f
         private const val FLING_RANGE = Int.MAX_VALUE / 2
+
+        /** The status-bar fade is solid this far down the bar, behind the clock and icons, then fades into the page. */
+        private const val STATUS_FADE_SOLID = 0.7f
     }
 }
