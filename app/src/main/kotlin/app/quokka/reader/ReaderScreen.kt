@@ -333,7 +333,10 @@ private fun ReaderSurface(
     )
 }
 
-/** The status and navigation bars come and go with the chrome; a swipe from the edge shows them for a moment. */
+/**
+ * The status bar comes and goes with the chrome; a swipe down from the top shows it for a moment.
+ * The navigation bar stays, a thin handle over the text, so leaving the book is always one swipe.
+ */
 @Composable
 private fun SystemBars(shown: Boolean) {
     val window = LocalActivity.current?.window ?: return
@@ -344,10 +347,10 @@ private fun SystemBars(shown: Boolean) {
         }
     }
     LaunchedEffect(controller, shown) {
-        if (shown) controller.show(WindowInsetsCompat.Type.systemBars()) else controller.hide(WindowInsetsCompat.Type.systemBars())
+        if (shown) controller.show(WindowInsetsCompat.Type.statusBars()) else controller.hide(WindowInsetsCompat.Type.statusBars())
     }
     DisposableEffect(controller) {
-        onDispose { controller.show(WindowInsetsCompat.Type.systemBars()) }
+        onDispose { controller.show(WindowInsetsCompat.Type.statusBars()) }
     }
 }
 
