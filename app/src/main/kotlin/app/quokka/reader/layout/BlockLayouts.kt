@@ -93,7 +93,8 @@ private class TextBlock(
         canvas.withTranslation(left, top + textTop) { layout.draw(this) }
     }
 
-    override fun tap(x: Float, y: Int, slop: Int): Tap? = linkAt(layout, justified, x - left, y - textTop, slop)
+    override fun tap(x: Float, y: Int, slop: Int): Tap? =
+        linkAt(layout, justified, x - left, y - textTop, slop) ?: pictureAt(layout, justified, x - left, y - textTop, slop)?.offsetBy(left, textTop)
 
     override fun offsetAt(x: Float, y: Int): Int {
         val line = layout.getLineForVertical((y - textTop).coerceIn(0, layout.height - 1))
@@ -101,9 +102,10 @@ private class TextBlock(
     }
 }
 
-/** A picture on its own. Its height is exact before its pixels arrive. */
+/** A picture on its own, which [alt] describes. Its height is exact before its pixels arrive. */
 private class PictureBlock(
     private val picture: Picture,
+    private val alt: String,
     left: Float,
     private val pictureTop: Int,
     override val height: Int,
@@ -117,6 +119,7 @@ private class PictureBlock(
     override fun lineOf(offset: Int) = 0
 
     override fun draw(canvas: Canvas, top: Float) {
+        if (picture.open) return
         val bitmap = picture.bitmap ?: return
         bounds.top = top + pictureTop
         bounds.bottom = bounds.top + picture.height
@@ -125,7 +128,7 @@ private class PictureBlock(
 
     override fun tap(x: Float, y: Int, slop: Int): Tap? {
         val inside = x >= bounds.left - slop && x <= bounds.right + slop && y >= pictureTop - slop && y <= pictureTop + picture.height + slop
-        return if (inside) Tap.Picture(picture.source) else null
+        return if (inside) Tap.Picture(picture, alt, RectF(bounds.left, pictureTop.toFloat(), bounds.right, (pictureTop + picture.height).toFloat())) else null
     }
 }
 
@@ -188,6 +191,7 @@ private class TableBlock(
             val cell = cells[i]
             if (x < cellX[i] - slop || x > cellX[i] + cell.width + slop || y < cellY[i] - slop || y > cellY[i] + cell.height + slop) continue
             linkAt(cell, justified = false, x - cellX[i], y - cellY[i], slop)?.let { return it }
+            pictureAt(cell, justified = false, x - cellX[i], y - cellY[i], slop)?.let { return it.offsetBy(cellX[i], cellY[i]) }
         }
         return null
     }
@@ -218,6 +222,26 @@ private fun linkAt(layout: Layout, justified: Boolean, x: Float, y: Int, slop: I
     }
     return best
 }
+
+/** The inline picture at ([x], [y]) in [layout], within [slop] pixels, with its bounds in the layout. */
+private fun pictureAt(layout: Layout, justified: Boolean, x: Float, y: Int, slop: Int): Tap.Picture? {
+    if (y < -slop || y > layout.height + slop) return null
+    val text = layout.text as? Spanned ?: return null
+    val line = layout.getLineForVertical(y.coerceIn(0, layout.height - 1))
+    val bounds = RectF()
+    for (span in text.getSpans(layout.getLineStart(line), layout.getLineEnd(line), InlinePictureSpan::class.java)) {
+        val picture = span.picture ?: continue
+        val start = text.getSpanStart(span)
+        if (start < layout.getLineStart(line) || start >= layout.getLineEnd(line)) continue
+        span.place(layout.drawnHorizontal(start, justified, line), layout.getLineBaseline(line), bounds)
+        val inside = x >= bounds.left - slop && x <= bounds.right + slop && y >= bounds.top - slop && y <= bounds.bottom + slop
+        if (inside) return Tap.Picture(picture, span.alt, RectF(bounds))
+    }
+    return null
+}
+
+/** This tap with its bounds moved by ([dx], [dy]), from a piece of a block to the block. */
+private fun Tap.Picture.offsetBy(dx: Float, dy: Int) = Tap.Picture(picture, alt, RectF(bounds).apply { offset(dx, dy.toFloat()) })
 
 /**
  * Lays out blocks of a passage for one screen size and text size. It holds no mutable state, so
@@ -268,7 +292,7 @@ class BlockFactory(
                 if (picture == null) {
                     figureText(index, block.alt, gap, end, block.nesting)
                 } else {
-                    PictureBlock(picture, x + (width - picture.width) / 2f, gap, gap + picture.height + end, typography.picturePaint)
+                    PictureBlock(picture, block.alt, x + (width - picture.width) / 2f, gap, gap + picture.height + end, typography.picturePaint)
                 }
             }
             is SceneBreak -> OrnamentBlock(left + measure / 2f, gap + typography.lineHeight / 2, gap + typography.lineHeight + end, typography)

@@ -66,7 +66,7 @@ internal class Spans(private val typography: Typography, private val pictures: P
                 )
                 is NoteRef -> LinkSpan(Tap.Note(style.target))
                 is Language -> LocaleSpan(Locale.forLanguageTag(style.tag))
-                is InlineImage -> InlinePictureSpan(pictures.inline(style.source, paint.textSize), paint.textSize)
+                is InlineImage -> InlinePictureSpan(pictures.inline(style.source, paint.textSize), style.alt, paint.textSize)
             }
             text.setSpan(android, span.start, span.end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
@@ -87,8 +87,8 @@ sealed interface Tap {
     /** A footnote or endnote reference. */
     data class Note(val range: BlockRange) : Tap
 
-    /** A picture, by its path in the EPUB. */
-    data class Picture(val source: String) : Tap
+    /** A picture, as drawn at [bounds] in its block, and what it shows in words. */
+    class Picture(val picture: app.quokka.reader.layout.Picture, val alt: String, val bounds: RectF) : Tap
 }
 
 /** A link: the accent color and no underline, like links in the system's own apps. */
@@ -127,17 +127,24 @@ internal class ScriptSpan(private val up: Boolean) : MetricAffectingSpan() {
     }
 }
 
-/** A picture inside a line of text, as tall as the text around it. */
-internal class InlinePictureSpan(private val picture: Picture?, private val textSize: Float) : ReplacementSpan() {
+/** A picture inside a line of text, as tall as the text around it. [alt] says what it shows. */
+internal class InlinePictureSpan(val picture: Picture?, val alt: String, private val textSize: Float) : ReplacementSpan() {
     private val bounds = RectF()
 
     override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int = picture?.width ?: 0
 
     override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
         val picture = picture ?: return
+        if (picture.open) return
         val bitmap = picture.bitmap ?: return
-        val bottomEdge = y + textSize * 0.2f
-        bounds.set(x, bottomEdge - picture.height, x + picture.width, bottomEdge)
+        place(x, y, bounds)
         canvas.drawBitmap(bitmap, null, bounds, paint)
+    }
+
+    /** Where the picture is drawn when its line's baseline is at [baseline] and it starts at [x]. */
+    fun place(x: Float, baseline: Int, bounds: RectF) {
+        val picture = picture ?: return bounds.setEmpty()
+        val bottomEdge = baseline + textSize * 0.2f
+        bounds.set(x, bottomEdge - picture.height, x + picture.width, bottomEdge)
     }
 }

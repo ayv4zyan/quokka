@@ -3,6 +3,7 @@ package app.quokka.reader
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.RectF
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
@@ -61,10 +62,13 @@ import app.quokka.reader.highlights.BookHighlights
 import app.quokka.reader.highlights.HighlightsButton
 import app.quokka.reader.highlights.HighlightsSheet
 import app.quokka.reader.highlights.PlacedHighlight
+import app.quokka.reader.layout.Picture
 import app.quokka.reader.layout.Typography
 import app.quokka.reader.notes.NoteSheet
 import app.quokka.reader.notes.Notes
 import app.quokka.reader.notes.PassageView
+import app.quokka.reader.pictures.OpenPicture
+import app.quokka.reader.pictures.PictureViewer
 import app.quokka.reader.selection.Mark
 import app.quokka.reader.selection.SelectionSheet
 import app.quokka.reader.selection.SelectionState
@@ -107,6 +111,7 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
     var noteSelection by remember { mutableStateOf<SelectionState>(SelectionState.None) }
     // One selection at a time: in the text or in a note. A note's can't be highlighted.
     val inNote = noteSelection != SelectionState.None
+    var viewed by remember { mutableStateOf<OpenPicture?>(null) }
     val highlights = remember(book) { BookHighlights(book, app.highlights, app.diskScope) }
     val placed by highlights.placed.collectAsState()
 
@@ -154,6 +159,10 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
 
                 override fun onExternalLink(url: String) = openLink(context, url)
 
+                override fun onPicture(picture: Picture, alt: String, bounds: RectF) {
+                    viewed = OpenPicture(picture, alt, bounds)
+                }
+
                 override fun onSelection(state: SelectionState) {
                     noteSelection = state
                     if (state != SelectionState.None) view?.clearSelection()
@@ -179,6 +188,7 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
                         if (it != SelectionState.None) noteView?.clearSelection()
                     },
                     onExcerpt = notes::open,
+                    onPicture = { viewed = it },
                     // A tap on the text closes an open note; otherwise it shows or hides the chrome.
                     onTextTapped = { if (notes.isOpen) notes.close() else chrome.tapped() },
                 )
@@ -189,6 +199,8 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
             }
         }
     }
+    // Over everything, the sheets too.
+    viewed?.let { open -> PictureViewer(open, onClosed = { viewed = null }) }
 
     if (viewModel.highlightsOpen.collectAsState().value) {
         HighlightsSheet(
@@ -244,6 +256,7 @@ private fun ReaderSurface(
     onJumpedAway: (Boolean) -> Unit,
     onSelection: (SelectionState) -> Unit,
     onExcerpt: (Excerpt) -> Unit,
+    onPicture: (OpenPicture) -> Unit,
     onTextTapped: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -259,7 +272,7 @@ private fun ReaderSurface(
 
                     override fun onTextTapped() = onTextTapped()
 
-                    override fun onPicture(source: String) = Unit
+                    override fun onPicture(picture: Picture, alt: String, bounds: RectF) = onPicture(OpenPicture(picture, alt, bounds))
 
                     override fun onSelection(state: SelectionState) = onSelection(state)
 

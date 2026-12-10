@@ -7,6 +7,7 @@ import android.graphics.Insets
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PointF
+import android.graphics.RectF
 import android.graphics.Shader
 import android.util.TypedValue
 import android.view.GestureDetector
@@ -32,6 +33,7 @@ import app.quokka.engine.position.ReadingStream
 import app.quokka.engine.position.excerptFor
 import app.quokka.reader.layout.BlockFactory
 import app.quokka.reader.layout.LayoutCache
+import app.quokka.reader.layout.Picture
 import app.quokka.reader.layout.Pictures
 import app.quokka.reader.layout.Tap
 import app.quokka.reader.layout.Typography
@@ -62,7 +64,8 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         /** A note, or a document outside the reading order, that the text links to. */
         fun onExcerpt(excerpt: Excerpt)
 
-        fun onPicture(source: String)
+        /** A picture to open fullscreen, which [alt] describes. [bounds] is where the text shows it, in the window. */
+        fun onPicture(picture: Picture, alt: String, bounds: RectF)
 
         fun onTextSizeChanged(sizeSp: Float)
 
@@ -711,10 +714,17 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
             is Tap.Jump -> follow(session, tap.range, note = false, hit.index)
             is Tap.Note -> follow(session, tap.range, note = true, hit.index)
             is Tap.Web -> listener?.onExternalLink(tap.url)
-            is Tap.Picture -> listener?.onPicture(tap.source)
+            is Tap.Picture -> listener?.onPicture(tap.picture, tap.alt, inWindow(tap.bounds, session.viewport.topOf(hit.index)))
             null -> if (!selection.selectMarkAt(x, y, tapSlop)) listener?.onTextTapped()
         }
         return true
+    }
+
+    /** [bounds] in a block whose top is [top] on screen, moved into the window. */
+    private fun inWindow(bounds: RectF, top: Int): RectF {
+        val location = IntArray(2)
+        getLocationInWindow(location)
+        return RectF(bounds).apply { offset(location[0].toFloat(), (location[1] + top).toFloat()) }
     }
 
     /** Follows a link from stream block [from] to [target]: to a place in the text, with back returning, or to what a sheet shows. */

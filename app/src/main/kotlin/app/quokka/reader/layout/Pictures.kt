@@ -15,14 +15,30 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /** A picture at the size it is shown. Its size is exact from the start; its pixels arrive later. */
-class Picture(val source: String, val width: Int, val height: Int) {
+class Picture internal constructor(val source: String, val width: Int, val height: Int, private val pictures: Pictures) {
     @Volatile
     var bitmap: Bitmap? = null
         internal set
+
+    /**
+     * Whether the picture is open fullscreen. Its place in the text stays empty meanwhile, so it
+     * seems to have lifted off the page, and it lands there again when the viewer closes.
+     */
+    var open: Boolean
+        get() = pictures.open == source
+        set(value) = pictures.markOpen(if (value) source else null)
+
+    /** The picture at its own full resolution, within what the phone can draw. Off the main thread; null when it can't be read. */
+    fun decodeFull(): Bitmap? = pictures.decodeFull(source)
+
+    /** How many pixels wide the picture itself is. */
+    val pixelWidth: Int get() = pictures.intrinsicSize(source)?.get(0) ?: width
 }
 
 /**
@@ -37,6 +53,30 @@ class Pictures(private val archive: EpubArchive, private val density: Float, pri
     private val pending = ConcurrentHashMap<String, Picture>()
     private val decoder: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "quokka-pictures") }
     private val main = Handler(Looper.getMainLooper())
+
+    /** The picture open fullscreen, by its source. */
+    @Volatile
+    internal var open: String? = null
+        private set
+
+    internal fun markOpen(source: String?) {
+        open = source
+        main.post(onDecoded)
+    }
+
+    internal fun decodeFull(source: String): Bitmap? {
+        val size = intrinsicSize(source) ?: return null
+        val bytes = read(source) ?: return null
+        // As large as the picture is, but no larger than a texture the phone can draw at once.
+        val shrink = minOf(1f, MAX_SIDE.toFloat() / maxOf(size[0], size[1]), sqrt(MAX_PIXELS.toFloat() / (size[0].toFloat() * size[1])))
+        return try {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, _, _ ->
+                decoder.setTargetSize(max(1, (size[0] * shrink).roundToInt()), max(1, (size[1] * shrink).roundToInt()))
+            }
+        } catch (_: IOException) {
+            null
+        }
+    }
 
     /** A picture shown as its own block: never wider than [maxWidth] or taller than [maxHeight]. */
     fun block(source: String, maxWidth: Int, maxHeight: Int): Picture? {
@@ -62,7 +102,7 @@ class Pictures(private val archive: EpubArchive, private val density: Float, pri
     /** Whether [source] is a picture Quokka can show. */
     fun readable(source: String) = intrinsicSize(source) != null
 
-    private fun intrinsicSize(source: String): IntArray? {
+    internal fun intrinsicSize(source: String): IntArray? {
         val size = sizes.getOrPut(source) {
             val bytes = read(source)
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -74,7 +114,7 @@ class Pictures(private val archive: EpubArchive, private val density: Float, pri
 
     private fun picture(source: String, width: Int, height: Int): Picture? {
         if (width <= 0 || height <= 0) return null
-        val picture = Picture(source, width, height)
+        val picture = Picture(source, width, height, this)
         val key = "$source@${width}x$height"
         val cached = decoded.get(key)
         if (cached != null) {
@@ -127,5 +167,9 @@ class Pictures(private val archive: EpubArchive, private val density: Float, pri
 
     private companion object {
         val CACHE_BYTES = (Runtime.getRuntime().maxMemory() / 8).coerceAtMost(96L * 1024 * 1024).toInt()
+
+        /** The longest side and the most pixels a picture is decoded at for the fullscreen viewer: 64 MB at most. */
+        const val MAX_SIDE = 4096
+        const val MAX_PIXELS = 16 * 1024 * 1024
     }
 }

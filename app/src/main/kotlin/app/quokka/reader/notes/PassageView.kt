@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Insets
 import android.graphics.PointF
+import android.graphics.RectF
 import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -18,6 +19,7 @@ import app.quokka.engine.position.ReadingStream
 import app.quokka.engine.position.excerptFor
 import app.quokka.reader.layout.BlockFactory
 import app.quokka.reader.layout.BlockLayout
+import app.quokka.reader.layout.Picture
 import app.quokka.reader.layout.Pictures
 import app.quokka.reader.layout.Tap
 import app.quokka.reader.layout.Typography
@@ -54,6 +56,9 @@ class PassageView(
         fun onJump(position: Position)
 
         fun onExternalLink(url: String)
+
+        /** A picture to open fullscreen, which [alt] describes. [bounds] is where the passage shows it, in the window. */
+        fun onPicture(picture: Picture, alt: String, bounds: RectF)
 
         fun onSelection(state: SelectionState)
     }
@@ -218,7 +223,13 @@ class PassageView(
             is Tap.Jump -> follow(tap.range, note = false, index)
             is Tap.Note -> follow(tap.range, note = true, index)
             is Tap.Web -> listener?.onExternalLink(tap.url)
-            is Tap.Picture, null -> Unit
+            is Tap.Picture -> {
+                val location = IntArray(2)
+                getLocationInWindow(location)
+                val bounds = RectF(tap.bounds).apply { offset(location[0].toFloat(), (location[1] + tops[index]).toFloat()) }
+                listener?.onPicture(tap.picture, tap.alt, bounds)
+            }
+            null -> Unit
         }
     }
 
