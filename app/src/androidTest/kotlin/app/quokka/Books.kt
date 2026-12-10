@@ -13,6 +13,18 @@ object Books {
     const val FRENCH = "GhV-oeb-page.epub"
     const val FRENCH_TITLE = "Guide Hachette"
 
+    /** Project Gutenberg's Calculus Made Easy, whose footnotes wait at the end of each chapter. */
+    const val CALCULUS = "pg33283.epub3.epub"
+    const val CALCULUS_TITLE = "Calculus Made Easy"
+
+    /** An IDPF sample whose notes are a document of their own. */
+    const val INTERNAL_LINKS = "internallinks.epub"
+    const val INTERNAL_LINKS_TITLE = "IDに漢字"
+
+    /** The EPUB 3.0 specification, whose terms are defined in a document outside its reading order. */
+    const val SPEC = "epub30-spec.epub"
+    const val SPEC_TITLE = "EPUB 3.0 Specification"
+
     /** Not a book at all: bytes that only claim to be an EPUB. */
     const val DAMAGED = "damaged.epub"
 }

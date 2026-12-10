@@ -65,6 +65,9 @@ object Device {
         ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).firstOrNull()
     }
 
+    /** The activity on screen. */
+    fun activity(): Activity = resumedActivity() ?: error("No activity on screen")
+
     /** Waits until the reader shows the book whose title starts with [title] and has laid it out. */
     fun reader(title: String, timeoutMs: Long = 60_000): ReaderView {
         val deadline = SystemClock.uptimeMillis() + timeoutMs
