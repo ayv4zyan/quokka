@@ -127,11 +127,7 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
         onSheetTop = { view?.keepSelectionAbove(it) },
     ) {
         Box(Modifier.fillMaxSize()) {
-            // A selection takes the thumb zone for its sheet, so the chrome makes way.
-            ReaderSurface(book, viewModel, colors, chrome, onView = { view = it }, onJumpedAway = { jumpedAway = it }) {
-                selection = it
-                if (it != SelectionState.None) chrome.hide()
-            }
+            ReaderSurface(book, viewModel, colors, chrome, onView = { view = it }, onJumpedAway = { jumpedAway = it }, onSelection = { selection = it })
             // Over the text, under the sheets.
             ReaderChrome(chrome, page = Color(colors.page), onLibrary = viewModel::close) {
                 HighlightsButton(onClick = viewModel::openHighlights)
