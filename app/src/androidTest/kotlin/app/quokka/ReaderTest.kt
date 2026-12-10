@@ -81,8 +81,18 @@ class ReaderTest {
         fun pinch(open: Boolean, name: String) {
             val before = onMain { view.textSizeSp }
             val under = onMain { view.positionAt(center.x.toFloat(), center.y.toFloat()) }!!
-            if (open) surface.pinchOpen(0.6f) else surface.pinchClose(0.6f)
-            settled(view)
+            val frames = Device.frames {
+                if (open) surface.pinchOpen(0.6f) else surface.pinchClose(0.6f)
+                settled(view)
+            }
+            // The release, which lays out the screen at the new size at once, is the slowest frame.
+            val slowest = frames.maxBy { it.totalMs }
+            Device.writeShared(
+                "$name-frames.txt",
+                "frames %d; slowest UI thread %.1f ms; slowest frame %.1f ms (start delay %.1f, UI thread %.1f, RenderThread parts %.1f)\n".format(
+                    frames.size, frames.maxOf { it.uiThreadMs }, slowest.totalMs, slowest.delayMs, slowest.uiThreadMs, slowest.renderMs,
+                ),
+            )
             screenshot(name)
             val after = onMain { view.textSizeSp }
             if (open) assertTrue("Text size $before -> $after", after > before * 1.1f)

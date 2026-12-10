@@ -1,10 +1,15 @@
 package app.quokka
 
 import android.app.Activity
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.TypedValue
+import android.view.FrameMetrics
+import android.view.Window
 import android.view.WindowInsets
+import java.util.Collections
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
@@ -89,6 +94,34 @@ object Device {
             insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()).top,
             insets.getInsets(WindowInsets.Type.displayCutout()).top,
         )
+    }
+
+    /**
+     * Time spent on each frame drawn while [action] runs: waiting before the UI thread got to it
+     * (the main thread busy elsewhere, such as handling a touch), UI-thread work, and RenderThread
+     * work turning it into pixels.
+     */
+    class Frame(val delayMs: Double, val uiThreadMs: Double, val renderMs: Double, val totalMs: Double)
+
+    fun frames(action: () -> Unit): List<Frame> {
+        val activity = resumedActivity() ?: error("No activity on screen")
+        val frames = Collections.synchronizedList(ArrayList<Frame>())
+        val thread = HandlerThread("frame-metrics").apply { start() }
+        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+            val ui = metrics.getMetric(FrameMetrics.INPUT_HANDLING_DURATION) + metrics.getMetric(FrameMetrics.ANIMATION_DURATION) +
+                metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION) + metrics.getMetric(FrameMetrics.DRAW_DURATION)
+            val render = metrics.getMetric(FrameMetrics.SYNC_DURATION) + metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION) +
+                metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION) + metrics.getMetric(FrameMetrics.GPU_DURATION)
+            frames += Frame(metrics.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION) / 1e6, ui / 1e6, render / 1e6, metrics.getMetric(FrameMetrics.TOTAL_DURATION) / 1e6)
+        }
+        onMain { activity.window.addOnFrameMetricsAvailableListener(listener, Handler(thread.looper)) }
+        try {
+            action()
+        } finally {
+            onMain { activity.window.removeOnFrameMetricsAvailableListener(listener) }
+            thread.quitSafely()
+        }
+        return frames.toList()
     }
 
     fun screenshot(name: String) {
