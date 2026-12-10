@@ -46,6 +46,10 @@ mise exec -- ./gradlew -q :app:assembleDebug :app:assembleDebugAndroidTest
 # The first time an app hides the system bars, Android shows a one-time "Viewing full screen" sheet.
 # Readers see it once; the checks start past it.
 "$adb" shell settings put secure immersive_mode_confirmations confirmed
+# The phone is light, so the app starts light, and navigates by gestures, as Android does out of
+# the box: leaving a book is checked with a real back swipe from the edge.
+"$adb" shell cmd uimode night no >/dev/null
+"$adb" shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural
 "$adb" shell "rm -rf $remote && mkdir -p $remote"
 rm -rf "$out" && mkdir -p "$out"
 
@@ -102,6 +106,11 @@ instrument -e class app.quokka.HighlightTest#keep -e highlights keep
 instrument -e class app.quokka.HighlightTest#returnAfterKill -e highlights return
 echo "== Search: results as you type, a tap goes to the match, back returns; a note's match opens the note"
 instrument -e class app.quokka.SearchTest
+echo "== Typeface and theme: each sets the page live at the same line, and outlives the process"
+instrument -e class app.quokka.StyleTest
+instrument -e class app.quokka.StyleTest#keep -e style keep
+"$adb" shell am force-stop "$package"
+instrument -e class app.quokka.StyleTest#returnAfterKill -e style return
 
 "$adb" pull "$remote/." "$out" >/dev/null
 echo "Search times in the debug build (scripts/search-times.sh measures what ships):"
