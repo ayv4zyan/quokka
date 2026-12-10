@@ -24,3 +24,5 @@ named in brackets owns it.
   it should say the book is finished.
 - [U10b, done] Covers with transparent backgrounds vanish in the dark library (georgia-cfi).
   Draw covers on a paper-colored backing.
+- [U10b, done] Pictures printed in black on nothing (a scanned title page) vanish on the dark page.
+  Stand them on white, the page they were made for, in the text and fullscreen.

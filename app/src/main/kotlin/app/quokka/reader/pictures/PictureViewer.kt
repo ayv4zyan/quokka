@@ -144,11 +144,14 @@ fun PictureViewer(open: OpenPicture, onClosed: () -> Unit) {
             val bounds = viewer.bounds
             when (val content = open.content) {
                 is Viewable.Pixels -> {
+                    // A picture with see-through parts lifts off with what it stands on; a drawing, which
+                    // ends where its lines do, with some of its page around it, as a table does.
+                    content.picture.ground?.let { ground ->
+                        val margin = if (content.picture.vector) min(bounds.width, bounds.height) * PAPER_MARGIN else 0f
+                        drawRect(Color(ground), Offset(bounds.left - margin, bounds.top - margin), Size(bounds.width + 2 * margin, bounds.height + 2 * margin))
+                    }
                     val vector = drawing
                     if (vector != null) {
-                        // A drawing lifts off with its page around it, as a table does.
-                        val margin = min(bounds.width, bounds.height) * PAPER_MARGIN
-                        drawRect(Color(content.picture.paper), Offset(bounds.left - margin, bounds.top - margin), Size(bounds.width + 2 * margin, bounds.height + 2 * margin))
                         withTransform({
                             translate(bounds.left, bounds.top)
                             scale(bounds.width / vector.width, bounds.height / vector.height, pivot = Offset.Zero)

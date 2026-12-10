@@ -39,8 +39,12 @@ object Books {
     /** An IDPF sample made of fixed pages, like a picture book. */
     const val FIXED_LAYOUT = "svg-in-spine.epub"
 
-    /** The Waste Land, locked the way Adobe's DRM locks a book: `scripts/e2e.sh` makes it. */
+    /** The Waste Land, locked the way Adobe's DRM locks a book: `scripts/test-books.py` makes it. */
     const val LOCKED = "locked.epub"
+
+    /** A page with a picture printed in black on nothing, made by `scripts/test-books.py`. */
+    const val SEE_THROUGH = "see-through.epub"
+    const val SEE_THROUGH_TITLE = "A Picture to See Through"
 
     /** A short poem with a cover picture, quick to read to its end. */
     const val WASTELAND = "wasteland.epub"

@@ -23,6 +23,7 @@ import app.quokka.engine.model.Table
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
 import app.quokka.reader.ReaderView
+import app.quokka.style.Theme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -141,6 +142,53 @@ class PictureTest {
         tapTableText(view, at, text, "Title-page")
         SystemClock.sleep(1_500)
         assertNull("A table that fits opened", ui.findObject(By.res("picture-viewer")))
+    }
+
+    @Test
+    fun aSeeThroughPictureStandsOnWhiteOnTheDarkPage() {
+        // A title page printed in black on nothing, made for a white page.
+        onMain { QuokkaApp.of(Device.instrumentation.targetContext).style.choose(Theme.DARK) }
+        try {
+            openFromAnotherApp(Books.SEE_THROUGH)
+            val view = reader(Books.SEE_THROUGH_TITLE)
+            val stream = ReadingStream(view.book!!)
+            val at = stream.position((0 until stream.size).first { stream.block(it) is Image })
+            onMain { view.jumpTo(at) }
+            settled(view)
+            val top = checkNotNull(onMain { view.lineTopOf(at) })
+            // Its middle band on the page, clear of the edges: white around the black type, not the dark page.
+            val band = Rect(ui.displayWidth / 4, top + Device.px(24f).toInt(), ui.displayWidth * 3 / 4, top + Device.px(120f).toInt())
+            val light = Device.waitFor { lightShare(band).takeIf { it > 0.6f } }
+            screenshot("picture-see-through-dark")
+            assertTrue("$light of the picture is light", light > 0.6f)
+
+            // Opened, it lifts off with the white it stands on.
+            ui.click(ui.displayWidth / 2, band.centerY())
+            viewer()
+            val shown = still()
+            screenshot("picture-see-through-open")
+            assertTrue("The open picture is on black", lightShare(Rect(shown.centerX() - shown.width() / 4, shown.centerY() - shown.height() / 4, shown.centerX() + shown.width() / 4, shown.centerY() + shown.height() / 4)) > 0.6f)
+            ui.pressBack()
+            viewerGone()
+        } finally {
+            onMain { QuokkaApp.of(Device.instrumentation.targetContext).style.choose(Theme.AUTO) }
+        }
+    }
+
+    /** The share of [area] on screen that is light. */
+    private fun lightShare(area: Rect): Float {
+        val pixels = Device.pixels()
+        var light = 0
+        var all = 0
+        for (y in area.top until area.bottom step 4) {
+            for (x in area.left until area.right step 4) {
+                val pixel = pixels.getPixel(x, y)
+                all++
+                if (android.graphics.Color.red(pixel) + android.graphics.Color.green(pixel) + android.graphics.Color.blue(pixel) > 3 * 200) light++
+            }
+        }
+        pixels.recycle()
+        return light / all.toFloat()
     }
 
     @Test

@@ -156,10 +156,9 @@ private class PictureBlock(
 
     override fun draw(canvas: Canvas, top: Float) {
         if (picture.open) return
-        val bitmap = picture.bitmap ?: return
         bounds.top = top + pictureTop
         bounds.bottom = bounds.top + picture.height
-        canvas.drawBitmap(bitmap, null, bounds, paint)
+        picture.draw(canvas, bounds, paint)
     }
 
     override fun tap(x: Float, y: Int, slop: Int): Tap? {

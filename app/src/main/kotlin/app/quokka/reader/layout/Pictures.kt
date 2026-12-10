@@ -3,7 +3,10 @@ package app.quokka.reader.layout
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ImageDecoder
+import android.graphics.Paint
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
@@ -51,8 +54,19 @@ class Picture internal constructor(val source: String, val width: Int, val heigh
     /** The drawing itself, to draw sharp at any size; null for pixels. Off the main thread. */
     fun drawing(): android.graphics.Picture? = pictures.drawing(source)
 
-    /** The page a drawing is drawn on, which it takes along when it opens fullscreen. */
-    val paper: Int get() = pictures.paper
+    /**
+     * What shows through the picture's see-through parts, which it takes along when it opens
+     * fullscreen: the reader's page for a drawing in black alone, drawn in the text's color, and
+     * white, the page it was made for, for any other picture. Null when nothing shows through.
+     */
+    val ground: Int? get() = pictures.ground(source, bitmap)
+
+    /** Draws the picture into [bounds], on white where the page is dark and the picture lets it through. */
+    fun draw(canvas: Canvas, bounds: RectF, paint: Paint) {
+        val bitmap = bitmap ?: return
+        pictures.groundPaint(ground)?.let { canvas.drawRect(bounds, it) }
+        canvas.drawBitmap(bitmap, null, bounds, paint)
+    }
 
     /** How many pixels wide the picture itself is. */
     val pixelWidth: Int get() = pictures.intrinsicSize(source)?.get(0) ?: width
@@ -93,6 +107,12 @@ class Pictures(
 
     /** Sources that are drawings. */
     private val vectors: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Drawings in black alone, which are drawn in the text's color. */
+    private val inked: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** White under see-through pictures on a dark page. Drawn on the main thread only. */
+    private val white = Paint().apply { color = WHITE_PAGE }
 
     /** Drawings parsed lately, by source; a book of formulas has thousands. */
     private val drawings = LruCache<String, SVG>(DRAWINGS_KEPT)
@@ -193,6 +213,7 @@ class Pictures(
             if (isSvg(source, bytes)) {
                 val drawing = parse(bytes) ?: return@getOrPut intArrayOf(0, 0)
                 vectors += source
+                if (drawing.inked) inked += source
                 drawings.put(source, drawing.svg)
                 return@getOrPut drawing.size
             }
@@ -218,7 +239,17 @@ class Pictures(
         return size
     }
 
-    private class Parsed(val svg: SVG, val size: IntArray)
+    private class Parsed(val svg: SVG, val size: IntArray, val inked: Boolean)
+
+    /** What shows through [source]'s see-through parts, with its pixels [bitmap]; see [Picture.ground]. */
+    internal fun ground(source: String, bitmap: Bitmap?): Int? = when {
+        source in inked -> paper
+        source in vectors || bitmap?.hasAlpha() == true -> WHITE_PAGE
+        else -> null
+    }
+
+    /** How to paint [ground] under a picture on the page, or null when the page itself is that ground. */
+    internal fun groundPaint(ground: Int?): Paint? = if (ground == null || ground == paper) null else white
 
     /**
      * [bytes] as a drawing and its own size, made to fill whatever it is drawn into: its view box,
@@ -226,24 +257,28 @@ class Pictures(
      * in the [ink], as the text is.
      */
     private fun parse(bytes: ByteArray): Parsed? = try {
-        val svg = SVG.getFromString(inked(String(bytes, Charsets.UTF_8)))
+        val markup = String(bytes, Charsets.UTF_8)
+        val black = blackAlone(markup)
+        val svg = SVG.getFromString(if (black) inked(markup) else markup)
         val size = svgSize(svg)
         if (svg.documentViewBox == null) svg.setDocumentViewBox(0f, 0f, size[0].toFloat(), size[1].toFloat())
         svg.setDocumentWidth("100%")
         svg.setDocumentHeight("100%")
-        Parsed(svg, size)
+        Parsed(svg, size, black)
     } catch (_: SVGParseException) {
         null
     }
 
     /**
-     * [markup] drawn in the [ink] when it is in black alone, as formulas and line drawings are: on a
-     * dark page black would vanish, and the text's color is what black meant on paper. A drawing with
-     * colors of its own, or a photograph inside, keeps them.
+     * Whether [markup] draws in black alone, as formulas and line drawings do: on a dark page black
+     * would vanish, and the text's color is what black meant on paper, so [inked] draws it in that.
+     * A drawing with colors of its own, or a photograph inside, keeps them, on white.
      */
+    private fun blackAlone(markup: String): Boolean =
+        COLOR.findAll(markup).all { it.groupValues[1].lowercase().let { color -> color in BLACK || color in NO_COLOR } } && !EMBEDDED_IMAGE.containsMatchIn(markup)
+
+    /** [markup], a drawing in black alone, drawn in the [ink]. */
     private fun inked(markup: String): String {
-        val colors = COLOR.findAll(markup).map { it.groupValues[1].lowercase() }
-        if (colors.any { it !in BLACK && it !in NO_COLOR } || EMBEDDED_IMAGE.containsMatchIn(markup)) return markup
         val ink = "#%06X".format(ink and 0xFFFFFF)
         val inked = COLOR.replace(markup) { match ->
             val color = match.groups[1]!!
@@ -336,6 +371,9 @@ class Pictures(
 
         /** Where a drawing set in the text as markup is found, which no file in a book is. */
         const val DRAWN = "quokka-drawn:"
+
+        /** The page pictures are made for, and the light reading page. */
+        const val WHITE_PAGE = Color.WHITE
 
         /** The size a drawing that declares neither size nor view box is drawn at, as on the web. */
         const val DEFAULT_WIDTH = 300

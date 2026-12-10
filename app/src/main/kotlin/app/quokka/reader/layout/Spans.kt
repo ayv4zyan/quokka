@@ -208,9 +208,8 @@ internal class InlinePictureSpan(val picture: Picture?, val alt: String, val des
     override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
         val picture = picture ?: return
         if (picture.open) return
-        val bitmap = picture.bitmap ?: return
         place(x, y, bounds)
-        canvas.drawBitmap(bitmap, null, bounds, paint)
+        picture.draw(canvas, bounds, paint)
     }
 
     /** Where the picture is drawn when its line's baseline is at [baseline] and it starts at [x]. */
