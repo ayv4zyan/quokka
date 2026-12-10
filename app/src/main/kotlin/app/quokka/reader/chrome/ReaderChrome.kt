@@ -55,6 +55,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -119,7 +120,11 @@ private fun BottomBar(state: ChromeState, page: Color, onLibrary: () -> Unit, ac
         // The text dissolves into the bar instead of meeting an edge.
         Box(Modifier.fillMaxWidth().height(BAR_FADE).background(Brush.verticalGradient(listOf(bar.copy(alpha = 0f), bar))))
         // Every button on the bar, the features' too, takes its icon color from here.
-        Surface(color = bar, contentColor = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag(TAG_BAR)) {
+        Surface(
+            color = bar,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag(TAG_BAR).onGloballyPositioned { state.barPlaced(it.positionInWindow().y.roundToInt()) },
+        ) {
             Row(
                 Modifier
                     .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)

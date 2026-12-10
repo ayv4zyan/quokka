@@ -53,6 +53,19 @@ class ChromeState(private val progress: Progress, density: Float) {
     /** How far a back gesture that would hide the chrome has come, from 0 to 1. */
     var backProgress by mutableFloatStateOf(0f)
 
+    /**
+     * Whether the chrome stays, because TalkBack explores the screen by touch: hidden, it would
+     * take away the buttons a reader finds by touch.
+     */
+    var pinned = false
+        set(value) {
+            field = value
+            show()
+        }
+
+    /** Whether back hides the chrome: it shows and isn't [pinned]. */
+    val hideable get() = shown && !pinned
+
     val sections get() = progress.contents.sections
 
     /** The screen moved while the chrome was hidden; its place is read again when the chrome shows. */
@@ -82,9 +95,17 @@ class ChromeState(private val progress: Progress, density: Float) {
     }
 
     private fun show() {
-        if (visibility.shown && !shown) backProgress = 0f
-        shown = visibility.shown
+        val visible = visibility.shown || pinned
+        if (visible && !shown) backProgress = 0f
+        shown = visible
+        if (!shown) reader?.coveredBottom = 0
         if (shown && stale) moved()
+    }
+
+    /** The bar's top is at row [top] of the window: TalkBack keeps what it reads above it. */
+    fun barPlaced(top: Int) {
+        val reader = reader ?: return
+        if (shown) reader.coveredBottom = maxOf(0, reader.height - top)
     }
 
     /**

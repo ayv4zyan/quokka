@@ -3,6 +3,7 @@ package app.quokka.reader
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
@@ -104,6 +105,8 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     val search = remember(book) { SearchState(book.stream) { book.search } }
     var styleOpen by rememberSaveable { mutableStateOf(false) }
 
+    val exploring = touchExploration()
+    LaunchedEffect(exploring) { chrome.pinned = exploring }
     SystemBars(shown = chrome.shown)
     // Back undoes a jump first, then hides the chrome, then leaves the book: the handler added last runs first.
     ChromeBackHandler(chrome)
@@ -358,7 +361,7 @@ private fun SystemBars(shown: Boolean) {
 @Composable
 private fun ChromeBackHandler(chrome: ChromeState) {
     val scope = rememberCoroutineScope()
-    PredictiveBackHandler(enabled = chrome.shown) { progress ->
+    PredictiveBackHandler(enabled = chrome.hideable) { progress ->
         try {
             progress.collect { chrome.backProgress = it.progress }
             chrome.hide()
@@ -367,6 +370,20 @@ private fun ChromeBackHandler(chrome: ChromeState) {
             throw e
         }
     }
+}
+
+/** Whether TalkBack, or another service that explores the screen by touch, is on. */
+@Composable
+private fun touchExploration(): Boolean {
+    val context = LocalContext.current
+    val manager = remember(context) { checkNotNull(context.getSystemService(AccessibilityManager::class.java)) }
+    var on by remember(manager) { mutableStateOf(manager.isTouchExplorationEnabled) }
+    DisposableEffect(manager) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { on = it }
+        manager.addTouchExplorationStateChangeListener(listener)
+        onDispose { manager.removeTouchExplorationStateChangeListener(listener) }
+    }
+    return on
 }
 
 /** "Opening your book…", shown only if copying or converting a book takes long enough to notice. */
