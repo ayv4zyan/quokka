@@ -152,8 +152,9 @@ internal class ChapterConverter(
         val context = contextFor(element, parent)
         if (context.style.display == Display.NONE) return
         // Line numbers set in the margin of poems and plays belong to print; in the text they
-        // would read as "dust.30".
-        if (context.style.outOfFlow && marginNumber.matches(element.text().trim())) {
+        // would read as "dust.30". At the start of a paragraph a floated letter is a drop cap
+        // ("I" of "It is a truth"), so only digits count as a line number there.
+        if (context.style.outOfFlow && isMarginNumber(element.text().trim())) {
             recordEmptyAnchor(element, context.stream)
             return
         }
@@ -322,6 +323,11 @@ internal class ChapterConverter(
             return
         }
         builder.image(resolved, alt.trim(), dimension(element.attr("width")), dimension(element.attr("height")), size, context.run)
+    }
+
+    private fun isMarginNumber(text: String): Boolean {
+        val afterText = owner != null && builder.hasText()
+        return if (afterText) marginNumber.matches(text) else marginDigits.matches(text)
     }
 
     private fun dimension(value: String): Int? = value.trim().removeSuffix("px").toIntOrNull()?.takeIf { it > 0 }
@@ -626,6 +632,7 @@ internal class ChapterConverter(
         private val noteTypes = setOf("footnote", "endnote", "rearnote", "note")
 
         private val marginNumber = Regex("^([0-9]{1,5}|[ivxlcdm]{1,8}|[IVXLCDM]{1,8})\\.?$")
+        private val marginDigits = Regex("^[0-9]{1,5}\\.?$")
 
         private val codeTags = setOf("code", "kbd", "samp", "tt")
 
