@@ -1,0 +1,181 @@
+package app.quokka.reader.viewport
+
+import app.quokka.engine.model.Book
+import app.quokka.engine.model.BookMetadata
+import app.quokka.engine.model.Chapter
+import app.quokka.engine.model.Image
+import app.quokka.engine.model.Paragraph
+import app.quokka.engine.model.StyledText
+import app.quokka.engine.position.Locators
+import app.quokka.engine.position.Position
+import app.quokka.engine.position.ReadingStream
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class ViewportTest {
+    /** A laid-out paragraph: [space] pixels above [lines] lines of 50 pixels, each holding 10 characters. */
+    private class FakeBlock(var lines: Int, var space: Int = 20) : BlockGeometry {
+        override val height get() = space + lines * LINE
+        override val lineCount get() = lines
+        override fun lineTop(line: Int) = space + line * LINE
+        override fun lineBottom(line: Int) = lineTop(line) + LINE
+        override fun lineStart(line: Int) = line * CHARS
+        override fun lineOf(offset: Int) = (offset / CHARS).coerceIn(0, lines - 1)
+    }
+
+    /** One chapter per entry of [chapters], each a list of paragraph line counts. */
+    private fun book(vararg chapters: List<Int>, linear: List<Boolean> = chapters.map { true }): Book {
+        var serial = 0
+        return Book(
+            BookMetadata(title = "Test"),
+            chapters.mapIndexed { c, lines ->
+                Chapter(
+                    index = c,
+                    source = "c$c.xhtml",
+                    linear = linear[c],
+                    blocks = lines.map { count ->
+                        // Distinct text everywhere, so locators never find their quote somewhere else.
+                        Paragraph(StyledText((0 until count * CHARS).joinToString("") { "${(serial++ % 26 + 'a'.code).toChar()}" }))
+                    },
+                    wordCount = 0,
+                )
+            },
+            toc = emptyList(),
+        )
+    }
+
+    private val book = book(List(30) { 1 + it % 7 }, List(20) { 2 + it % 5 }, List(10) { 3 })
+    private val stream = ReadingStream(book)
+    private val geometry = List(stream.size) { i -> FakeBlock((stream.block(i) as Paragraph).text.text.length / CHARS) }
+    private fun viewport(height: Int = SCREEN, blocks: List<BlockGeometry> = geometry) =
+        Viewport(stream, BlockSource { blocks[it] }).also { it.height = height }
+
+    private val total = geometry.sumOf { it.height }
+
+    @Test
+    fun `scrolling moves the anchor across blocks and uses the whole distance`() {
+        val viewport = viewport()
+        assertEquals(1000, viewport.scrollBy(1000))
+        assertEquals(1000, (0 until viewport.index).sumOf { geometry[it].height } + viewport.offset)
+        assertEquals(-400, viewport.scrollBy(-400))
+        assertEquals(600, (0 until viewport.index).sumOf { geometry[it].height } + viewport.offset)
+    }
+
+    @Test
+    fun `scrolling stops at the end with the last block's bottom at the bottom of the screen`() {
+        val viewport = viewport()
+        val used = viewport.scrollBy(total * 2)
+        assertEquals(total - SCREEN, used)
+        assertEquals(SCREEN, viewport.topOf(stream.size - 1) + geometry.last().height)
+        assertEquals(0, viewport.scrollBy(10))
+    }
+
+    @Test
+    fun `scrolling stops at the start`() {
+        val viewport = viewport()
+        viewport.scrollBy(120)
+        assertEquals(-120, viewport.scrollBy(-500))
+        assertEquals(0, viewport.index)
+        assertEquals(0, viewport.offset)
+    }
+
+    @Test
+    fun `a book shorter than the screen doesn't scroll`() {
+        val viewport = viewport(height = total + 100)
+        assertEquals(0, viewport.scrollBy(50))
+        assertEquals(0, viewport.offset)
+    }
+
+    @Test
+    fun `measuring blocks above the screen doesn't move anything on it`() {
+        val blocks = geometry.map { FakeBlock(it.lines) }
+        val viewport = viewport(blocks = blocks)
+        viewport.scrollBy(3000)
+        val before = (0 until SCREEN step 100).map { viewport.hit(it) }
+        for (i in 0 until viewport.index) blocks[i].lines += 3
+        assertEquals(before, (0 until SCREEN step 100).map { viewport.hit(it) })
+    }
+
+    @Test
+    fun `restoring a locator puts its line at the reading top, at every scroll position`() {
+        val reader = viewport()
+        while (reader.scrollBy(37) == 37) {
+            val locator = reader.locator(TOP)
+            val restored = viewport().apply { restore(locator, TOP) }
+            assertEquals(locator, restored.locator(TOP))
+            val position = Locators.resolve(book, locator)
+            val index = stream.indexOf(position.chapter, position.block)!!
+            val lineTop = restored.topOf(index) + geometry[index].lineTop(geometry[index].lineOf(position.offset))
+            // Only the end of the book can keep the line lower than the reading top.
+            assertTrue(lineTop == TOP || restored.topOf(stream.size - 1) + geometry.last().height == SCREEN, "line at $lineTop")
+        }
+    }
+
+    @Test
+    fun `the locator is the first line not hidden behind the status bar`() {
+        val viewport = viewport()
+        viewport.place(5, geometry[5].lineTop(1) + 10, 0)
+        // Line 1 of block 5 starts 10 px above the screen; line 2 starts 40 px below, still under the status bar.
+        assertEquals(Position(0, 5, 3 * CHARS), viewport.locator(TOP).position)
+        assertEquals(Position(0, 5, 2 * CHARS), viewport.locator(0).position)
+    }
+
+    @Test
+    fun `restoring the book's first line shows the book from its top`() {
+        val viewport = viewport()
+        viewport.scrollBy(500)
+        viewport.restore(Locators.locate(book, Position(0, 0, 0)), TOP)
+        assertEquals(0, viewport.index)
+        assertEquals(0, viewport.offset)
+    }
+
+    @Test
+    fun `a position in a non-linear chapter shows the next chapter in the stream`() {
+        val book = book(listOf(2, 2), listOf(3), listOf(4, 4), linear = listOf(true, false, true))
+        val stream = ReadingStream(book)
+        val blocks = List(stream.size) { i -> FakeBlock((stream.block(i) as Paragraph).text.text.length / CHARS) }
+        val viewport = Viewport(stream, BlockSource { blocks[it] }).also { it.height = 300 }
+        viewport.show(Position(1, 0, 15), TOP)
+        assertEquals(Position(2, 0, 0), viewport.locator(TOP).position)
+    }
+
+    @Test
+    fun `a picture taller than the screen is where the reader is while it fills the screen`() {
+        val book = Book(
+            BookMetadata(title = "Pictures"),
+            listOf(Chapter(0, "c.xhtml", blocks = listOf(Paragraph(StyledText("a".repeat(30))), Image("big.png"), Paragraph(StyledText("b".repeat(30)))), wordCount = 0)),
+            emptyList(),
+        )
+        val stream = ReadingStream(book)
+        val picture = object : BlockGeometry {
+            override val height = SCREEN * 3
+            override val lineCount = 1
+            override fun lineTop(line: Int) = 0
+            override fun lineBottom(line: Int) = height
+            override fun lineStart(line: Int) = 0
+            override fun lineOf(offset: Int) = 0
+        }
+        val blocks = listOf(FakeBlock(3), picture, FakeBlock(3))
+        val viewport = Viewport(stream, BlockSource { blocks[it] }).also { it.height = SCREEN }
+        viewport.place(1, SCREEN, 0)
+        assertEquals(Position(0, 1, 0), viewport.locator(TOP).position)
+    }
+
+    @Test
+    fun `hits find the block under a point, above the screen too`() {
+        val viewport = viewport()
+        viewport.place(10, 25, 0)
+        assertEquals(Viewport.Hit(10, 25), viewport.hit(0))
+        val above = viewport.hit(-25 - geometry[9].height + 7)
+        assertEquals(Viewport.Hit(9, 7), above)
+        assertEquals(viewport.topOf(12) + 3, viewport.hit(viewport.topOf(12) + 3).let { viewport.topOf(it.index) + it.y })
+    }
+
+    private companion object {
+        const val LINE = 50
+        const val CHARS = 10
+        const val SCREEN = 1000
+        const val TOP = 60
+    }
+}

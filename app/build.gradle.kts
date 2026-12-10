@@ -64,7 +64,7 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.splashscreen)
     implementation(libs.coroutines.android)
-    testImplementation(kotlin("test"))
+    testImplementation(kotlin("test-junit5"))
 }
 
 tasks.withType<Test> {
