@@ -93,6 +93,18 @@ class ConverterTest {
     }
 
     @Test
+    fun `alignment set on an inline element leaves its paragraph alone`() {
+        // Project Gutenberg aligns a footnote's label to the right; the note itself starts at the left.
+        val css = ".footnote .label { text-align: right } .centered { display: block; text-align: center }"
+        val blocks = blocks(
+            """<div class="footnote"><p><a class="label" href="#fn" id="fn">[3]</a> The note.</p></div>
+               <p><span class="centered">A centered line</span></p>""",
+            css,
+        )
+        assertEquals(listOf(Align.START, Align.CENTER), blocks.map { assertIs<Paragraph>(it).align })
+    }
+
+    @Test
     fun `roman text inside italics stays roman`() {
         val css = ".epigraph { font-style: italic } .epigraph em { font-style: normal }"
         val text = blocks("""<p class="epigraph">Read <em>Ulysses</em> twice</p>""", css).single().styled()

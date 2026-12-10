@@ -203,12 +203,14 @@ internal class ChapterConverter(
             val inline = element.attr("style")
             if (inline.isBlank()) sheet else sheet + StyleSheet.parseDeclarations(inline)
         }
-        val style = Cascade.compute(parent.style, tagDefaults[name].orEmpty(), declared)
+        val computed = Cascade.compute(parent.style, tagDefaults[name].orEmpty(), declared)
+        val display = computed.display ?: defaultDisplay(name)
+        // Alignment belongs to blocks: an inline element's own text-align doesn't move its line.
+        val style = if (display == Display.INLINE) computed.copy(align = parent.style.align) else computed
         val lang = element.attrLocal("lang")?.trim()?.takeIf { it.isNotEmpty() } ?: parent.lang
         var nesting = parent.nesting.copy(marker = null)
         var listItem = parent.listItem
         var headingLevel = parent.headingLevel
-        val display = style.display ?: defaultDisplay(name)
 
         when (name) {
             "blockquote" -> nesting = nesting.copy(quoteDepth = nesting.quoteDepth + 1)
