@@ -51,6 +51,9 @@ class ChromeState(private val progress: Progress, density: Float) {
 
     val sections get() = progress.contents.sections
 
+    /** The screen moved while the chrome was hidden; its place is read again when the chrome shows. */
+    private var stale = false
+
     /** The place on screen when it last changed. */
     private var place: Place? = null
     private var first: Position? = null
@@ -77,10 +80,19 @@ class ChromeState(private val progress: Progress, density: Float) {
     private fun show() {
         if (visibility.shown && !shown) backProgress = 0f
         shown = visibility.shown
+        if (shown && stale) moved()
     }
 
-    /** Reads the reader's place again after the screen changed. While a drag lasts, the handle follows the finger instead. */
+    /**
+     * Reads the reader's place again after the screen changed, while anything shows it: hidden
+     * chrome waits until it shows. While a drag lasts, the handle follows the finger instead.
+     */
     fun moved() {
+        if (!shown && scrubbing < 0) {
+            stale = true
+            return
+        }
+        stale = false
         val shown = reader?.shown() ?: return
         val place = progress.of(shown.first, shown.next)
         this.place = place
