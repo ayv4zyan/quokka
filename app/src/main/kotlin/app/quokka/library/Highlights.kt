@@ -42,6 +42,11 @@ class Highlights(private val database: SQLiteOpenHelper) {
         database.writableDatabase.delete(TABLE, "id = ?", arrayOf(id))
     }
 
+    /** Forgets every highlight in book [bookId]. */
+    fun removeBook(bookId: String) {
+        database.writableDatabase.delete(TABLE, "book_id = ?", arrayOf(bookId))
+    }
+
     private fun Highlight.values(bookId: String) = ContentValues().apply {
         put("id", id)
         put("book_id", bookId)
