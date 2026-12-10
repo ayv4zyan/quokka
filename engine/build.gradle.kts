@@ -52,3 +52,13 @@ tasks.register<JavaExec>("searchTimes") {
     mainClass.set("app.quokka.engine.tools.SearchTimesKt")
     workingDir = rootProject.projectDir
 }
+
+tasks.register<Jar>("searchTimesJar") {
+    description = "Packs searchTimes with everything it runs on, for scripts/search-times.sh to run on a phone."
+    group = "verification"
+    archiveFileName.set("search-times.jar")
+    from(sourceSets.main.get().output)
+    from(sourceSets.test.get().output) { include("app/quokka/engine/tools/SearchTimes*") }
+    from({ configurations.runtimeClasspath.get().map { zipTree(it) } }) { exclude("META-INF/**") }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
