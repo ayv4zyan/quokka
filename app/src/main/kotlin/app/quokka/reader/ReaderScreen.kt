@@ -58,6 +58,7 @@ import app.quokka.reader.chrome.ChromeState
 import app.quokka.reader.chrome.Progress
 import app.quokka.reader.chrome.ReaderChrome
 import app.quokka.reader.highlights.BookHighlights
+import app.quokka.reader.highlights.HighlightsButton
 import app.quokka.reader.highlights.HighlightsSheet
 import app.quokka.reader.highlights.PlacedHighlight
 import app.quokka.reader.layout.Typography
@@ -132,7 +133,9 @@ private fun Reader(book: OpenBook, viewModel: ReaderViewModel) {
                 if (it != SelectionState.None) chrome.hide()
             }
             // Over the text, under the sheets.
-            ReaderChrome(chrome, page = Color(colors.page), onLibrary = viewModel::close)
+            ReaderChrome(chrome, page = Color(colors.page), onLibrary = viewModel::close) {
+                HighlightsButton(onClick = viewModel::openHighlights)
+            }
         }
     }
 

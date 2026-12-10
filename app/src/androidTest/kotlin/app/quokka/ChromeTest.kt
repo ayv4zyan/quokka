@@ -139,6 +139,16 @@ class ChromeTest {
     }
 
     @Test
+    fun theHighlightsButtonOpensTheBooksHighlights() {
+        openAt(Position(8, 2))
+        ui.findObject(By.res(TAG_BAR)).findObject(By.desc("Highlights")).click()
+        assertNotNull(ui.wait(Until.findObject(By.res("highlights-sheet")), 5_000))
+        screenshot("highlights-from-bar")
+        ui.pressBack()
+        assertTrue(ui.wait(Until.gone(By.res("highlights-sheet")), 5_000))
+    }
+
+    @Test
     fun leavingTheReaderBringsTheSystemBarsBack() {
         openAt(Position(8, 2))
         flingForward()

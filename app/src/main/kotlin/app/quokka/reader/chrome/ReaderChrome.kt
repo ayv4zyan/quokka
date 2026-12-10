@@ -116,7 +116,8 @@ private fun BottomBar(state: ChromeState, page: Color, onLibrary: () -> Unit, ac
     Column(Modifier.fillMaxWidth()) {
         // The text dissolves into the bar instead of meeting an edge.
         Box(Modifier.fillMaxWidth().height(BAR_FADE).background(Brush.verticalGradient(listOf(bar.copy(alpha = 0f), bar))))
-        Surface(color = bar, modifier = Modifier.testTag(TAG_BAR)) {
+        // Every button on the bar, the features' too, takes its icon color from here.
+        Surface(color = bar, contentColor = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag(TAG_BAR)) {
             Row(
                 Modifier
                     .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
@@ -126,7 +127,7 @@ private fun BottomBar(state: ChromeState, page: Color, onLibrary: () -> Unit, ac
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onLibrary, modifier = Modifier.testTag(TAG_LIBRARY)) {
-                    Icon(painterResource(R.drawable.ic_library), contentDescription = stringResource(R.string.library), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(painterResource(R.drawable.ic_library), contentDescription = stringResource(R.string.library))
                 }
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp), verticalArrangement = Arrangement.Center) {
                     Text(
