@@ -288,7 +288,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     fun open(stream: ReadingStream, archive: EpubArchive, at: Locator?, textSizeSp: Float) {
         close()
         this.textSizeSp = textSizeSp.coerceIn(MIN_TEXT_SIZE, MAX_TEXT_SIZE)
-        val pictures = Pictures(archive, resources.displayMetrics.density) { postInvalidateOnAnimation() }
+        val pictures = Pictures(archive, resources.displayMetrics.density, colors.text, colors.page) { postInvalidateOnAnimation() }
         session = Session(stream, pictures, LayoutCache(stream.size), FinishCard(this, stream.book.metadata.title, colors))
         pending = at
         jumps.clear()
@@ -308,8 +308,11 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         this.fonts = fonts
         this.colors = colors
         val session = session ?: return
-        // The card's art and button take the new colors with it.
-        if (recolored) session.finish = FinishCard(this, session.stream.book.metadata.title, colors)
+        // The card's art and button take the new colors with it, and drawings the new ink.
+        if (recolored) {
+            session.finish = FinishCard(this, session.stream.book.metadata.title, colors)
+            session.pictures.recolor(colors.text, colors.page)
+        }
         relayout()
     }
 

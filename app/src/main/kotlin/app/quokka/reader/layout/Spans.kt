@@ -2,10 +2,12 @@ package app.quokka.reader.layout
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.Spannable
 import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.ClickableSpan
 import android.text.style.LineHeightSpan
@@ -42,10 +44,12 @@ internal class Spans(private val typography: Typography, private val pictures: P
     /**
      * [lineHeight] is enforced on every line, so a superscript or an inline picture never makes
      * one line taller than the others. [lang] is the block's language when it differs from the book's.
-     * The text belongs to block [block] of its passage, where its links lead from.
+     * The text belongs to block [block] of its passage, where its links lead from, and its lines are
+     * [width] pixels wide, which no picture in them is wider than.
      */
-    fun spannable(styled: StyledText, paint: TextPaint, lineHeight: Int, lang: String?, block: Int): Spannable {
+    fun spannable(styled: StyledText, paint: TextPaint, lineHeight: Int, lang: String?, block: Int, width: Int): Spannable {
         val text = SpannableString(styled.text)
+        val units = TextUnits(paint.textSize, xHeight(paint))
         for (span in styled.spans) {
             if (span.start >= span.end || span.start < 0 || span.end > styled.text.length) continue
             val android: Any = when (val style = span.style) {
@@ -74,13 +78,44 @@ internal class Spans(private val typography: Typography, private val pictures: P
                     LinkSpan(Tap.Note(style.target), block)
                 }
                 is Language -> LocaleSpan(Locale.forLanguageTag(style.tag))
-                is InlineImage -> InlinePictureSpan(pictures.inline(style.source, paint.textSize), style.alt, paint.textSize)
+                is InlineImage -> InlinePictureSpan(
+                    pictures.inline(style.source, units, width, style.size),
+                    style.alt,
+                    descent = style.size?.descent(units) ?: (paint.textSize * 0.2f),
+                )
             }
             text.setSpan(android, span.start, span.end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         if (lang != null) text.setSpan(LocaleSpan(Locale.forLanguageTag(lang)), 0, text.length, Spannable.SPAN_INCLUSIVE_INCLUSIVE)
-        text.setSpan(LineHeightSpan.Standard(lineHeight), 0, text.length, Spannable.SPAN_INCLUSIVE_INCLUSIVE)
+        text.setSpan(LineHeight(lineHeight, roomAround = paint.textSize * 0.15f), 0, text.length, Spannable.SPAN_INCLUSIVE_INCLUSIVE)
         return text
+    }
+
+    /** How tall the font's lowercase x is, which a picture sized in ex follows. */
+    private fun xHeight(paint: TextPaint): Float {
+        val bounds = Rect()
+        paint.getTextBounds("x", 0, 1, bounds)
+        return bounds.height().toFloat().takeIf { it > 0 } ?: (paint.textSize / 2)
+    }
+}
+
+/**
+ * Every line is [height] pixels tall, so a superscript never makes one line taller than the others;
+ * only a picture taller than the line, as a formula with a fraction, makes its line taller, with
+ * [roomAround] pixels of air above and below it.
+ */
+internal class LineHeight(private val height: Int, private val roomAround: Float) : LineHeightSpan {
+    private val standard = LineHeightSpan.Standard(height)
+
+    override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
+        standard.chooseHeight(text, start, end, spanstartv, lineHeight, fm)
+        val spanned = text as? Spanned ?: return
+        for (span in spanned.getSpans(start, end, InlinePictureSpan::class.java)) {
+            val picture = span.picture ?: continue
+            if (spanned.getSpanStart(span) !in start until end) continue
+            fm.ascent = minOf(fm.ascent, -(picture.height - span.descent + roomAround).roundToInt())
+            fm.descent = maxOf(fm.descent, (span.descent + roomAround).roundToInt())
+        }
     }
 }
 
@@ -154,8 +189,11 @@ internal class ScriptSpan(private val up: Boolean) : MetricAffectingSpan() {
     }
 }
 
-/** A picture inside a line of text, as tall as the text around it. [alt] says what it shows, and TalkBack reads it in its place. */
-internal class InlinePictureSpan(val picture: Picture?, val alt: String, private val textSize: Float) : ReplacementSpan() {
+/**
+ * A picture inside a line of text, its bottom [descent] pixels below the baseline. [alt] says what
+ * it shows, and TalkBack reads it in its place.
+ */
+internal class InlinePictureSpan(val picture: Picture?, val alt: String, val descent: Float) : ReplacementSpan() {
     private val bounds = RectF()
 
     init {
@@ -175,7 +213,7 @@ internal class InlinePictureSpan(val picture: Picture?, val alt: String, private
     /** Where the picture is drawn when its line's baseline is at [baseline] and it starts at [x]. */
     fun place(x: Float, baseline: Int, bounds: RectF) {
         val picture = picture ?: return bounds.setEmpty()
-        val bottomEdge = baseline + textSize * 0.2f
+        val bottomEdge = baseline + descent
         bounds.set(x, bottomEdge - picture.height, x + picture.width, bottomEdge)
     }
 }

@@ -15,6 +15,7 @@ import androidx.core.graphics.withTranslation
 import app.quokka.engine.model.Align
 import app.quokka.engine.model.Block
 import app.quokka.engine.model.Fallback
+import app.quokka.engine.model.FallbackKind
 import app.quokka.engine.model.Heading
 import app.quokka.engine.model.Image
 import app.quokka.engine.model.Nesting
@@ -408,10 +409,13 @@ class BlockFactory(
                 text(index, block.text, paint, typography.headingLineHeight(block.level), gap, end, block.nesting, block.lang, Align.START, Style.HEADING)
             }
             is Preformatted -> text(index, block.text, typography.mono, (typography.mono.textSize * 1.4f).roundToInt(), gap, end, block.nesting, null, Align.START, Style.CODE)
-            is Fallback -> figureText(index, block.description, gap, end, block.nesting)
+            is Fallback -> drawing(block)?.let { picture ->
+                val (x, width) = box(block.nesting, bookRtl)
+                PictureBlock(picture, block.description, x + (width - picture.width) / 2f, gap, gap + picture.height + end, typography.picturePaint)
+            } ?: figureText(index, block.description, gap, end, block.nesting)
             is Image -> {
                 val (x, width) = box(block.nesting, bookRtl)
-                val picture = pictures.block(block.source, width, maxPictureHeight)
+                val picture = pictures.block(block.source, width, maxPictureHeight, block.size, bodyUnits)
                 if (picture == null) {
                     figureText(index, block.alt, gap, end, block.nesting)
                 } else {
@@ -424,6 +428,16 @@ class BlockFactory(
     }
 
     private enum class Style { PROSE, HEADING, CODE, FIGURE }
+
+    /** The text's units where a picture stands as its own block. */
+    private val bodyUnits = TextUnits(typography.textSize, Rect().also { typography.body.getTextBounds("x", 0, 1, it) }.height().toFloat())
+
+    /** A drawing the book sets in its text as SVG markup, drawn like a picture; null for other content and drawings that can't be read. */
+    private fun drawing(block: Fallback): Picture? {
+        if (block.kind != FallbackKind.SVG) return null
+        val width = box(block.nesting, bookRtl).second
+        return pictures.block(pictures.drawn(block.markup), width, maxPictureHeight)
+    }
 
     private fun figureText(index: Int, description: String, gap: Int, end: Int, nesting: Nesting) =
         text(index, StyledText(description), typography.figure, typography.lineHeight, gap, end, nesting, null, Align.CENTER, Style.FIGURE)
@@ -440,8 +454,8 @@ class BlockFactory(
         align: Align,
         style: Style,
     ): BlockLayout {
-        val text = spans.spannable(styled, paint, lineHeight, lang, index)
         val width = box(nesting, rtl = false).second
+        val text = spans.spannable(styled, paint, lineHeight, lang, index, width)
         val wide = setting == LineSetting.JUSTIFIED
         val justified = style == Style.PROSE && align == Align.START && wide
         val hyphenation = when {
@@ -561,7 +575,7 @@ class BlockFactory(
                 val rows = cell.rowSpan.coerceIn(1, table.rows.size - r)
                 for (dr in 0 until rows) for (dc in 0 until columns) take(r + dr, column + dc)
                 val paint = if (cell.header) typography.tableHeader else typography.table
-                placed += Placed(r, column, columns, rows, spans.spannable(cell.text, paint, lineHeight, null, index), paint, start, cell.header)
+                placed += Placed(r, column, columns, rows, spans.spannable(cell.text, paint, lineHeight, null, index, boxWidth), paint, start, cell.header)
                 column += columns
                 start += cell.text.text.length + 1
             }
@@ -681,7 +695,7 @@ class BlockFactory(
             index == 0 || passage.startsChapter(index) || passage.block(index - 1) is SceneBreak ||
                 index == passage.size - 1 || passage.chapter(index + 1) != chapter
         }
-        is Fallback -> block.description.isBlank()
+        is Fallback -> block.description.isBlank() && !(block.kind == FallbackKind.SVG && pictures.readable(pictures.drawn(block.markup)))
         is Image -> block.alt.isBlank() && !pictures.readable(block.source)
         is Table -> block.rows.isEmpty()
         is Paragraph, is Heading, is Preformatted -> false

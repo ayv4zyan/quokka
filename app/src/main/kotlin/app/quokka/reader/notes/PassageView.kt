@@ -86,7 +86,7 @@ class PassageView(
     var listener: Listener? = null
     var scroll: Scroll? = null
 
-    private val pictures = Pictures(archive, resources.displayMetrics.density) { postInvalidateOnAnimation() }
+    private val pictures = Pictures(archive, resources.displayMetrics.density, colors.text, colors.page) { postInvalidateOnAnimation() }
     private val tapSlop = (12 * resources.displayMetrics.density).roundToInt()
 
     private var laidOutWidth = 0
@@ -165,6 +165,7 @@ class PassageView(
         if (fonts === this.fonts && colors == this.colors) return
         this.fonts = fonts
         this.colors = colors
+        pictures.recolor(colors.text, colors.page)
         laidOutWidth = 0
         requestLayout()
         invalidate()
