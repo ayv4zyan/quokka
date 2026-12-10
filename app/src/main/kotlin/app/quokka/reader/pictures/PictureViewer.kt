@@ -1,7 +1,7 @@
 package app.quokka.reader.pictures
 
 import android.app.Activity
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.splineBasedDecay
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -66,6 +66,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -75,8 +76,12 @@ import kotlin.math.min
  * picture fitted and a drawing as wide as the screen, and shrinks back there when it closes.
  * Pinch or double-tap zooms it, a drag pans it, and while it isn't zoomed, a swipe up or down
  * takes it away, the black fading as it follows the finger. A tap or back closes it, and then
- * [onClosed] runs.
+ * [onClosed] runs; a back gesture shrinks it toward the text as it goes. A picture that is a
+ * drawing (SVG) is drawn from its vectors, sharp at any zoom.
  */
+/** The page around an open drawing, as a share of its shorter side. */
+private const val PAPER_MARGIN = 0.25f
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun PictureViewer(open: OpenPicture, onClosed: () -> Unit) {
@@ -87,7 +92,10 @@ fun PictureViewer(open: OpenPicture, onClosed: () -> Unit) {
     val pixels = open.content as? Viewable.Pixels
     val textCopy = remember(open) { pixels?.picture?.bitmap?.asImageBitmap() }
     val full by produceState<ImageBitmap?>(null, open) {
-        if (pixels != null) value = withContext(Dispatchers.IO) { pixels.picture.decodeFull()?.asImageBitmap() }
+        if (pixels != null && !pixels.picture.vector) value = withContext(Dispatchers.IO) { pixels.picture.decodeFull()?.asImageBitmap() }
+    }
+    val drawing by produceState<android.graphics.Picture?>(null, open) {
+        if (pixels != null && pixels.picture.vector) value = withContext(Dispatchers.IO) { pixels.picture.drawing() }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -104,7 +112,16 @@ fun PictureViewer(open: OpenPicture, onClosed: () -> Unit) {
         LightBars(onBlack)
 
         LaunchedEffect(viewer) { viewer.lift() }
-        BackHandler { scope.launch { viewer.close(onClosed) } }
+        // The picture shrinks toward its place in the text as a back gesture goes, and lands there when it lets go.
+        PredictiveBackHandler { progress ->
+            try {
+                progress.collect { viewer.followBack(it.progress) }
+                viewer.close(onClosed)
+            } catch (e: CancellationException) {
+                scope.launch { viewer.cancelBack() }
+                throw e
+            }
+        }
 
         Canvas(
             Modifier
@@ -127,6 +144,19 @@ fun PictureViewer(open: OpenPicture, onClosed: () -> Unit) {
             val bounds = viewer.bounds
             when (val content = open.content) {
                 is Viewable.Pixels -> {
+                    val vector = drawing
+                    if (vector != null) {
+                        // A drawing lifts off with its page around it, as a table does.
+                        val margin = min(bounds.width, bounds.height) * PAPER_MARGIN
+                        drawRect(Color(content.picture.paper), Offset(bounds.left - margin, bounds.top - margin), Size(bounds.width + 2 * margin, bounds.height + 2 * margin))
+                        withTransform({
+                            translate(bounds.left, bounds.top)
+                            scale(bounds.width / vector.width, bounds.height / vector.height, pivot = Offset.Zero)
+                        }) {
+                            drawIntoCanvas { it.nativeCanvas.drawPicture(vector) }
+                        }
+                        return@Canvas
+                    }
                     val image = full ?: textCopy ?: return@Canvas
                     withTransform({
                         translate(bounds.left, bounds.top)
@@ -218,7 +248,8 @@ private class Viewer(private val open: OpenPicture, private val safe: Rect, dens
                 rest = 1f
                 restPan = Offset.Zero
                 maxScale = maxOf(MIN_MAX_SCALE, fill * 2, content.picture.pixelWidth / width * 3)
-                closeUp = min(maxScale, if (fill > 1.5f) fill else DOUBLE_TAP_SCALE)
+                // A long picture fills the screen across its other side; a drawing, a formula as often as not, comes closer like a page.
+                closeUp = min(maxScale, if (fill > 1.5f && !content.picture.vector) fill else DOUBLE_TAP_SCALE)
             }
             is Viewable.Drawing -> {
                 // Across the screen, from the top: a long table reads from its first row.
@@ -253,6 +284,19 @@ private class Viewer(private val open: OpenPicture, private val safe: Rect, dens
         withFrameNanos { }
         (open.content as? Viewable.Pixels)?.picture?.open = true
         animate(0f, 1f, animationSpec = tween(LIFT_MILLIS, easing = FastOutSlowInEasing)) { value, _ -> lifted = value }
+    }
+
+    /** A back gesture has come [progress] of the way, from 0 to 1: the picture shrinks toward the text as far. */
+    fun followBack(progress: Float) {
+        if (closing) return
+        motion?.cancel()
+        lifted = 1f - progress * BACK_TRAVEL
+    }
+
+    /** The reader changed their mind: the picture goes back to rest. */
+    suspend fun cancelBack() {
+        if (closing) return
+        animate(lifted, 1f, animationSpec = tween(ZOOM_MILLIS, easing = FastOutSlowInEasing)) { value, _ -> lifted = value }
     }
 
     /** Shrinks the picture back into its place in the text, from wherever it is now. */
@@ -377,6 +421,9 @@ private class Viewer(private val open: OpenPicture, private val safe: Rect, dens
 
     private companion object {
         const val LIFT_MILLIS = 320
+
+        /** How far toward its place in the text a whole back gesture takes the picture, before it lets go. */
+        const val BACK_TRAVEL = 0.5f
 
         /** Frames the text takes to draw a picture again once it is told to: one to hear, one to draw. */
         const val LANDING_FRAMES = 2
