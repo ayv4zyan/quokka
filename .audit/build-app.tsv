@@ -1,3 +1,4 @@
 ts	phase	decision	why	evidence	result
 2026-12-10T14:55:52Z	frame	wrote the goal, the done predicate, 20 features and 11 units into a plan	a multi-hour unattended build needs a checkable finish line before starting	.audit/plan.md	open
 2026-12-10T14:55:52Z	setup	installed Android SDK 36, build-tools 36.1.0 and an Android 16 emulator image in ~/Android/Sdk	the device panel is turned off here, so verification runs on our own headless emulator with adb	~/Android/Sdk, avd quokka	installed
+2026-12-10T14:59:34Z	U0	added the app module; compileSdk 37.2 because current Compose refuses older, targetSdk stays 36	app must build, install and launch before any feature work	commit e9a85e2, build/e2e/u0-launch.png	VERIFIED launches on emulator
