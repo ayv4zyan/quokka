@@ -89,7 +89,8 @@ do it immediately, and keep the other options one step away.
 Text selection is the clearest case:
 - **One word selected:** they almost certainly want its meaning. The definition
   opens right away in a bottom sheet, with Highlight, Copy, Share and Translate
-  below it.
+  below it. The dictionary is English, built in, works offline and opens
+  instantly. If the word isn't English, Translate comes first instead.
 - **A sentence or more selected:** they want to keep it or pass it on. Highlight,
   Copy and Share come first. If the book's language differs from the phone's
   language, Translate comes first.
