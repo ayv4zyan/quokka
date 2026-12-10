@@ -42,6 +42,7 @@ import app.quokka.engine.position.Excerpt
 import app.quokka.library.OpenBook
 import app.quokka.reader.layout.Typography
 import app.quokka.reader.selection.TextRange
+import app.quokka.style.FaceFonts
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 
@@ -106,6 +107,7 @@ fun NoteSheet(
     book: OpenBook,
     textSizeSp: Float,
     colors: Typography.Colors,
+    fonts: FaceFonts,
     selecting: Boolean,
     listener: PassageView.Listener,
     onView: (PassageView) -> Unit,
@@ -159,7 +161,7 @@ fun NoteSheet(
                 label = "note",
                 modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("note-sheet"),
             ) { shownPage ->
-                Page(shownPage, book, textSizeSp, colors, listener, onView, onViewReleased)
+                Page(shownPage, book, textSizeSp, colors, fonts, listener, onView, onViewReleased)
             }
         },
         scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheet),
@@ -178,6 +180,7 @@ private fun Page(
     book: OpenBook,
     textSizeSp: Float,
     colors: Typography.Colors,
+    fonts: FaceFonts,
     listener: PassageView.Listener,
     onView: (PassageView) -> Unit,
     onViewReleased: (PassageView) -> Unit,
@@ -194,7 +197,7 @@ private fun Page(
     ) {
         AndroidView(
             factory = { context ->
-                PassageView(context, book.stream, page.excerpt, book.archive, textSizeSp, colors).apply {
+                PassageView(context, book.stream, page.excerpt, book.archive, textSizeSp, colors, fonts).apply {
                     id = R.id.note
                     this.listener = listener
                     this.scroll = object : PassageView.Scroll {
@@ -207,6 +210,8 @@ private fun Page(
                     onView(this)
                 }
             },
+            // A note open while the theme follows the phone into the night goes with it.
+            update = { it.restyle(fonts, colors) },
             onRelease = { released ->
                 released.close()
                 onViewReleased(released)

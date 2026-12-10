@@ -1,9 +1,11 @@
 package app.quokka.reader.layout
 
-import android.graphics.Color
+import android.content.Context
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.TextPaint
+import app.quokka.R
+import app.quokka.style.FaceFonts
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -14,24 +16,61 @@ import kotlin.math.roundToInt
  * thread can both use them.
  */
 class Typography(
-    /** Body text size in pixels. */
-    val textSize: Float,
+    /** The size the reader chose, in pixels; [textSize] is what the face draws at. */
+    chosenSize: Float,
     val density: Float,
     val locale: Locale?,
     val colors: Colors,
+    val fonts: FaceFonts,
 ) {
-    /** The page and everything on it; the chrome around the text takes the page color from here too. */
-    class Colors(
+    /**
+     * The page and everything on it, in the light or the dark theme. The chrome around the text,
+     * the status-bar fade and the window take the page color from here too.
+     */
+    data class Colors(
         val page: Int,
         val text: Int,
         val muted: Int,
         val rule: Int,
+        /** Links, selection handles and the re-entry mark. */
         val accent: Int,
         /** Behind selected text: the accent, faint enough to read through. */
         val selection: Int,
         /** Behind highlighted text: soft and opaque, drawn under the glyphs. */
         val highlight: Int,
-    )
+        /** Behind each search match on screen, softly enough not to draw the eye from the line being read. */
+        val match: Int,
+        /** Behind the match search went to: clearly the place, yet lighter than the text. */
+        val landedMatch: Int,
+        /** The finish card's button, and its label. */
+        val button: Int,
+        val onButton: Int,
+    ) {
+        companion object {
+            /** The colors of the light or dark page, whichever [context]'s configuration is in. */
+            fun of(context: Context): Colors {
+                val resources = context.resources
+                val accent = context.getColor(R.color.reading_accent)
+                fun accentAt(alpha: Int) = accent and 0x00FFFFFF or (resources.getInteger(alpha) shl 24)
+                return Colors(
+                    page = context.getColor(R.color.reading_page),
+                    text = context.getColor(R.color.reading_text),
+                    muted = context.getColor(R.color.reading_muted),
+                    rule = context.getColor(R.color.reading_rule),
+                    accent = accent,
+                    selection = accentAt(R.integer.reading_selection_alpha),
+                    highlight = context.getColor(R.color.reading_highlight),
+                    match = accentAt(R.integer.reading_match_alpha),
+                    landedMatch = accentAt(R.integer.reading_landed_match_alpha),
+                    button = context.getColor(R.color.reading_button),
+                    onButton = context.getColor(R.color.reading_on_button),
+                )
+            }
+        }
+    }
+
+    /** Body text size in pixels: the chosen size, adjusted so every face's lowercase stands as tall. */
+    val textSize = chosenSize * fonts.sizeScale
 
     /** Height of one line of body text. */
     val lineHeight = (textSize * 1.5f).roundToInt()
@@ -55,13 +94,14 @@ class Typography(
     val listIndent = (textSize * 1.6f).roundToInt()
     val ruleWidth = maxOf(1f, density)
 
-    val body = paint(textSize, Typeface.SERIF, colors.text)
+    private val family = fonts.family
+    val body = paint(textSize, family, colors.text)
     val mono = paint(textSize * 0.85f, Typeface.MONOSPACE, colors.text)
-    val table = paint(textSize * 0.9f, Typeface.SERIF, colors.text)
-    val tableHeader = paint(textSize * 0.9f, Typeface.create(Typeface.SERIF, Typeface.BOLD), colors.text)
-    val figure = paint(textSize, Typeface.create(Typeface.SERIF, Typeface.ITALIC), colors.muted)
-    val marker = paint(textSize, Typeface.SERIF, colors.muted).apply { textAlign = Paint.Align.RIGHT }
-    private val headings = Array(4) { level -> paint(textSize * HEADING_SCALE[level], Typeface.SERIF, colors.text) }
+    val table = paint(textSize * 0.9f, family, colors.text)
+    val tableHeader = paint(textSize * 0.9f, Typeface.create(family, Typeface.BOLD), colors.text)
+    val figure = paint(textSize, Typeface.create(family, Typeface.ITALIC), colors.muted)
+    val marker = paint(textSize, family, colors.muted).apply { textAlign = Paint.Align.RIGHT }
+    private val headings = Array(4) { level -> paint(textSize * HEADING_SCALE[level], family, colors.text) }
 
     val rulePaint = Paint().apply { color = colors.rule }
     val ornamentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colors.muted }
@@ -86,18 +126,7 @@ class Typography(
         if (this@Typography.locale != null) textLocale = this@Typography.locale
     }
 
-    companion object {
-        private val HEADING_SCALE = floatArrayOf(1.5f, 1.3f, 1.15f, 1f)
-
-        /** Reading colors for a light page. Links and the selection take the system's own accent color. */
-        fun lightColors(accent: Int) = Colors(
-            page = Color.WHITE,
-            text = Color.rgb(0x1F, 0x1D, 0x1A),
-            muted = Color.rgb(0x8C, 0x87, 0x80),
-            rule = Color.rgb(0xDD, 0xD8, 0xD0),
-            accent = accent,
-            selection = accent and 0x00FFFFFF or (0x55 shl 24),
-            highlight = Color.rgb(0xFA, 0xE8, 0xA6),
-        )
+    private companion object {
+        val HEADING_SCALE = floatArrayOf(1.5f, 1.3f, 1.15f, 1f)
     }
 }

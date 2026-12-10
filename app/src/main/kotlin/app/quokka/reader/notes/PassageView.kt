@@ -31,6 +31,7 @@ import app.quokka.reader.selection.TextRange
 import app.quokka.reader.selection.TextSelection
 import app.quokka.reader.selection.caret
 import app.quokka.reader.viewport.Viewport
+import app.quokka.style.FaceFonts
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -49,7 +50,8 @@ class PassageView(
     /** The book's EPUB, open while reading, for the passage's pictures. */
     archive: EpubArchive,
     private val textSizeSp: Float,
-    private val colors: Typography.Colors,
+    private var colors: Typography.Colors,
+    private var fonts: FaceFonts,
 ) : View(context) {
     interface Listener {
         /** A note, or a document outside the reading order, that the passage links to. */
@@ -131,6 +133,16 @@ class PassageView(
     /** Where block [index] starts, in pixels from the passage's top. */
     fun topOf(index: Int): Int = tops[index.coerceIn(0, tops.size - 1)]
 
+    /** Sets the passage in [fonts] on a page of [colors]: the reader's new face or theme. */
+    fun restyle(fonts: FaceFonts, colors: Typography.Colors) {
+        if (fonts === this.fonts && colors == this.colors) return
+        this.fonts = fonts
+        this.colors = colors
+        laidOutWidth = 0
+        requestLayout()
+        invalidate()
+    }
+
     /** How far to scroll the passage so block [index] reads first: its first line, as far below the top as a passage's first line is. */
     fun scrollTo(index: Int): Int {
         val block = blocks.getOrNull(index) ?: return 0
@@ -183,10 +195,11 @@ class PassageView(
         laidOutWidth = width
         val metrics = resources.displayMetrics
         val typography = Typography(
-            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, textSizeSp, metrics),
+            chosenSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, textSizeSp, metrics),
             density = metrics.density,
             locale = stream.book.metadata.language?.let(Locale::forLanguageTag),
             colors = colors,
+            fonts = fonts,
         )
         this.typography = typography
         // Pictures fit in the sheet, which takes at most part of the screen.
@@ -214,7 +227,7 @@ class PassageView(
         for (i in blocks.indices) {
             val top = tops[i].toFloat()
             selection.paintBehind(canvas, i, blocks[i], top)
-            found.paintBehind(canvas, i, blocks[i], top, colors.accent)
+            found.paintBehind(canvas, i, blocks[i], top, colors)
             blocks[i].draw(canvas, top)
         }
         selection.drawHandles(canvas)

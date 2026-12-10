@@ -25,9 +25,10 @@ import kotlin.math.roundToInt
  * back to the library. It is drawn as part of the book's last block, so it scrolls with the text,
  * and pulling past it stretches the page like the end of any list.
  *
- * Its drawables belong to [view], and only the main thread draws them.
+ * Its drawables belong to [view], and only the main thread draws them. The art is read in the
+ * theme the view's resources are in, and the button is drawn in [colors] of the same theme.
  */
-class FinishCard(private val view: View, title: String) {
+class FinishCard(private val view: View, title: String, colors: Typography.Colors) {
     private val resources = view.resources
     private val density = resources.displayMetrics.density
 
@@ -43,7 +44,7 @@ class FinishCard(private val view: View, title: String) {
     }
 
     val label: String = resources.getString(R.string.back_to_library)
-    private val labelColor = view.context.getColor(android.R.color.system_accent2_900)
+    private val labelColor = colors.onButton
     val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, LABEL_SP, resources.displayMetrics)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -58,7 +59,7 @@ class FinishCard(private val view: View, title: String) {
         ColorStateList.valueOf(labelColor and 0x00FFFFFF or (RIPPLE_ALPHA shl 24)),
         GradientDrawable().apply {
             cornerRadius = buttonHeight / 2f
-            setColor(view.context.getColor(android.R.color.system_accent2_100))
+            setColor(colors.button)
         },
         null,
     ).apply {

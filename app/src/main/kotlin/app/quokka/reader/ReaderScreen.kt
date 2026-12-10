@@ -29,11 +29,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -70,6 +68,9 @@ import app.quokka.reader.search.SearchState
 import app.quokka.reader.selection.Mark
 import app.quokka.reader.selection.SelectionSheet
 import app.quokka.reader.selection.SelectionState
+import app.quokka.style.Face
+import app.quokka.style.FaceFonts
+import app.quokka.style.readingColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -81,8 +82,9 @@ import kotlin.coroutines.cancellation.CancellationException
 fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     val context = LocalContext.current
     val app = QuokkaApp.of(context)
-    val accent = colorResource(android.R.color.system_accent1_600).toArgb()
-    val colors = remember(accent) { Typography.lightColors(accent) }
+    val colors = readingColors()
+    val face by app.style.face.collectAsState()
+    val fonts = remember(face) { app.fonts.of(face) }
     val density = LocalDensity.current.density
     val chrome = remember { ChromeState(Progress(book.stream, book.words, book.contents), density) }
     var view by remember { mutableStateOf<ReaderView?>(null) }
@@ -108,6 +110,8 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     LaunchedEffect(book) { withContext(Dispatchers.IO) { app.dictionary.lookup("reading") } }
     // Folding the book's text now, once it shows, makes the first search as quick as any other.
     LaunchedEffect(book) { withContext(Dispatchers.Default) { book.search } }
+    // Loading every face now lets the typeface sheet open, and each face set the page, without a wait.
+    LaunchedEffect(Unit) { withContext(Dispatchers.Default) { Face.entries.forEach(app.fonts::of) } }
     // While the search sheet is up, the matches on screen are marked.
     LaunchedEffect(view, search.isOpen, search.results) { view?.showMatches(search.results?.inStream?.takeIf { search.isOpen }) }
 
@@ -133,8 +137,9 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
         NoteSheet(
             notes = notes,
             book = book,
-            textSizeSp = app.textSizeSp,
+            textSizeSp = app.style.textSizeSp,
             colors = colors,
+            fonts = fonts,
             selecting = inNote,
             listener = object : PassageView.Listener {
                 override fun onExcerpt(excerpt: Excerpt) = notes.push(excerpt)
@@ -163,6 +168,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
                 ReaderSurface(
                     book,
                     viewModel,
+                    fonts,
                     colors,
                     chrome,
                     onView = { view = it },
@@ -259,6 +265,7 @@ private fun openLink(context: Context, url: String) {
 private fun ReaderSurface(
     book: OpenBook,
     viewModel: ReaderViewModel,
+    fonts: FaceFonts,
     colors: Typography.Colors,
     chrome: ChromeState,
     onView: (ReaderView) -> Unit,
@@ -273,7 +280,7 @@ private fun ReaderSurface(
     val app = QuokkaApp.of(context)
     AndroidView(
         factory = { viewContext ->
-            ReaderView(viewContext, colors).apply {
+            ReaderView(viewContext, fonts, colors).apply {
                 id = R.id.reader
                 listener = object : ReaderView.Listener {
                     override fun onExternalLink(url: String) = openLink(context, url)
@@ -287,7 +294,7 @@ private fun ReaderSurface(
                     override fun onSelection(state: SelectionState) = onSelection(state)
 
                     override fun onTextSizeChanged(sizeSp: Float) {
-                        app.textSizeSp = sizeSp
+                        app.style.textSizeSp = sizeSp
                     }
 
                     override fun onBackStackChanged(canGoBack: Boolean) = onJumpedAway(canGoBack)
@@ -301,10 +308,12 @@ private fun ReaderSurface(
                     override fun onLibrary() = onLibrary()
                 }
                 chrome.reader = this
-                open(book.stream, book.archive, viewModel.resumeAt, app.textSizeSp)
+                open(book.stream, book.archive, viewModel.resumeAt, app.style.textSizeSp)
                 onView(this)
             }
         },
+        // A new face or theme sets the page again in place, under the reader's line.
+        update = { it.restyle(fonts, colors) },
         onRelease = { released ->
             released.currentLocator()?.let { viewModel.save(book, it, released.endShown) }
             released.close()

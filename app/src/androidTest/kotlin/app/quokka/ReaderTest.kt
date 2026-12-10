@@ -98,7 +98,7 @@ class ReaderTest {
             val after = onMain { view.textSizeSp }
             if (open) assertTrue("Text size $before -> $after", after > before * 1.1f)
             else assertTrue("Text size $before -> $after", after < before / 1.1f)
-            assertEquals(after, app.textSizeSp)
+            assertEquals(after, app.style.textSizeSp)
 
             // The line that held the character under the fingers is still under them.
             val lineTop = onMain { view.lineTopOf(under) }!!

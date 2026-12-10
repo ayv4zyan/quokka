@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Quokka" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@android:color/white</item>
+    <!-- values-night/themes.xml makes the base dark. Its colors are the reading page's, light or dark
+         with the app's night mode, which the reader's theme sets; so the splash screen and the
+         window already match the page the book opens on. -->
+    <style name="Theme.Quokka.Base" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <style name="Theme.Quokka" parent="Theme.Quokka.Base">
+        <item name="android:windowBackground">@color/reading_page</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/quokka_splash</item>
-        <item name="android:windowSplashScreenBackground">@android:color/white</item>
+        <item name="android:windowSplashScreenBackground">@color/reading_page</item>
     </style>
 </resources>

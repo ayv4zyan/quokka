@@ -32,7 +32,7 @@ import org.junit.runner.RunWith
 class HighlightTest {
     private val step = InstrumentationRegistry.getArguments().getString("highlights")
     private val app get() = QuokkaApp.of(Device.instrumentation.targetContext)
-    private val highlight = Typography.lightColors(0).highlight
+    private val highlight = Typography.Colors.of(Device.instrumentation.targetContext).highlight
 
     @Test
     fun keep() {

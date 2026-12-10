@@ -53,6 +53,13 @@
     <string name="search_nothing">“%1$s” isn’t in this book.</string>
     <string name="search_in_note">Note</string>
 
+    <string name="face_literata" translatable="false">Literata</string>
+    <string name="face_fira_sans" translatable="false">Fira Sans</string>
+    <string name="face_andika" translatable="false">Andika</string>
+    <string name="theme_auto">Auto</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+
     <string name="library">Library</string>
     <string name="scrubber">Place in the book</string>
     <string name="duration_minutes">%1$d min</string>

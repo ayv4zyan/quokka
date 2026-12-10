@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The dark reading page, made for reading at night: a warm near-black rather than black, so
+         the page doesn't smear when it scrolls on an OLED screen, and text a step below white
+         (about 11:1), so it doesn't glare. -->
+    <color name="reading_page">#1A1815</color>
+    <color name="reading_text">#D2CABD</color>
+    <color name="reading_muted">#8F887E</color>
+    <color name="reading_rule">#36322D</color>
+    <color name="reading_highlight">#4A3F1E</color>
+    <color name="reading_accent">@android:color/system_accent1_200</color>
+    <integer name="reading_selection_alpha">85</integer>
+    <integer name="reading_match_alpha">48</integer>
+    <integer name="reading_landed_match_alpha">112</integer>
+    <color name="reading_button">@android:color/system_accent2_700</color>
+    <color name="reading_on_button">@android:color/system_accent2_100</color>
+</resources>

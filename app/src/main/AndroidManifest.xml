@@ -22,10 +22,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Quokka">
 
-        <!-- Rotating or resizing keeps the reader view, so the book is laid out again in place. -->
+        <!-- Rotating or resizing keeps the reader view, so the book is laid out again in place.
+             Light and dark change in place too, at the same line. -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">

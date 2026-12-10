@@ -1,22 +1,34 @@
 package app.quokka
 
 import android.app.Application
+import android.app.UiModeManager
 import android.content.Context
-import androidx.core.content.edit
 import app.quokka.dictionary.Dictionary
 import app.quokka.library.Books
 import app.quokka.library.Highlights
 import app.quokka.library.Library
 import app.quokka.library.Shelf
-import app.quokka.reader.ReaderView
+import app.quokka.style.Fonts
+import app.quokka.style.ReadingStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileInputStream
 import java.nio.channels.FileChannel
 
 class QuokkaApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        val night = resources.configuration.isNightModeActive
+        // The reader's face loads beside the last book, so the first page draws without waiting for it.
+        CoroutineScope(Dispatchers.Default).launch {
+            style.reconcile(night)
+            fonts.of(style.face.value)
+        }
+    }
+
     val books by lazy { Books(File(filesDir, "books")) }
     val library by lazy { Library(this) }
     val highlights by lazy { Highlights(library) }
@@ -33,16 +45,13 @@ class QuokkaApp : Application() {
     val disk = Dispatchers.IO.limitedParallelism(1)
     val diskScope = CoroutineScope(SupervisorJob() + disk)
 
-    private val prefs by lazy { getSharedPreferences("reader", MODE_PRIVATE) }
+    /** The reader's text size, typeface and theme, the same in every book. */
+    val style by lazy { ReadingStyle(getSharedPreferences("reader", MODE_PRIVATE), getSystemService(UiModeManager::class.java)) }
 
-    /** The one text size for every book, set by pinching the text. */
-    var textSizeSp: Float
-        get() = prefs.getFloat(TEXT_SIZE, ReaderView.DEFAULT_TEXT_SIZE)
-        set(value) = prefs.edit { putFloat(TEXT_SIZE, value) }
+    /** The bundled typefaces, each loaded the first time it is drawn. */
+    val fonts by lazy { Fonts(resources) }
 
     companion object {
-        private const val TEXT_SIZE = "text_size_sp"
-
         /** The asset the build packages the compiled dictionary as. */
         private const val DICTIONARY_ASSET = "dictionary.bin"
 

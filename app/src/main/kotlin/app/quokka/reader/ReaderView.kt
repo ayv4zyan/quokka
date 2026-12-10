@@ -52,6 +52,7 @@ import app.quokka.reader.selection.TextSelection
 import app.quokka.reader.selection.caret
 import app.quokka.reader.viewport.BlockSource
 import app.quokka.reader.viewport.Viewport
+import app.quokka.style.FaceFonts
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
@@ -63,8 +64,8 @@ import kotlin.math.roundToInt
  * It draws the stream with Android's text system, scrolls with the platform's own fling and
  * stretch, and resizes the text with a pinch while the sentence under the fingers stays put.
  */
-@SuppressLint("ViewConstructor") // Made in code with the page's colors; never inflated from a layout.
-class ReaderView(context: Context, private val colors: Typography.Colors) : View(context) {
+@SuppressLint("ViewConstructor") // Made in code with the reader's face and colors; never inflated from a layout.
+class ReaderView(context: Context, private var fonts: FaceFonts, private var colors: Typography.Colors) : View(context) {
     interface Listener {
         fun onExternalLink(url: String)
 
@@ -113,7 +114,7 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
     var textSizeSp = DEFAULT_TEXT_SIZE
         private set
 
-    private class Session(val stream: ReadingStream, val pictures: Pictures, val cache: LayoutCache, val finish: FinishCard) {
+    private class Session(val stream: ReadingStream, val pictures: Pictures, val cache: LayoutCache, var finish: FinishCard) {
         val viewport = Viewport(stream, BlockSource { cache.get(it) })
 
         /** Whether the end of the book has been on screen since it was opened. */
@@ -240,11 +241,26 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         close()
         this.textSizeSp = textSizeSp.coerceIn(MIN_TEXT_SIZE, MAX_TEXT_SIZE)
         val pictures = Pictures(archive, resources.displayMetrics.density) { postInvalidateOnAnimation() }
-        session = Session(stream, pictures, LayoutCache(stream.size), FinishCard(this, stream.book.metadata.title))
+        session = Session(stream, pictures, LayoutCache(stream.size), FinishCard(this, stream.book.metadata.title, colors))
         pending = at
         jumps.clear()
         selection.reset()
         markOnLayout = at != null
+        relayout()
+    }
+
+    /**
+     * Sets the text in [fonts] on a page of [colors], keeping the reader's line at the top: the
+     * line that holds the first word they could see before.
+     */
+    fun restyle(fonts: FaceFonts, colors: Typography.Colors) {
+        if (fonts === this.fonts && colors == this.colors) return
+        val recolored = colors != this.colors
+        this.fonts = fonts
+        this.colors = colors
+        val session = session ?: return
+        // The card's art and button take the new colors with it.
+        if (recolored) session.finish = FinishCard(this, session.stream.book.metadata.title, colors)
         relayout()
     }
 
@@ -469,7 +485,7 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         super.onDetachedFromWindow()
     }
 
-    /** Lays the book out again for the current size, insets and text size, keeping the reader's line at the top. */
+    /** Lays the book out again for the current size, insets, text size, face and colors, keeping the reader's line at the top. */
     private fun relayout() {
         val session = session ?: return
         if (width == 0 || height == 0) return
@@ -493,10 +509,11 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
         val metrics = resources.displayMetrics
         val language = session.stream.book.metadata.language
         val typography = Typography(
-            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, textSizeSp, metrics),
+            chosenSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, textSizeSp, metrics),
             density = metrics.density,
             locale = language?.let(Locale::forLanguageTag),
             colors = colors,
+            fonts = fonts,
         )
         return BlockFactory(session.stream, typography, session.pictures, width, height, systemInsets, finish = session.finish)
     }
@@ -536,7 +553,7 @@ class ReaderView(context: Context, private val colors: Typography.Colors) : View
             val block = cache.get(index)
             if (top + block.height > from) {
                 selection.paintBehind(canvas, index, block, top.toFloat())
-                found.paintBehind(canvas, index, block, top.toFloat(), colors.accent)
+                found.paintBehind(canvas, index, block, top.toFloat(), colors)
                 block.draw(canvas, top.toFloat())
                 if (index == mark.index) mark.draw(canvas, block, top, factory, session.stream.book.metadata.direction == TextDirection.RTL)
             }

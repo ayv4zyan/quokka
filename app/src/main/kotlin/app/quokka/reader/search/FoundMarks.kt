@@ -8,6 +8,7 @@ import android.view.animation.AnimationUtils
 import app.quokka.engine.search.Place
 import app.quokka.engine.search.SearchResults
 import app.quokka.reader.layout.BlockLayout
+import app.quokka.reader.layout.Typography
 import app.quokka.reader.selection.TextRange
 import app.quokka.reader.selection.outline
 import kotlin.math.roundToInt
@@ -88,8 +89,8 @@ class FoundMarks(private val view: View) {
         matches = null
     }
 
-    /** Paints the marks in block [index], drawn at [top], behind its glyphs, in [accent]. */
-    fun paintBehind(canvas: Canvas, index: Int, block: BlockLayout, top: Float, accent: Int) {
+    /** Paints the marks in block [index], drawn at [top], behind its glyphs, in the page's [colors]. */
+    fun paintBehind(canvas: Canvas, index: Int, block: BlockLayout, top: Float, colors: Typography.Colors) {
         val pieces = block.pieces
         if (pieces.isEmpty()) return
         matches?.let { matches ->
@@ -100,7 +101,7 @@ class FoundMarks(private val view: View) {
                 i++
             }
             if (!outline.isEmpty) {
-                paint.color = withAlpha(accent, SOFT_ALPHA)
+                paint.color = colors.match
                 canvas.drawPath(outline, paint)
             }
         }
@@ -113,7 +114,8 @@ class FoundMarks(private val view: View) {
         if (fadingSince != 0L) view.postInvalidateOnAnimation()
         outline.reset()
         pieces.outline(top, landed.startIn(index), landed.endIn(index, pieces.last().end), outline, scratch)
-        paint.color = withAlpha(accent, (LANDED_ALPHA * strength).roundToInt())
+        paint.color = colors.landedMatch
+        paint.alpha = (paint.alpha * strength).roundToInt()
         canvas.drawPath(outline, paint)
     }
 
@@ -124,17 +126,9 @@ class FoundMarks(private val view: View) {
         return 1f - t.coerceIn(0f, 1f)
     }
 
-    private fun withAlpha(color: Int, alpha: Int) = color and 0x00FFFFFF or (alpha shl 24)
-
     companion object {
         /** How long the mark on the match the reader went to holds before it fades. */
         const val HOLD_MS = 1_500L
         private const val FADE_MS = 900L
-
-        /** Soft enough to read through without drawing the eye from the line being read. */
-        private const val SOFT_ALPHA = 0x30
-
-        /** Clearly the place the reader went to, yet lighter than the text. */
-        private const val LANDED_ALPHA = 0x70
     }
 }

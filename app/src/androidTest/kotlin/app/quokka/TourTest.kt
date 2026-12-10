@@ -82,7 +82,7 @@ class TourTest {
 class WideTableTour {
     @Test
     fun widestTables() {
-        QuokkaApp.of(Device.instrumentation.targetContext).textSizeSp = ReaderView.DEFAULT_TEXT_SIZE
+        QuokkaApp.of(Device.instrumentation.targetContext).style.textSizeSp = ReaderView.DEFAULT_TEXT_SIZE
         for ((file, title) in Tour.TABLES) {
             openFromAnotherApp(file)
             val view = reader(title)

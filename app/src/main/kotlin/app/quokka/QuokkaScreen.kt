@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -34,6 +32,7 @@ import app.quokka.reader.Opening
 import app.quokka.reader.Reader
 import app.quokka.reader.ReaderViewModel
 import app.quokka.reader.Screen
+import app.quokka.style.QuokkaTheme
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
@@ -47,7 +46,7 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 @Composable
 fun QuokkaScreen(viewModel: ReaderViewModel) {
-    MaterialTheme(colorScheme = dynamicLightColorScheme(LocalContext.current)) {
+    QuokkaTheme {
         val shelf = QuokkaApp.of(LocalContext.current).shelf
         val screen by viewModel.screen.collectAsState()
         val grid = rememberLazyGridState()
