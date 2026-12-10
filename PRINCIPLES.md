@@ -15,6 +15,11 @@ The first release includes everything in this document. The only thing that come
 later is **cross-device sync**, which is the second release. Nothing else is
 "for later".
 
+Quokka reads reflowable, DRM-free EPUB books on Android 13 and newer.
+Fixed-layout books (comics, picture books) are page-based by nature, and DRM books
+aren't the reader's own files, so Quokka doesn't open them. It explains this
+kindly instead of failing.
+
 ## The core idea: reading apps are still in their iOS 6 era
 
 Before iOS 7, apps imitated physical objects: leather calendars, a compass that

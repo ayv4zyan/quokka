@@ -1,0 +1,105 @@
+# Quokka — Architecture
+
+This document records how Quokka is built and why. Product decisions live in
+[PRINCIPLES.md](PRINCIPLES.md); when the two seem to disagree, the principles win
+and this document gets fixed.
+
+## Decisions
+
+| Decision | Choice | Why |
+|---|---|---|
+| Platform | Android only | Sync is the second release; nothing else needs another platform. |
+| Language and UI | Kotlin + Jetpack Compose | Native scroll physics, predictive back, edge-to-edge, Material You and motion come directly from the platform. |
+| Book rendering | Our own engine; no WebView | Scrolling, pinch, selection and motion must feel 100% native. Principle 4 (meaning, not publisher styling) keeps the scope finite. |
+| Glyphs, line breaking, hyphenation, justification | Android's text system | It is what every native app uses and it is excellent. A homemade replacement would look less native. |
+| HTML parsing | jsoup | Publisher HTML is often broken; a forgiving, proven parser. A custom one would add nothing the reader can see. |
+| Minimum Android version | Android 13 (API 33) | Modern text APIs, predictive back, Material You. Raise it whenever a newer API makes the reading experience better. |
+| Supported books | Reflowable, DRM-free EPUB 2 and EPUB 3 | Fixed-layout books are inherently paged, and DRM books are not the reader's own files. Both get a friendly message, never a crash or a broken view. |
+
+## The rule for what we build ourselves
+
+Build from scratch everything the reader sees or touches. Use proven building
+blocks for everything they don't. Effort that doesn't reach the reader is wasted.
+
+## Layers
+
+```
+EPUB file
+  → 1. Unpacker         engine   (ours)
+  → 2. Book model       engine   (ours: the heart)
+  → 3. Layout engine    app      (ours, on top of Android's text system)
+  → 4. Reading surface  app      (ours: scroll, pinch, selection, motion)
+```
+
+### Modules
+
+- `engine/`: pure Kotlin (JVM), no Android dependency. Layers 1 and 2 plus
+  positions. Fast to test, portable to other platforms later through Kotlin
+  Multiplatform.
+- `app/`: the Android app. Layers 3 and 4, library, dictionary, search.
+
+### 1. Unpacker (`engine/…/epub`)
+
+Reads the ZIP container, `META-INF/container.xml`, the OPF package (metadata,
+manifest, spine, cover) and the table of contents (EPUB 3 nav document, falling
+back to the EPUB 2 NCX, falling back to the chapter headings).
+
+It is forgiving: wrong letter case in paths, percent-encoded paths, missing
+optional files and malformed XML must not stop a book from opening. It rejects
+only what Quokka deliberately doesn't support: fixed-layout and DRM-encrypted
+books, each with its own error type so the app can explain it kindly.
+
+### 2. Book model (`engine/…/model`, `engine/…/convert`)
+
+Every book is converted once, when it is added, into Quokka's own format:
+
+- **A flat list of blocks per chapter.** Paragraphs, headings, images, scene
+  breaks, tables, preformatted text and fallback content. Nesting (quotes,
+  lists) is an attribute of a block, not a tree. A flat list is what a
+  virtualized scroll renderer needs.
+- **Styled text** is a plain string plus style ranges (emphasis, strong, small
+  caps, links, note references, superscript, and so on). It maps directly to
+  Android's styled text.
+- **Meaning, not looks.** The converter reads just enough of the publisher's CSS
+  to recover meaning (italic, bold, small caps, centered, hidden, large text
+  that is really a heading) and throws everything else away.
+- **Element ids** map to block ranges, so links, table-of-contents entries and
+  footnotes resolve to exact places.
+
+The converted book is saved, so opening a book only loads it, with no parsing.
+Converted books carry the engine's format version, and a book is converted again
+whenever the converter improves.
+
+### Positions (`engine/…/position`)
+
+A position is a chapter, a block, a character offset **and a short quote of the
+surrounding text**. The numbers make it fast; the quote makes it survive
+re-conversion with a newer engine and, in the second release, other devices.
+Positions never depend on font, text size or screen.
+
+### 3. Layout engine (`app`)
+
+Positions blocks; Android's text system draws the letters. Only content near the
+screen is laid out, in the background. The rest of the book has estimated
+heights, and when an estimate is corrected the text on screen never moves.
+
+### 4. Reading surface (`app`)
+
+A custom scroll surface using Android's own fling and overscroll physics, not a
+standard list, because a list cannot keep a sentence anchored during pinch and
+reflow. It owns pinch-to-resize, text selection, the selection sheet, footnote
+sheets, fullscreen images, the chapter scrubber, the re-entry mark, hiding system
+bars on scroll, and accessibility (TalkBack must read our text, since we draw it
+ourselves).
+
+## Quality gates
+
+- **A corpus of real EPUBs**: clean (Standard Ebooks), messy (Project Gutenberg,
+  calibre conversions) and deliberately broken. Every book must convert, and the
+  results are checked by tests. Run `./gradlew :engine:corpusTest` after
+  `scripts/fetch-corpus.sh`.
+- **Synthetic EPUBs built in tests** for every edge case the corpus doesn't
+  cover.
+- **Measured on real phones** (once the app exists): zero dropped frames while
+  scrolling, including at 120 Hz, and opening a book to the exact line in under
+  about 300 ms.

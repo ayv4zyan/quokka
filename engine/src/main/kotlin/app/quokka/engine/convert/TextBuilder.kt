@@ -1,0 +1,216 @@
+package app.quokka.engine.convert
+
+import app.quokka.engine.model.Code
+import app.quokka.engine.model.Emphasis
+import app.quokka.engine.model.ExternalTarget
+import app.quokka.engine.model.InlineImage
+import app.quokka.engine.model.Language
+import app.quokka.engine.model.Link
+import app.quokka.engine.model.SmallCaps
+import app.quokka.engine.model.Span
+import app.quokka.engine.model.SpanStyle
+import app.quokka.engine.model.Strikethrough
+import app.quokka.engine.model.Strong
+import app.quokka.engine.model.StyledText
+import app.quokka.engine.model.Subscript
+import app.quokka.engine.model.Superscript
+import app.quokka.engine.model.Underline
+
+/** Inline style of a run of characters while a block is being built. */
+internal data class RunStyle(
+    val italic: Boolean = false,
+    val bold: Boolean = false,
+    val smallCaps: Boolean = false,
+    val underline: Boolean = false,
+    val strikethrough: Boolean = false,
+    val vertical: VerticalAlign = VerticalAlign.BASELINE,
+    val code: Boolean = false,
+    /** Link URL; internal links use the [LinkMarker] schemes until the whole book is converted. */
+    val link: String? = null,
+    val lang: String? = null,
+) {
+    /** Style for a collapsed space between two runs: only what both neighbours share. */
+    fun between(next: RunStyle) = RunStyle(
+        italic = italic && next.italic,
+        bold = bold && next.bold,
+        smallCaps = smallCaps && next.smallCaps,
+        underline = underline && next.underline,
+        strikethrough = strikethrough && next.strikethrough,
+        vertical = vertical.takeIf { it == next.vertical } ?: VerticalAlign.BASELINE,
+        code = code && next.code,
+        link = link.takeIf { it == next.link },
+        lang = lang,
+    )
+}
+
+/** Internal links are written with these schemes and rewritten once every chapter is known. */
+internal object LinkMarker {
+    const val LINK = "quokka-link:"
+    const val NOTE = "quokka-note:"
+}
+
+internal data class PendingImage(val offset: Int, val source: String, val alt: String, val width: Int?, val height: Int?)
+
+/**
+ * Builds the text of one block, collapsing whitespace the way HTML does, and tracks a style per
+ * character run so that styles can be switched off as well as on (roman text inside italics).
+ */
+internal class TextBuilder {
+    private val text = StringBuilder()
+    private val runs = mutableListOf<Triple<Int, Int, RunStyle>>()
+    private val images = mutableListOf<PendingImage>()
+    private var pendingSpace = false
+
+    /** Whether the pending space came from a line break in the source. */
+    private var pendingLineBreak = false
+
+    val isEmpty get() = text.isEmpty()
+
+    /** True when the block has visible characters other than spaces and inline images. */
+    fun hasText(): Boolean = text.any { !isInvisible(it) }
+
+    fun pendingImages(): List<PendingImage> = images.toList()
+
+    fun append(value: String, style: RunStyle, preserveWhitespace: Boolean) {
+        if (preserveWhitespace) {
+            flushSpace(style)
+            add(value.replace("\r\n", "\n").replace('\r', '\n'), style)
+            return
+        }
+        var start = 0
+        var i = 0
+        while (i < value.length) {
+            val c = value[i]
+            if (isCollapsible(c)) {
+                if (i > start) addWord(value.substring(start, i), style)
+                if (text.isNotEmpty() && text.last() != '\n') {
+                    if (!pendingSpace) pendingLineBreak = false
+                    pendingSpace = true
+                    if (c == '\n' || c == '\r') pendingLineBreak = true
+                }
+                start = i + 1
+            }
+            i++
+        }
+        if (start < value.length) addWord(value.substring(start), style)
+    }
+
+    fun lineBreak(style: RunStyle) {
+        pendingSpace = false
+        add("\n", style)
+    }
+
+    fun image(source: String, alt: String, width: Int?, height: Int?, style: RunStyle) {
+        flushSpace(style)
+        images += PendingImage(text.length, source, alt, width, height)
+        add(StyledText.OBJECT_REPLACEMENT.toString(), style)
+    }
+
+    private fun addWord(word: String, style: RunStyle) {
+        flushSpace(style, word.codePointAt(0))
+        add(word, style)
+    }
+
+    /**
+     * Turns the pending whitespace into one space. As in CSS Text, a line break between two
+     * full-width characters (Chinese, Japanese) disappears instead: those scripts don't use
+     * spaces, and hard-wrapped source text would otherwise get spaces mid-sentence.
+     */
+    private fun flushSpace(next: RunStyle, nextCodePoint: Int? = null) {
+        if (!pendingSpace) return
+        pendingSpace = false
+        val previous = runs.lastOrNull()?.third ?: return
+        if (text.isEmpty() || text.last() == '\n') return
+        if (pendingLineBreak && nextCodePoint != null && isFullWidth(text.codePointBefore(text.length)) && isFullWidth(nextCodePoint)) return
+        add(" ", previous.between(next))
+    }
+
+    private fun add(value: String, style: RunStyle) {
+        if (value.isEmpty()) return
+        val start = text.length
+        text.append(value)
+        val last = runs.lastOrNull()
+        if (last != null && last.third == style && last.second == start) {
+            runs[runs.size - 1] = Triple(last.first, text.length, style)
+        } else {
+            runs += Triple(start, text.length, style)
+        }
+    }
+
+    /**
+     * Finishes the block. [base] is style the block itself implies (headings are bold), which is
+     * not repeated as spans. [blockLang] is the block's language; only runs in other languages get
+     * a [Language] span.
+     */
+    fun build(base: RunStyle = RunStyle(), blockLang: String? = null): StyledText {
+        var from = 0
+        var to = text.length
+        while (from < to && text[from].let { it == '\n' || it == ' ' }) from++
+        while (to > from && text[to - 1].let { it == '\n' || it == ' ' }) to--
+        val content = text.substring(from, to)
+        val spans = mutableListOf<Span>()
+
+        fun collect(style: (RunStyle) -> SpanStyle?) {
+            var openStart = -1
+            var openStyle: SpanStyle? = null
+            for ((start, end, run) in runs) {
+                val s = (start - from).coerceIn(0, content.length)
+                val e = (end - from).coerceIn(0, content.length)
+                if (s == e) continue
+                val current = style(run)
+                if (current != openStyle) {
+                    if (openStyle != null && openStart < s) spans += Span(openStart, s, openStyle)
+                    openStart = s
+                    openStyle = current
+                }
+            }
+            if (openStyle != null && openStart < content.length) spans += Span(openStart, content.length, openStyle)
+        }
+
+        collect { if (it.italic && !base.italic) Emphasis else null }
+        collect { if (it.bold && !base.bold) Strong else null }
+        collect { if (it.smallCaps && !base.smallCaps) SmallCaps else null }
+        collect { if (it.underline && it.link == null) Underline else null }
+        collect { if (it.strikethrough) Strikethrough else null }
+        collect {
+            when (it.vertical) {
+                VerticalAlign.SUPER -> Superscript
+                VerticalAlign.SUB -> Subscript
+                VerticalAlign.BASELINE -> null
+            }
+        }
+        collect { if (it.code) Code else null }
+        collect { run -> run.link?.let { Link(ExternalTarget(it)) } }
+        collect { run -> run.lang?.takeIf { !sameLanguage(it, blockLang) }?.let { Language(it) } }
+        for (image in images) {
+            val offset = image.offset - from
+            if (offset in content.indices) spans += Span(offset, offset + 1, InlineImage(image.source, image.alt))
+        }
+        spans.sortWith(compareBy({ it.start }, { -it.end }))
+        return StyledText(content, spans)
+    }
+
+    companion object {
+        /** East Asian wide or full-width characters, except Hangul, which is written with spaces. */
+        fun isFullWidth(codePoint: Int): Boolean {
+            val script = Character.UnicodeScript.of(codePoint)
+            if (script == Character.UnicodeScript.HANGUL) return false
+            if (script == Character.UnicodeScript.HAN || script == Character.UnicodeScript.HIRAGANA || script == Character.UnicodeScript.KATAKANA ||
+                script == Character.UnicodeScript.BOPOMOFO
+            ) {
+                return true
+            }
+            return codePoint in 0x3000..0x303F || codePoint in 0xFF00..0xFF60 || codePoint in 0xFFE0..0xFFE6
+        }
+
+        fun isCollapsible(c: Char) = c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\u000C'
+
+        /** Characters that don't make a block worth showing on their own. */
+        fun isInvisible(c: Char) = c.isWhitespace() || c == '\u00A0' || c == '\u200B' || c == '\uFEFF' || c == StyledText.OBJECT_REPLACEMENT
+
+        fun sameLanguage(a: String?, b: String?): Boolean {
+            if (a == null || b == null) return a == b
+            return a.equals(b, ignoreCase = true) || a.substringBefore('-').equals(b.substringBefore('-'), ignoreCase = true) && (a.length == 2 || b.length == 2)
+        }
+    }
+}
