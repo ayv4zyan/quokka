@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Material icon "border_color" (Apache License 2.0). -->
+<!-- Material Symbols "ink_highlighter", filled (Apache License 2.0): a highlighter, not a pencil. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:autoMirrored="false"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    android:viewportWidth="960"
+    android:viewportHeight="960">
     <path
         android:fillColor="@android:color/white"
-        android:pathData="M22,24H2v-4h20V24zM13.06,5.19l3.75,3.75L7.75,18H4v-3.75L13.06,5.19zM17.88,7.87l-3.75,-3.75l1.83,-1.83c0.39,-0.39 1.02,-0.39 1.41,0l2.34,2.34c0.39,0.39 0.39,1.02 0,1.41L17.88,7.87z" />
+        android:pathData="M384,400L600,616L400,816Q376,840 344,840Q312,840 288,816L286,814L260,840L60,840L186,714L184,712Q160,688 160,656Q160,624 184,600L384,400ZM441,343L640,144Q664,120 696,120Q728,120 752,144L856,248Q880,272 880,304Q880,336 856,360L657,559L441,343Z" />
 </vector>
