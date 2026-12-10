@@ -6,6 +6,8 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.TtsSpan
 import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
@@ -24,6 +26,7 @@ import androidx.core.view.accessibility.AccessibilityNodeProviderCompat
 import androidx.customview.widget.ExploreByTouchHelper
 import app.quokka.R
 import app.quokka.reader.layout.BlockLayout
+import app.quokka.reader.layout.InlinePictureSpan
 import app.quokka.reader.layout.Readable
 import app.quokka.reader.layout.Tap
 import app.quokka.reader.selection.TextPoint
@@ -308,10 +311,19 @@ internal class ReadingAccess(private val host: View, private val surface: Readin
         }
     }
 
-    /** The text a node reads: a list item's marker first. */
+    /**
+     * The text a node reads: a list item's marker first, and each picture in the line, a formula
+     * as often as not, said as its description where it stands.
+     */
     private fun textOf(text: Readable.Text): CharSequence {
-        val marker = text.marker ?: return text.piece.layout.text
-        return SpannableStringBuilder(marker).append(' ').append(text.piece.layout.text)
+        val content = text.piece.layout.text
+        val pictures = (content as? Spanned)?.getSpans(0, content.length, InlinePictureSpan::class.java).orEmpty().filter { it.alt.isNotBlank() }
+        if (text.marker == null && pictures.isEmpty()) return content
+        val spoken = SpannableStringBuilder(content)
+        for (picture in pictures) {
+            spoken.setSpan(TtsSpan.TextBuilder(picture.alt).build(), spoken.getSpanStart(picture), spoken.getSpanEnd(picture), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return text.marker?.let { spoken.insert(0, "$it ") } ?: spoken
     }
 
     private fun prefix(text: Readable.Text) = text.marker?.let { it.length + 1 } ?: 0
