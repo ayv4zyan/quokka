@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The quokka's illustration palette. values-night/quokka_colors.xml tunes each one for dark
+         themes. The art in art/*.svg is drawn in these exact values, and art/build.py maps them
+         back to these names. -->
+    <color name="quokka_fur">#9C8473</color>
+    <color name="quokka_fur_shade">#7F6858</color>
+    <color name="quokka_fur_light">#EADCCB</color>
+    <color name="quokka_ear">#DDA08E</color>
+    <color name="quokka_ink">#3B2A23</color>
+    <color name="quokka_shine">#FFFFFF</color>
+    <color name="quokka_blush">#EE9C88</color>
+    <color name="quokka_mouth">#7A3F36</color>
+    <color name="quokka_paper">#FFFAF2</color>
+    <color name="quokka_paper_shade">#E6D8C6</color>
+    <color name="quokka_sage">#7FA898</color>
+    <color name="quokka_sage_shade">#628B7C</color>
+    <color name="quokka_sun">#F2BF4E</color>
+    <color name="quokka_coral">#EC8D72</color>
+    <color name="quokka_sky">#86B6DA</color>
+
+    <!-- The launcher icon is the brand mark, so it looks the same in light and dark themes; the
+         monochrome layer covers themed icons. These have no values-night twins. -->
+    <color name="quokka_icon_background">#F6D98F</color>
+    <color name="quokka_icon_fur">#9C8473</color>
+    <color name="quokka_icon_ear">#DDA08E</color>
+    <color name="quokka_icon_ink">#3B2A23</color>
+    <color name="quokka_icon_shine">#FFFFFF</color>
+    <color name="quokka_icon_blush">#EE9C88</color>
+    <color name="quokka_icon_mouth">#7A3F36</color>
+</resources>
