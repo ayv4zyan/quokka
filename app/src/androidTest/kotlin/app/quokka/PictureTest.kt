@@ -16,6 +16,7 @@ import app.quokka.Device.ui
 import app.quokka.engine.model.Image
 import app.quokka.engine.model.InlineImage
 import app.quokka.engine.model.Paragraph
+import app.quokka.engine.model.Table
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
 import app.quokka.reader.ReaderView
@@ -102,6 +103,57 @@ class PictureTest {
         screenshot("picture-inline")
         ui.pressBack()
         viewerGone()
+    }
+
+    @Test
+    fun aTableTooNarrowForItsWordsOpensAtItsNaturalWidth() {
+        openFromAnotherApp(Books.INTERNAL_LINKS)
+        val view = reader(Books.INTERNAL_LINKS_TITLE)
+        // Five columns of product names, which the screen's width breaks inside their words.
+        val (at, text) = table(view) { it.rows.maxOf { row -> row.cells.size } == 5 }
+        tapTableText(view, at, text, "MathMLサポート")
+        val viewer = viewer()
+        assertTrue(viewer.contentDescription, viewer.contentDescription.contains("Readium 0.5.3"))
+        // As wide as the screen on black, from the table's top.
+        val rest = still()
+        assertTrue("Not across the screen: $rest", rest.width() > ui.displayWidth * 0.95f)
+        screenshot("table-open")
+
+        // A double tap goes to reading size, wider than the screen.
+        Device.doubleTap(ui.displayWidth / 3f, rest.exactCenterY())
+        val reading = still()
+        assertTrue("Not at reading size: $reading", reading.height() > rest.height() * 1.3f)
+        screenshot("table-reading-size")
+        ui.pressBack()
+        viewerGone()
+    }
+
+    @Test
+    fun aTableThatFitsStaysText() {
+        openFromAnotherApp(Books.PRIDE)
+        val view = reader(Books.PRIDE_TITLE)
+        // The list of illustrations: two columns, titles and pages.
+        val (at, text) = table(view) { table -> table.rows.any { row -> row.cells.any { it.text.text == "Title-page" } } }
+        tapTableText(view, at, text, "Title-page")
+        SystemClock.sleep(1_500)
+        assertNull("A table that fits opened", ui.findObject(By.res("picture-viewer")))
+    }
+
+    /** The first table in the reading stream that passes [accept], and its plain text. */
+    private fun table(view: ReaderView, accept: (Table) -> Boolean): Pair<Position, String> {
+        val stream = ReadingStream(view.book!!)
+        val index = (0 until stream.size).first { (stream.block(it) as? Table)?.let(accept) == true }
+        return stream.position(index) to stream.block(index).plainText()
+    }
+
+    /** Shows the table at [at] at the top of the screen and taps [cell], the text of one of its cells. */
+    private fun tapTableText(view: ReaderView, at: Position, text: String, cell: String) {
+        onMain { view.jumpTo(at) }
+        settled(view)
+        val offset = text.indexOf(cell)
+        assertTrue("No \"$cell\" in the table", offset >= 0)
+        val center = checkNotNull(onMain { view.centerOf(Position(at.chapter, at.block, offset + 1)) })
+        ui.click(center.x.toInt(), center.y.toInt())
     }
 
     /** "Reading Jane's Letters", the illustration facing the title page, and its description. */

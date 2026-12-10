@@ -1,6 +1,9 @@
 package app.quokka
 
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
 import app.quokka.Device.onMain
 import app.quokka.Device.openFromAnotherApp
 import app.quokka.Device.reader
@@ -21,6 +24,7 @@ import app.quokka.engine.model.Superscript
 import app.quokka.engine.model.Table
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
+import app.quokka.reader.ReaderView
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -70,6 +74,47 @@ class TourTest {
     }
 }
 
+/**
+ * The widest tables in the books that have the most of them, at the default text size, for a
+ * person to read; a table squeezed narrower than its words also opens at its natural width.
+ */
+@RunWith(AndroidJUnit4::class)
+class WideTableTour {
+    @Test
+    fun widestTables() {
+        QuokkaApp.of(Device.instrumentation.targetContext).textSizeSp = ReaderView.DEFAULT_TEXT_SIZE
+        for ((file, title) in Tour.TABLES) {
+            openFromAnotherApp(file)
+            val view = reader(title)
+            val stream = ReadingStream(view.book!!)
+            val name = file.substringBefore('.')
+            val tables = (0 until stream.size).mapNotNull { index -> (stream.block(index) as? Table)?.let { index to columns(it) } }
+            for ((rank, table) in tables.sortedByDescending { it.second }.take(3).withIndex()) {
+                val position = stream.position(table.first)
+                onMain { view.jumpTo(position) }
+                val place = settled(view)
+                val shot = "table-$name-${rank + 1}-${table.second}-columns"
+                screenshot(shot)
+                // A tap on the first cell of its first row below the head, which is on screen.
+                val secondRow = stream.block(table.first).plainText().indexOf('\n') + 1
+                val cell = onMain { view.centerOf(Position(position.chapter, position.block, secondRow)) } ?: continue
+                Device.ui.click(cell.x.toInt(), cell.y.toInt())
+                if (Device.ui.wait(Until.findObject(By.res("picture-viewer")), 1_500) != null) {
+                    SystemClock.sleep(800)
+                    screenshot("$shot-open")
+                    Device.ui.pressBack()
+                    Device.ui.wait(Until.gone(By.res("picture-viewer")), 3_000)
+                } else if (settled(view) != place) {
+                    // The cell was a link.
+                    Device.ui.pressBack()
+                }
+            }
+        }
+    }
+
+    private fun columns(table: Table) = table.rows.maxOf { row -> row.cells.sumOf { it.colSpan } }
+}
+
 object Tour {
     val BOOKS = listOf(
         "pg2701.epub3.epub" to "Moby Dick",
@@ -81,5 +126,12 @@ object Tour {
         "WCAG.epub" to "World Cultures",
         "regime-anticancer-arabic.epub" to "Le Vrai Régime",
         "pg1342.epub3.epub" to "Pride and Prejudice",
+    )
+
+    val TABLES = listOf(
+        "GhV-oeb-page.epub" to "Guide Hachette",
+        "epub30-spec.epub" to "EPUB 3.0 Specification",
+        "jlreq-in-english.epub" to "Requirements for Japanese",
+        "internallinks.epub" to "IDに漢字",
     )
 }
