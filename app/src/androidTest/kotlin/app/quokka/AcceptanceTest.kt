@@ -100,10 +100,10 @@ class AcceptanceTest {
         // picked once, opens it by its .epub name, just the same.
         ui.pressHome()
         openFromAnotherApp(Books.WASTELAND, type = "application/octet-stream")
-        ui.wait(Until.findObject(By.text("Quokka")), 5_000)?.let { choice ->
-            choice.click()
-            ui.wait(Until.findObject(By.text("Just once")), 2_000)?.click()
-        }
+        // The first time it lists the apps; once Quokka was picked, it offers Quokka first.
+        assertTrue("Android didn't ask which app", ui.wait(Until.hasObject(By.textStartsWith("Open with")), 5_000))
+        ui.findObject(By.text("Quokka"))?.click()
+        checkNotNull(ui.wait(Until.findObject(By.res("android:id/button_once").enabled(true)), 2_000)) { "No \"Just once\"" }.click()
         val poem = reader(Books.WASTELAND_TITLE)
         assertTextShown(poem)
         shot("f01-messenger")
@@ -513,7 +513,8 @@ class AcceptanceTest {
         val landed = checkNotNull(waitFor { onMain { view.landedMatch } })
         val found = stream.block(landed.start.index).plainText().substring(landed.start.offset, landed.end.offset)
         assertEquals("Clerval", found)
-        assertNotNull("The match isn't on screen", onMain { view.lineTopOf(stream.position(landed.start.index, landed.start.offset)) })
+        val top = checkNotNull(onMain { view.lineTopOf(stream.position(landed.start.index, landed.start.offset)) })
+        assertTrue("The match isn't on screen: its line is at $top", top in Device.readingTop(view) until ui.displayHeight / 2)
         shot("f14-landed")
         ui.pressBack()
         assertEquals(before, settled(view))
