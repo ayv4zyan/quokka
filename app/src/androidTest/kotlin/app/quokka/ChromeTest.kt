@@ -1,7 +1,6 @@
 package app.quokka
 
 import android.os.SystemClock
-import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
@@ -43,7 +42,7 @@ class ChromeTest {
         screenshot("chrome-hidden")
 
         // A short drag back down the page, as a reader looks back.
-        scrollBack(ui.displayHeight / 4)
+        Device.scrollBack(ui.displayHeight / 4)
         assertChrome(shown = true)
         screenshot("chrome-shown")
     }
@@ -64,7 +63,7 @@ class ChromeTest {
         val before = minutesLeft()
         assertEquals("Chapter 7", ui.findObject(By.res(TAG_TITLE)).text)
         // About a screen and a half, some 450 words: more than the 230 words a minute stands for.
-        repeat(3) { readOn(ui.displayHeight / 2) }
+        repeat(3) { Device.readOn(ui.displayHeight / 2) }
         settled(view)
         ui.click(ui.displayWidth / 2, ui.displayHeight / 2)
         assertChrome(shown = true)
@@ -85,16 +84,16 @@ class ChromeTest {
         val downTime = SystemClock.uptimeMillis()
         val x = from.x.toFloat()
         val toY = ui.displayHeight * 2 / 3f
-        touch(MotionEvent.ACTION_DOWN, x, from.y.toFloat(), downTime)
+        Device.touch(downTime, MotionEvent.ACTION_DOWN, x, from.y.toFloat())
         for (step in 1..20) {
-            touch(MotionEvent.ACTION_MOVE, x, from.y + (toY - from.y) * step / 20, downTime)
+            Device.touch(downTime, MotionEvent.ACTION_MOVE, x, from.y + (toY - from.y) * step / 20)
             SystemClock.sleep(16)
         }
         val bubble: UiObject2? = ui.wait(Until.findObject(By.res(TAG_BUBBLE)), 5_000)
         assertNotNull("No bubble while dragging", bubble)
         val bubbleTitle = bubble!!.text
         screenshot("scrub-bubble")
-        touch(MotionEvent.ACTION_UP, x, toY, downTime)
+        Device.touch(downTime, MotionEvent.ACTION_UP, x, toY)
 
         val landed = settled(view)
         assertTrue("Still in chapter ${landed.position.chapter}", landed.position.chapter > start.position.chapter + 5)
@@ -208,34 +207,10 @@ class ChromeTest {
             view.restore(Locators.locate(view.book!!, position))
         }
         settled(view)
-        if (!ui.hasObject(By.res(TAG_BAR))) scrollBack(ui.displayHeight / 4)
+        if (!ui.hasObject(By.res(TAG_BAR))) Device.scrollBack(ui.displayHeight / 4)
         assertChrome(shown = true)
         settled(view)
         return view
-    }
-
-    /** Drags the page down by [pixels], slowly enough not to fling, toward the start of the book. */
-    private fun scrollBack(pixels: Int) {
-        val x = ui.displayWidth / 2
-        val y = ui.displayHeight / 3
-        ui.swipe(x, y, x, y + pixels, 40)
-    }
-
-    /** Drags the page up by [pixels] and holds still before lifting, so the book moves exactly that far and doesn't fling. */
-    private fun readOn(pixels: Int) {
-        val x = ui.displayWidth / 2f
-        val from = ui.displayHeight * 3 / 4f
-        val downTime = SystemClock.uptimeMillis()
-        touch(MotionEvent.ACTION_DOWN, x, from, downTime)
-        for (step in 1..20) {
-            touch(MotionEvent.ACTION_MOVE, x, from - pixels * step / 20f, downTime)
-            SystemClock.sleep(16)
-        }
-        repeat(4) {
-            SystemClock.sleep(50)
-            touch(MotionEvent.ACTION_MOVE, x, from - pixels, downTime)
-        }
-        touch(MotionEvent.ACTION_UP, x, from - pixels, downTime)
     }
 
     private fun assertChrome(shown: Boolean) {
@@ -256,12 +231,6 @@ class ChromeTest {
         val stream = ReadingStream(view.book!!)
         val contents = Contents(stream)
         return contents.sections[contents.sectionAt(stream.indexAtOrAfter(position))].title
-    }
-
-    private fun touch(action: Int, x: Float, y: Float, downTime: Long) {
-        val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
-        Device.instrumentation.uiAutomation.injectInputEvent(event, true)
-        event.recycle()
     }
 
     /** Polls [value] until it isn't null, for up to five seconds. */

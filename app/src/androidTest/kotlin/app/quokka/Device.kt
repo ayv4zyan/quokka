@@ -3,6 +3,7 @@ package app.quokka
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.PointF
 import android.os.Handler
 import android.os.HandlerThread
@@ -29,7 +30,9 @@ import app.quokka.engine.position.Locator
 import app.quokka.library.TAG_SHELF
 import app.quokka.reader.ReaderView
 import app.quokka.reader.ReaderViewModel
+import app.quokka.reader.layout.Typography
 import java.io.FileInputStream
+import kotlin.math.abs
 
 /**
  * Drives the app the way a reader does, from outside: books arrive through content URIs that
@@ -50,14 +53,15 @@ object Device {
 
     /**
      * Opens [fileName] from Downloads the way Files does: an implicit VIEW intent with a content
-     * URI and a read grant. `scripts/e2e.sh` puts the corpus books there.
+     * URI and a read grant. `scripts/e2e.sh` puts the corpus books there. A messenger may label
+     * the file with another [type], such as application/octet-stream.
      */
-    fun openFromAnotherApp(fileName: String) {
+    fun openFromAnotherApp(fileName: String, type: String = "application/epub+zip") {
         val row = shell("content query --uri content://media/external/downloads --projection _id:_display_name")
             .lines().firstOrNull { it.endsWith("_display_name=$fileName") }
             ?: error("$fileName is not in Downloads; run scripts/e2e.sh, which puts the test books there")
         val id = row.substringAfter("_id=").substringBefore(',')
-        shell("am start -a android.intent.action.VIEW -d content://media/external/downloads/$id -t application/epub+zip --grant-read-uri-permission")
+        shell("am start -a android.intent.action.VIEW -d content://media/external/downloads/$id -t $type --grant-read-uri-permission")
     }
 
     fun <T> onMain(block: () -> T): T {
@@ -193,8 +197,12 @@ object Device {
             touch(down, MotionEvent.ACTION_MOVE, from.x + (to.x - from.x) * step / steps, from.y + (to.y - from.y) * step / steps)
         }
         SystemClock.sleep(300)
-        held()
-        touch(down, MotionEvent.ACTION_UP, to.x, to.y)
+        // The finger lifts even when a check fails while it is down: a finger left down refuses every later touch.
+        try {
+            held()
+        } finally {
+            touch(down, MotionEvent.ACTION_UP, to.x, to.y)
+        }
     }
 
     /** Two quick taps at ([x], [y]), as a double tap. */
@@ -208,11 +216,57 @@ object Device {
         }
     }
 
-    private fun touch(downTime: Long, action: Int, x: Float, y: Float) {
+    /**
+     * Drags the page up by [pixels], or down when they are negative, and holds still before
+     * lifting, so the book moves exactly that far and doesn't fling.
+     */
+    fun readOn(pixels: Int) {
+        val x = ui.displayWidth / 2f
+        val from = ui.displayHeight * (if (pixels > 0) 3 else 1) / 4f
+        val downTime = SystemClock.uptimeMillis()
+        touch(downTime, MotionEvent.ACTION_DOWN, x, from)
+        for (step in 1..20) {
+            touch(downTime, MotionEvent.ACTION_MOVE, x, from - pixels * step / 20f)
+            SystemClock.sleep(16)
+        }
+        repeat(4) {
+            SystemClock.sleep(50)
+            touch(downTime, MotionEvent.ACTION_MOVE, x, from - pixels)
+        }
+        touch(downTime, MotionEvent.ACTION_UP, x, from - pixels)
+    }
+
+    /** Drags the page down by [pixels], slowly enough not to fling, toward the start of the book, as a reader looks back. */
+    fun scrollBack(pixels: Int) {
+        val x = ui.displayWidth / 2
+        val y = ui.displayHeight / 3
+        ui.swipe(x, y, x, y + pixels, 40)
+    }
+
+    /** One finger's [action] at ([x], [y]), through the system's input pipeline, in the gesture that went down at [downTime]. */
+    fun touch(downTime: Long, action: Int, x: Float, y: Float) {
         val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
         event.source = InputDevice.SOURCE_TOUCHSCREEN
         check(instrumentation.uiAutomation.injectInputEvent(event, true)) { "The system refused a touch at ($x, $y)" }
         event.recycle()
+    }
+
+    /** Pixels of the accent color in the left margin beside the line from [top], [height] pixels tall: the re-entry mark. */
+    fun markPixels(top: Int, height: Int): Int {
+        val context = instrumentation.targetContext
+        val accent = Typography.Colors.of(context).accent
+        val margin = (24 * context.resources.displayMetrics.density).toInt()
+        val shot = pixels()
+        var count = 0
+        for (x in 0 until margin) {
+            for (y in top until top + height) {
+                val pixel = shot.getPixel(x, y)
+                val distance = abs(Color.red(pixel) - Color.red(accent)) + abs(Color.green(pixel) - Color.green(accent)) + abs(Color.blue(pixel) - Color.blue(accent))
+                if (distance < 24) count++
+            }
+        }
+        shot.recycle()
+        return count
     }
 
     /** The colors on screen now, as a picture to sample. */
