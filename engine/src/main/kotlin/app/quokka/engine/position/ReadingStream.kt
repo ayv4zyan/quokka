@@ -1,6 +1,7 @@
 package app.quokka.engine.position
 
 import app.quokka.engine.model.Block
+import app.quokka.engine.model.BlockRange
 import app.quokka.engine.model.Book
 
 /**
@@ -11,7 +12,7 @@ import app.quokka.engine.model.Book
  * A book that marks every chapter non-linear would have nothing to scroll, so then every chapter
  * is in the stream.
  */
-class ReadingStream(val book: Book) {
+class ReadingStream(override val book: Book) : Passage {
     /** Book chapter index of each chapter in the stream, in reading order. */
     private val chapters: IntArray
 
@@ -25,15 +26,18 @@ class ReadingStream(val book: Book) {
         for (i in linear.indices) starts[i + 1] = starts[i] + linear[i].blocks.size
     }
 
-    val size: Int get() = starts.last()
+    override val size: Int get() = starts.last()
 
-    fun block(index: Int): Block = book.chapters[chapter(index)].blocks[index - starts[segment(index)]]
+    override fun block(index: Int): Block = book.chapters[chapter(index)].blocks[index - starts[segment(index)]]
 
-    /** The book chapter that stream block [index] belongs to. */
-    fun chapter(index: Int): Int = chapters[segment(index)]
+    override fun chapter(index: Int): Int = chapters[segment(index)]
 
-    /** True for the first block of a chapter other than the first one. */
-    fun startsChapter(index: Int): Boolean = index > 0 && starts[segment(index)] == index
+    override fun startsChapter(index: Int): Boolean = index > 0 && starts[segment(index)] == index
+
+    override fun source(index: Int): BlockRange {
+        val position = position(index)
+        return BlockRange(position.chapter, position.block, position.block + 1)
+    }
 
     /** The engine position of character [offset] in stream block [index]. */
     fun position(index: Int, offset: Int = 0): Position {
