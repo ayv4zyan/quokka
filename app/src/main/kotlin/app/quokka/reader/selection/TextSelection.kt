@@ -127,8 +127,8 @@ internal class TextSelection(
         onChange(SelectionState.None)
     }
 
-    /** Selects [range] as if the reader had, and tells the sheet. */
-    fun select(range: TextRange) {
+    /** Selects [range] at rest, and tells the sheet. */
+    private fun select(range: TextRange) {
         endDrag()
         this.range = range
         view.invalidate()
