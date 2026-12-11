@@ -152,7 +152,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
             view?.showHighlights(highlights.placed.value.marks())
         },
         onDone = { if (inNote) noteView?.clearSelection() else view?.clearSelection() },
-        onSheetTop = { top, above -> if (inNote) noteView?.keepSelectionAbove(top, above) else view?.keepSelectionAbove(top, above) },
+        onSheetTop = { top, room -> if (inNote) noteView?.keepSelectionAbove(top, room) else view?.keepSelectionAbove(top, room) },
     ) {
         NoteSheet(
             notes = notes,

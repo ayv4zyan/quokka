@@ -297,7 +297,7 @@ class AcceptanceTest {
         val view = reader(Books.FRANKENSTEIN_TITLE)
         val saw = Selecting.find(view.book!!, "saw")
 
-        // One word: its meaning, at once, in the sheet, and the actions by the word, where the hand doesn't cover them.
+        // One word: its meaning, at once, in the sheet, and the actions just under the word, a short move for the thumb.
         // "saw" is most likely the verb "see".
         Selecting.longPress(view, saw)
         assertEquals("saw", selectedText(view))
@@ -305,7 +305,7 @@ class AcceptanceTest {
         assertEquals("see", sheet.findObject(By.res("headword")).text)
         var bar = Selecting.bar()
         assertEquals(listOf("highlight", "copy", "share", "translate"), actions(bar))
-        Selecting.assertClearOfSelection(view, bar, saw.at(saw.start))
+        Selecting.assertUnderTheFinger(view, bar)
         shot("f07")
 
         // A sentence: keeping it or passing it on comes first, and nothing is defined.
@@ -314,7 +314,7 @@ class AcceptanceTest {
         Selecting.sheetGone()
         assertNull(ui.findObject(By.res("headword")))
         assertEquals("highlight", actions(bar).first())
-        Selecting.assertClearOfSelection(view, bar, saw.at(saw.start))
+        Selecting.assertUnderTheFinger(view, bar)
         shot("f07-sentence")
         ui.pressBack()
         Selecting.barGone()

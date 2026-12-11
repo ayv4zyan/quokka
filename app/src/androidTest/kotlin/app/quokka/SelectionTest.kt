@@ -32,7 +32,7 @@ class SelectionTest {
         val saw = Selecting.find(view.book!!, "saw")
 
         // A long-press selects the word, and its meaning comes first: "saw" is most likely the verb "see".
-        // The actions float by the word, out from under the hand that selected it.
+        // The actions float just under the word, where the finger let go.
         var bar = Selecting.longPress(view, saw)
         assertEquals("saw", selectedText(view))
         val sheet = Selecting.sheet()
@@ -40,7 +40,7 @@ class SelectionTest {
         assertNull("An action is in the sheet", sheet.findObject(By.res("action-highlight")))
         bar = Selecting.bar()
         assertEquals(listOf("highlight", "copy", "share", "translate"), actions(bar))
-        Selecting.assertClearOfSelection(view, bar, saw.at(saw.start))
+        Selecting.assertUnderTheFinger(view, bar)
         assertTrue("The bar is under the sheet", bar.visibleBounds.bottom <= sheet.visibleBounds.top)
         screenshot("select-word")
 
@@ -52,7 +52,7 @@ class SelectionTest {
         assertTrue("Selected \"$selected\"", selected == text.substring(saw.start, saw.stop) || selected == text.substring(saw.start, saw.stop + 1))
         Selecting.sheetGone()
         assertEquals(listOf("highlight", "copy", "share", "translate"), actions(bar))
-        Selecting.assertClearOfSelection(view, bar, saw.at(saw.start))
+        Selecting.assertUnderTheFinger(view, bar)
         screenshot("select-sentence")
 
         // A long-press on an icon names it, above the finger, and does nothing else. The name shows
@@ -124,7 +124,7 @@ class SelectionTest {
         val sheet = Selecting.sheet()
         assertEquals("“Clerval” isn’t in the dictionary.", sheet.findObject(By.res("no-definition")).text)
         assertEquals("highlight", actions(Selecting.bar()).first())
-        Selecting.assertClearOfSelection(view, bar, name.at(name.start))
+        Selecting.assertUnderTheFinger(view, bar)
         screenshot("select-unknown")
         ui.pressBack()
         Selecting.sheetGone()

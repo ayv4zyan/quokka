@@ -84,9 +84,9 @@ dictionary instead (see principle 7).
 
 ### 6. Thumb-native, one-hand-native
 - All controls are in reach of the thumb, at the bottom of the screen. The one
-  exception is what a selection offers: its actions float just above the selected
-  text. The hand that selected is below the finger, so the bottom of the screen is
-  exactly what it covers, and the thumb that selected was just there.
+  exception is what a selection offers: its actions float just below the handle
+  the finger let go of. That is the shortest move back for the thumb however long
+  the selection is, while the bottom of the screen is where the selecting hand rests.
 - Adjust by touching, not by configuring: no numbers, units or file names.
 - Anything extra opens as a bottom sheet, never a dialog.
 
@@ -97,11 +97,11 @@ do it immediately, and keep the other options one step away.
 Text selection is the clearest case:
 - **One word selected:** they almost certainly want its meaning. The definition
   opens right away in a bottom sheet, and Highlight, Copy, Share and Translate
-  float above the word. The dictionary is English, built in, works offline and
+  float just under the word. The dictionary is English, built in, works offline and
   opens instantly. If the word isn't English, there is nothing to define and
   Translate comes first instead.
 - **A sentence or more selected:** they want to keep it or pass it on. Highlight,
-  Copy and Share float above it, first. If the book's language differs from the
+  Copy and Share float just under where the finger let go, first. If the book's language differs from the
   phone's language, Translate comes first.
 - Other apps' text actions (Google Translate, installed dictionaries) wait behind
   the bar's more button, so nothing Android offers is lost.

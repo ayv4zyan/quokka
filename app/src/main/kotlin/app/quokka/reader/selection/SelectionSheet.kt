@@ -99,7 +99,7 @@ class SheetContent(val selection: SelectionState.Settled, val plan: SheetPlan, v
  * [onHighlight] and [onRemoveHighlight] change the book's highlights; without [onHighlight] the
  * selection can't be highlighted, as in a note. [onDone] clears the selection, after any action
  * and when the reader swipes the definition away or goes back. [onSheetTop] follows the row of the
- * screen where the sheet's top is while it is up, with the room the bar needs above the selection.
+ * screen where the sheet's top is while it is up, with the room the bar needs under the selection.
  */
 @Composable
 fun SelectionSheet(
@@ -109,7 +109,7 @@ fun SelectionSheet(
     onHighlight: ((TextRange) -> Unit)?,
     onRemoveHighlight: (String) -> Unit,
     onDone: () -> Unit,
-    onSheetTop: (top: Int, above: Int) -> Unit,
+    onSheetTop: (top: Int, room: Int) -> Unit,
     body: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -199,7 +199,7 @@ private fun SheetScaffold(
     }
     // How many of the actions fit on the bar; the rest wait in the sheet, with the other apps.
     var fit by remember { mutableIntStateOf(Int.MAX_VALUE) }
-    // The room the bar takes above the selection, which the text keeps clear as the sheet rises.
+    // The room the bar takes under the selection, which the text keeps clear as the sheet rises.
     var barRoom by remember { mutableIntStateOf(0) }
     // The selection whose rest the reader asked for with the more button.
     var moreFor by remember { mutableStateOf<SheetContent?>(null) }
