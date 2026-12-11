@@ -66,9 +66,13 @@ object Selecting {
         return bar()
     }
 
-    /** Waits for the action bar to show by the selection and hold still. */
+    /**
+     * Waits for the action bar to show by the selection and hold still. For a word it comes once the
+     * definition has risen, which the first selection after a fresh start on a slow emulator takes a
+     * while to look up.
+     */
     fun bar(): UiObject2 {
-        val deadline = SystemClock.uptimeMillis() + 10_000
+        val deadline = SystemClock.uptimeMillis() + 15_000
         var last: Rect? = null
         while (SystemClock.uptimeMillis() < deadline) {
             val bar = ui.findObject(By.res("selection-actions"))
@@ -79,7 +83,8 @@ object Selecting {
             }
             SystemClock.sleep(150)
         }
-        error("The action bar never showed")
+        val sheet = ui.findObject(By.res("selection-sheet"))?.let(::boundsOrNull)
+        error("The action bar never held still by the selection: last at $last, the sheet at $sheet")
     }
 
     /** Waits until the action bar has faded away. */
