@@ -253,12 +253,7 @@ jobs:
           force-avd-creation: false
           disable-animations: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            extra=()
-            if [[ "${{ needs.changes.outputs.run_full }}" == "true" ]]; then
-              extra+=(--screenshots)
-            fi
-            scripts/e2e.sh --no-build ${{ matrix.args }} "${extra[@]}"
+          script: scripts/e2e.sh --no-build ${{ matrix.args }} ${{ needs.changes.outputs.run_full == 'true' && '--screenshots' || '' }}
 
       - name: Upload E2E artifacts on failure or full run
         if: failure() || needs.changes.outputs.run_full == 'true'
