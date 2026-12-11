@@ -521,8 +521,9 @@ class AcceptanceTest {
         // A tap on a result goes there and marks it; back returns.
         val result = ui.findObjects(By.res(TAG_RESULT)).minBy { it.visibleBounds.top }
         result.click()
-        assertTrue("The sheet stayed up", ui.wait(Until.gone(By.res(SEARCH_SHEET)), 5_000))
+        // The mark on the match lasts a moment, so it is read as the tap lands, before the sheet's slide away, which a slow device stretches.
         val landed = checkNotNull(waitFor { onMain { view.landedMatch } })
+        assertTrue("The sheet stayed up", ui.wait(Until.gone(By.res(SEARCH_SHEET)), 5_000))
         val found = stream.block(landed.start.index).plainText().substring(landed.start.offset, landed.end.offset)
         assertEquals("Clerval", found)
         val top = checkNotNull(onMain { view.lineTopOf(stream.position(landed.start.index, landed.start.offset)) })
