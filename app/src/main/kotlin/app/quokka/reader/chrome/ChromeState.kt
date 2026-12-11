@@ -34,6 +34,10 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
     }
 
     var reader: ReaderView? = null
+        set(value) {
+            field = value
+            value?.statusBarShown = statusBar
+        }
 
     /** Where the chrome comes to rest: shown or hidden. */
     var shown by mutableStateOf(visibility.shown)
@@ -119,6 +123,7 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
         visibility.scrolled(requested, moved)
         if (pinned) visibility.revealed = 1f
         revealed = visibility.revealed
+        reader?.statusBarShown = statusBar
         sync()
     }
 
@@ -159,14 +164,20 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
         val target = if (shown) 1f else 0f
         if (settling?.isActive == true && settlingTo == target) return
         settling?.cancel()
-        if (revealed == target) return
+        if (revealed == target) {
+            arrived = true
+            reader?.statusBarShown = statusBar
+            return
+        }
         settlingTo = target
         settling = scope.launch {
             animate(revealed, target, animationSpec = SETTLE) { value, _ ->
                 visibility.revealed = value
                 revealed = value
+                reader?.statusBarShown = statusBar
             }
             arrived = true
+            reader?.statusBarShown = statusBar
         }
     }
 

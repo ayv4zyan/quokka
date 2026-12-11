@@ -451,6 +451,7 @@ class AcceptanceTest {
         val statusBar = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
         val gestureBar = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
         assertTrue("No text under the status bar", textBetween(view, 0, statusBar))
+        assertTrue("No text drawn at the top edge", inkShare(Rect(0, 0, window.width(), statusBar)) > 0.01f)
         // Two lines' height up from the bottom edge, across the gesture handle, holds ink.
         val line = (Device.px(onMain { view.textSizeSp }) * 1.5f).toInt()
         assertTrue("No text at the bottom edge", inkShare(Rect(0, window.height() - max(gestureBar, 2 * line), window.width(), window.height())) > 0.01f)

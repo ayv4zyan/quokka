@@ -39,11 +39,14 @@ class ChromeTest {
         flingForward()
         settled(view)
         assertChrome(shown = false)
+        val barHeight = statusBarHeight()
+        assertTrue("The top bar's space stayed blank after hiding", topBandInk(barHeight) > 0.01f)
         screenshot("chrome-hidden")
 
         // A short drag back down the page, as a reader looks back.
         Device.scrollBack(ui.displayHeight / 4)
         assertChrome(shown = true)
+        assertTrue("Text bled behind the status bar", topBandInk((barHeight * 0.65f).toInt()) < 0.005f)
         screenshot("chrome-shown")
     }
 
@@ -278,21 +281,50 @@ class ChromeTest {
     }
 
     /**
+     * The share of the middle of the top [height] pixels that holds dark ink, away from the
+     * status bar's clock on the left and icons on the right.
+     */
+    private fun topBandInk(height: Int): Float {
+        val shot = Device.pixels()
+        try {
+            var ink = 0
+            var all = 0
+            for (y in 0 until height step 2) {
+                for (x in ui.displayWidth / 3 until ui.displayWidth * 2 / 3 step 2) {
+                    all++
+                    val pixel = shot.getPixel(x, y)
+                    if (android.graphics.Color.red(pixel) + android.graphics.Color.green(pixel) + android.graphics.Color.blue(pixel) < 3 * 128) ink++
+                }
+            }
+            return if (all == 0) 0f else ink / all.toFloat()
+        } finally {
+            shot.recycle()
+        }
+    }
+
+    /**
      * The row below the lowest dark pixel of the status bar's clock, at its top left, looking only
-     * above row [below], or 0 when it is out of sight. Text scrolling under the status bar shows
-     * through only at the bottom of it, where the page fades in.
+     * above row [below], or 0 when it is out of sight. Scans from the top down and stops at the
+     * clear fade band below the clock, so text revealed underneath as the status bar slides up
+     * isn't mistaken for the clock.
      */
     private fun statusBarClockBottom(below: Int): Int {
         val shot = Device.pixels()
         try {
             val left = ui.displayWidth / 16
-            for (y in below - 1 downTo 0) {
+            var bottom = 0
+            for (y in 0 until below) {
+                var dark = false
                 for (x in left until left + ui.displayWidth / 8) {
                     val pixel = shot.getPixel(x, y)
-                    if (android.graphics.Color.red(pixel) + android.graphics.Color.green(pixel) + android.graphics.Color.blue(pixel) < 3 * 128) return y + 1
+                    if (android.graphics.Color.red(pixel) + android.graphics.Color.green(pixel) + android.graphics.Color.blue(pixel) < 3 * 128) {
+                        dark = true
+                        break
+                    }
                 }
+                if (dark) bottom = y + 1 else if (bottom > 0) break
             }
-            return 0
+            return bottom
         } finally {
             shot.recycle()
         }
