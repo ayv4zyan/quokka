@@ -84,6 +84,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+/** What the floating action bar needs for one settled selection, available without waiting on the dictionary. */
+internal class BarActions(val selection: SelectionState.Settled, val plan: SheetPlan, val apps: TextApps) {
+    val hasMore get() = apps.others.isNotEmpty()
+}
+
 /** Everything the selection sheet shows for one settled selection. */
 class SheetContent(val selection: SelectionState.Settled, val plan: SheetPlan, val lookup: Lookup?, val apps: TextApps) {
     /** A definition shows for one English word (or a line saying there is none), and for a phrase the dictionary has. */
@@ -92,9 +97,10 @@ class SheetContent(val selection: SelectionState.Settled, val plan: SheetPlan, v
 
 /**
  * The reading surface with what a selection offers over it: its actions in a bar floating just
- * above it, and for a word its definition in a sheet below. Both follow [selection]: they hide
- * while a finger moves the selection's ends, and show what the reader most likely wants once the
- * finger lifts. The text stays scrollable. [anchor] is where the selection is in the window.
+ * below the handle the finger let go of, and for a word its definition in a sheet below. Both
+ * follow [selection]: they hide while a finger moves the selection's ends, and show what the
+ * reader most likely wants once the finger lifts. The text stays scrollable, and the bar moves
+ * with it. [anchor] reads where the selection is in the window.
  *
  * [onHighlight] and [onRemoveHighlight] change the book's highlights; without [onHighlight] the
  * selection can't be highlighted, as in a note. [onDone] clears the selection, after any action
@@ -104,7 +110,7 @@ class SheetContent(val selection: SelectionState.Settled, val plan: SheetPlan, v
 @Composable
 fun SelectionSheet(
     selection: SelectionState,
-    anchor: SelectionAnchor?,
+    anchor: () -> SelectionAnchor?,
     book: OpenBook,
     onHighlight: ((TextRange) -> Unit)?,
     onRemoveHighlight: (String) -> Unit,
@@ -117,26 +123,44 @@ fun SelectionSheet(
     val app = QuokkaApp.of(context)
     val iconSize = with(LocalDensity.current) { TextApps.ICON_SIZE.roundToPx() }
     val canHighlight = onHighlight != null
-    val content by produceState<SheetContent?>(null, selection, canHighlight) {
-        val settled = selection as? SelectionState.Settled
-        if (settled == null) {
+    val settled = selection as? SelectionState.Settled
+    val cachedApps = if (settled != null) app.textApps.peek(iconSize) else null
+    val immediateBar = remember(settled, cachedApps, canHighlight) {
+        if (settled != null && cachedApps != null) {
+            BarActions(settled, planFor(context, settled, cachedApps, canHighlight), cachedApps)
+        } else {
+            null
+        }
+    }
+    val immediateContent = remember(immediateBar) {
+        immediateBar?.takeIf { it.plan.lookUp == LookUp.NEVER }?.let { SheetContent(it.selection, it.plan, lookup = null, it.apps) }
+    }
+    val loaded by produceState<SheetContent?>(null, settled, immediateBar, canHighlight) {
+        if (settled == null || immediateContent != null) {
             value = null
             return@produceState
         }
-        val apps = app.textApps.get(iconSize)
-        value = withContext(Dispatchers.IO) { sheetContent(context, settled, apps, canHighlight) }
+        val apps = immediateBar?.apps ?: app.textApps.get(iconSize)
+        val plan = immediateBar?.plan ?: planFor(context, settled, apps, canHighlight)
+        value = withContext(Dispatchers.IO) {
+            val lookup = if (plan.lookUp == LookUp.NEVER) null else app.dictionary.lookup(settled.text)
+            SheetContent(settled, plan, lookup, apps)
+        }
     }
+    val content = immediateContent ?: loaded?.takeIf { it.selection == settled }
+    val barActions = immediateBar ?: content?.let { BarActions(it.selection, it.plan, it.apps) }
     SheetScaffold(
         content = content,
+        barActions = barActions,
         anchor = anchor,
-        onAction = { sheet, action ->
-            val text = sheet.selection.text
+        onAction = { bar, action ->
+            val text = bar.selection.text
             when (action) {
-                Action.HIGHLIGHT -> onHighlight?.invoke(sheet.selection.range)
-                Action.REMOVE_HIGHLIGHT -> sheet.selection.highlight?.let(onRemoveHighlight)
+                Action.HIGHLIGHT -> onHighlight?.invoke(bar.selection.range)
+                Action.REMOVE_HIGHLIGHT -> bar.selection.highlight?.let(onRemoveHighlight)
                 Action.COPY -> TextApps.copy(context, book.book.metadata.title, text)
                 Action.SHARE -> TextApps.share(context, resources.getString(R.string.shared_from, text, source(resources, book)), book.book.metadata.title)
-                Action.TRANSLATE -> sheet.apps.translate(context, text)
+                Action.TRANSLATE -> bar.apps.translate(context, text)
             }
             onDone()
         },
@@ -150,20 +174,16 @@ fun SelectionSheet(
     )
 }
 
-/** Looks the selection up and plans what to offer, using the cached text apps. Off the main thread. */
-private fun sheetContent(context: Context, selection: SelectionState.Settled, apps: TextApps, canHighlight: Boolean): SheetContent {
-    val phone = context.resources.configuration.locales[0]
-    val plan = SheetPlan.of(
+/** Plans what to offer for [selection] given the phone's cached [apps]. */
+private fun planFor(context: Context, selection: SelectionState.Settled, apps: TextApps, canHighlight: Boolean): SheetPlan =
+    SheetPlan.of(
         selection.words,
         selection.language,
-        phone,
+        context.resources.configuration.locales[0],
         highlighted = selection.highlight != null,
         canTranslate = apps.canTranslate,
         canHighlight = canHighlight,
     )
-    val lookup = if (plan.lookUp == LookUp.NEVER) null else QuokkaApp.of(context).dictionary.lookup(selection.text)
-    return SheetContent(selection, plan, lookup, apps)
-}
 
 /** The book a shared passage comes from: its title, and its author when it names one. */
 private fun source(resources: Resources, book: OpenBook): String {
@@ -176,8 +196,9 @@ private fun source(resources: Resources, book: OpenBook): String {
 @Composable
 private fun SheetScaffold(
     content: SheetContent?,
-    anchor: SelectionAnchor?,
-    onAction: (SheetContent, Action) -> Unit,
+    barActions: BarActions?,
+    anchor: () -> SelectionAnchor?,
+    onAction: (BarActions, Action) -> Unit,
     onApp: (SheetContent, TextApp) -> Unit,
     onDismiss: () -> Unit,
     onSheetTop: (Int, Int) -> Unit,
@@ -286,11 +307,26 @@ private fun SheetScaffold(
             }
         }
     }
+    // The sheet's top, updated alongside keeping the selection above it so the bar never jumps ahead of the text.
+    var keptSheetTop by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(sheet) {
-        snapshotFlow { if (latest != null && sheet.targetValue != SheetValue.Hidden) sheet.offsetOrNull()?.roundToInt()?.let { it to barRoom } else null }
-            .collect { top -> if (top != null) onSheetTop(top.first, top.second) }
+        snapshotFlow {
+            val offset = sheet.offsetOrNull()?.roundToInt()
+            when {
+                latest != null && sheet.targetValue != SheetValue.Hidden && offset != null -> Triple(offset, barRoom, true)
+                latest != null && sheet.currentValue != SheetValue.Hidden && offset != null -> Triple(offset, barRoom, false)
+                else -> null
+            }
+        }.collect { state ->
+            if (state != null) {
+                if (state.third) onSheetTop(state.first, state.second)
+                keptSheetTop = state.first
+            } else {
+                keptSheetTop = null
+            }
+        }
     }
-    BackHandler(enabled = content != null) { if (more && !content.defines) moreFor = null else onDismiss() }
+    BackHandler(enabled = barActions != null || content != null) { if (more && !content.defines) moreFor = null else onDismiss() }
 
     BottomSheetScaffold(
         sheetContent = {
@@ -336,7 +372,7 @@ private fun SheetScaffold(
                                 measuredFor = measured
                             },
                             reveal = reveal,
-                            onAction = { action -> onAction(item, action) },
+                            onAction = { action -> onAction(BarActions(item.selection, item.plan, item.apps), action) },
                             onApp = { app -> onApp(item, app) },
                         )
                     }
@@ -352,16 +388,12 @@ private fun SheetScaffold(
         content = {
             Box {
                 body()
-                // The bar waits while the sheet rises, since the text may rise with it.
-                val opening = wanted && sheet.targetValue == SheetValue.Hidden
-                val rising = sheet.targetValue != SheetValue.Hidden && sheet.currentValue != sheet.targetValue
                 FloatingActions(
-                    content = content,
+                    actions = barActions,
                     anchor = anchor,
-                    resting = !opening && !rising,
-                    sheetTop = { if (sheet.targetValue != SheetValue.Hidden || sheet.currentValue != SheetValue.Hidden) sheet.offsetOrNull() else null },
-                    more = content?.apps?.others?.isNotEmpty() == true,
+                    sheetTop = { keptSheetTop },
                     exploring = exploring,
+                    defines = content?.defines,
                     onFit = { fit = it },
                     onHeight = { barRoom = it },
                     onAction = onAction,

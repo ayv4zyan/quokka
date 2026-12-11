@@ -33,6 +33,8 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -237,7 +239,12 @@ private fun Page(
                 released.close()
                 onViewReleased(released)
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onPlaced { coordinates ->
+                    val at = coordinates.positionInWindow()
+                    view?.moved(at.x.roundToInt(), at.y.roundToInt())
+                },
         )
     }
     // A document opens at what the link pointed at, or at the match search went to, once the sheet knows how far it scrolls.

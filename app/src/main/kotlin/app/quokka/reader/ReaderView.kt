@@ -185,6 +185,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
             override fun layout(index: Int) = current.cache.get(index)
             override fun topOf(index: Int) = current.viewport.topOf(index)
             override fun scroll(dy: Int) = scrollContent(dy)
+            override val pinching get() = this@ReaderView.pinching
         },
         onAnchor = { listener?.onSelectionAnchor(it) },
     ) { listener?.onSelection(it) }
@@ -274,6 +275,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
                 pinchStartY = detector.focusY
                 pinchX = pinchStartX
                 pinchY = pinchStartY
+                selection.moved()
                 return true
             }
 
@@ -717,6 +719,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
             behind = height * 2 + if (forward) 0 else flingAhead,
         )
         invalidate()
+        selection.moved()
         access.moved()
         listener?.onMoved()
         if (!session.finished && endShown) {
@@ -903,6 +906,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         if (session == null || session.cache.factory == null) return
         val size = (textSizeSp * pinchScale).coerceIn(MIN_TEXT_SIZE, MAX_TEXT_SIZE)
         if (abs(size - textSizeSp) < 0.1f) {
+            selection.moved()
             invalidate()
             return
         }

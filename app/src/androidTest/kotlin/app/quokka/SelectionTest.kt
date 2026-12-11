@@ -80,8 +80,31 @@ class SelectionTest {
             ui.pressBack()
             Selecting.sheetGone()
             assertEquals(selected, selectedText(view))
-            Selecting.bar()
+            bar = Selecting.bar()
         }
+
+        // Scrolling moves the bar with the selected text instead of hiding it.
+        val beforeScroll = bar.visibleBounds
+        val handleBefore = checkNotNull(onMain { view.selectionHandles().second })
+        val downScroll = SystemClock.uptimeMillis()
+        val scrollX = ui.displayWidth / 2f
+        val fromY = ui.displayHeight * 0.55f
+        val deltaY = Device.px(80f)
+        finger(downScroll, MotionEvent.ACTION_DOWN, scrollX, fromY)
+        try {
+            for (step in 1..10) {
+                finger(downScroll, MotionEvent.ACTION_MOVE, scrollX, fromY + deltaY * step / 10)
+                SystemClock.sleep(16)
+            }
+            val midBar = ui.findObject(By.res("selection-actions"))
+            assertTrue("The bar hid while scrolling", midBar != null && !midBar.visibleBounds.isEmpty)
+            val handleAfter = checkNotNull(onMain { view.selectionHandles().second })
+            assertTrue("The bar didn't move with the selection", midBar!!.visibleBounds.top > beforeScroll.top + deltaY / 2)
+            assertEquals("The bar drifted from the handle", (handleAfter.y - handleBefore.y).toDouble(), (midBar.visibleBounds.top - beforeScroll.top).toDouble(), Device.px(6f).toDouble())
+        } finally {
+            finger(downScroll, MotionEvent.ACTION_UP, scrollX, fromY + deltaY)
+        }
+        bar = Selecting.bar()
 
         // Back clears the selection, and its actions go with it.
         ui.pressBack()

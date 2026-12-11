@@ -72,6 +72,9 @@ internal interface SelectionSurface {
      * scrolling sheet does, rather than the text inside the view.
      */
     val scrollMovesView: Boolean get() = false
+
+    /** Whether the surface is being zoomed by a pinch; handles and actions wait until it finishes. */
+    val pinching: Boolean get() = false
 }
 
 /**
@@ -141,10 +144,6 @@ internal class TextSelection(
 
     /** Pixels [keepAbove] scrolled since the last frame was drawn. */
     private var revealed = 0
-
-    /** Whether the last frame drew the selection at rest, with its handles, and some of it in sight. */
-    private var drawnAtRest = false
-    private var inSight = false
 
     /** The anchor [onAnchor] last heard. */
     private var anchor: SelectionAnchor? = null
@@ -226,6 +225,7 @@ internal class TextSelection(
         // The finger stays down, and moving it extends the selection.
         view.parent?.requestDisallowInterceptTouchEvent(true)
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        place()
         view.invalidate()
         onChange(SelectionState.Adjusting)
         return true
@@ -247,6 +247,7 @@ internal class TextSelection(
         words.clear()
         movedStart = !movesEnd
         drag = Drag(TextRange(fixed, fixed), caret.x - x, (caret.top + caret.bottom) / 2f - y, x, y)
+        place()
         onChange(SelectionState.Adjusting)
         return true
     }
@@ -320,9 +321,9 @@ internal class TextSelection(
 
     private fun settle() {
         val range = range ?: return
-        // The next frame draws it at rest and tells where it is.
         observe(true)
         view.invalidate()
+        place()
         val passage = surface.passage
         val text = passage.text(range)
         val language = passage.languageAt(range.start)
@@ -390,12 +391,20 @@ internal class TextSelection(
         startCaret = null
         endCaret = null
         revealed = 0
-        drawnAtRest = false
-        inSight = false
     }
 
     /** Call once a frame is drawn: tells [onAnchor] where the selection now is. */
     fun endFrame() = place()
+
+    /**
+     * Call when the text moved, pinched or laid out again, before the frame draws, so the actions
+     * move with the selection in the same frame. Pass [windowX] and [windowY] when the caller
+     * already knows the view's new place in the window.
+     */
+    fun moved(windowX: Int? = null, windowY: Int? = null) {
+        if (range == null && anchor == null) return
+        if (windowX != null && windowY != null) place(windowX, windowY) else place()
+    }
 
     /**
      * Paints highlights and the selection behind the glyphs of block [index], drawn at [top]. A
@@ -424,12 +433,6 @@ internal class TextSelection(
         if (range == null) return
         selectionPaint.color = colors.selection
         canvas.drawPath(selectionOutline, selectionPaint)
-        if (!inSight) {
-            // The rows the selection takes in this block: from its first line here to its last.
-            val first = pieces.caret(range.startIn(index), end = false)
-            val last = pieces.caret(range.endIn(index, length), end = true)
-            if (first != null && last != null) inSight = top + last.bottom > surface.insetTop && top + first.top < view.height - surface.insetBottom
-        }
         if (index == range.start.index) startCaret = pieces.caret(range.start.offset, end = false)?.onScreen(top)
         if (index == range.end.index) endCaret = pieces.caret(range.end.offset, end = true)?.onScreen(top)
     }
@@ -438,7 +441,6 @@ internal class TextSelection(
     /** Draws the handles at the selection's ends that the last frame showed. */
     fun drawHandles(canvas: Canvas) {
         if (range == null) return
-        drawnAtRest = drag == null
         startCaret?.let { drawHandle(canvas, it, start = true) }
         endCaret?.let { drawHandle(canvas, it, start = false) }
     }
@@ -478,32 +480,63 @@ internal class TextSelection(
 
     /** Tells [onAnchor] where the selection is, when that changed since it last heard. */
     private fun place() {
-        val next = locate()
+        view.getLocationInWindow(location)
+        place(location[0], location[1])
+    }
+
+    private fun place(windowX: Int, windowY: Int) {
+        val next = locate(windowX, windowY)
         if (next == anchor) return
         anchor = next
         onAnchor(next)
     }
 
-    /** Where the last frame drew the settled selection, in the window; null when it drew none at rest in sight. */
-    private fun locate(): SelectionAnchor? {
-        if (range == null || !drawnAtRest || !inSight) return null
+    /** Where the settled selection is in the window right now, reading only blocks in sight; null when none is in sight at rest. */
+    private fun locate(windowX: Int, windowY: Int): SelectionAnchor? {
+        val range = range ?: return null
+        if (drag != null || surface.pinching || view.width == 0 || view.height == 0 || !view.isAttachedToWindow) return null
         val top = surface.insetTop
         val bottom = view.height - surface.insetBottom
-        val start = startCaret?.takeIf { it.top >= top && it.bottom <= bottom }
-        val end = endCaret?.takeIf { it.top >= top && it.bottom <= bottom }
-        // The actions float under the handle the finger let go of, while it is in sight.
-        val by = (if (movedStart) start else end) ?: end ?: start
-        // Over one line, they center on what is selected; over more, where the finger let go.
-        val x = when {
-            start != null && end != null && start.top == end.top -> (start.x + end.x) / 2
-            by != null -> by.x
-            else -> view.width / 2f
+        if (bottom <= top) return null
+        val firstHit = surface.hit(top)
+        val lastHit = surface.hit(bottom - 1)
+        if (range.end.index < firstHit.index || range.start.index > lastHit.index) return null
+        var inSight = false
+        var start: Caret? = null
+        var end: Caret? = null
+        var i = firstHit.index
+        var blockTop = top - firstHit.y
+        while (i <= lastHit.index) {
+            val block = surface.layout(i)
+            if (range.covers(i)) {
+                val pieces = block.pieces
+                if (pieces.isNotEmpty()) {
+                    val length = pieces.last().end
+                    if (!inSight) {
+                        val first = pieces.caret(range.startIn(i), end = false)
+                        val last = pieces.caret(range.endIn(i, length), end = true)
+                        if (first != null && last != null) {
+                            inSight = blockTop + last.bottom > top && blockTop + first.top < bottom
+                        }
+                    }
+                    if (i == range.start.index) start = pieces.caret(range.start.offset, end = false)?.onScreen(blockTop.toFloat())
+                    if (i == range.end.index) end = pieces.caret(range.end.offset, end = true)?.onScreen(blockTop.toFloat())
+                }
+            }
+            blockTop += block.height
+            i++
         }
-        view.getLocationInWindow(location)
-        return SelectionAnchor(
-            top = by?.let { location[1] + it.top },
-            bottom = by?.let { location[1] + it.bottom + handles[1].intrinsicHeight },
-            x = location[0] + x.roundToInt(),
+        if (!inSight) return null
+        return anchorFor(
+            start = start,
+            end = end,
+            movedStart = movedStart,
+            top = top,
+            bottom = bottom,
+            viewWidth = view.width,
+            handleHeight = handles[1].intrinsicHeight,
+            windowX = windowX,
+            windowY = windowY,
         )
     }
 

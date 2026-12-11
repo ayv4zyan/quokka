@@ -202,6 +202,11 @@ class PassageView(
         if (selection.range != null) selection.clear()
     }
 
+    /** The sheet scrolled or moved this view to ([windowX], [windowY]): keeps the actions moving with the selection in the same frame. */
+    fun moved(windowX: Int, windowY: Int) {
+        if (typography != null) selection.moved(windowX, windowY)
+    }
+
     /**
      * Scrolls the sheet, if it must, so the selection ends above row [y] of the window, where the
      * selection sheet's top is, keeping [below] pixels under the handle the finger let go of for the
