@@ -1,0 +1,342 @@
+corpus/gutenberg/pg84.epub3.epub: 1 file pushed, 0 skipped. 39.7 MB/s (440216 bytes in 0.011s)
+corpus/gutenberg/pg2600.epub3.epub: 1 file pushed, 0 skipped. 27.3 MB/s (1832425 bytes in 0.064s)
+corpus/idpf/georgia-cfi.epub: 1 file pushed, 0 skipped. 56.3 MB/s (546028 bytes in 0.009s)
+corpus/gutenberg/pg2701.epub3.epub: 1 file pushed, 0 skipped. 66.8 MB/s (699716 bytes in 0.010s)
+corpus/gutenberg/pg1342.epub3.epub: 1 file pushed, 0 skipped. 90.9 MB/s (24864480 bytes in 0.261s)
+corpus/idpf/wasteland.epub: 1 file pushed, 0 skipped. 20.3 MB/s (101904 bytes in 0.005s)
+corpus/idpf/internallinks.epub: 1 file pushed, 0 skipped. 71.6 MB/s (663694 bytes in 0.009s)
+corpus/idpf/linear-algebra.epub: 1 file pushed, 0 skipped. 86.1 MB/s (1075489 bytes in 0.012s)
+corpus/idpf/GhV-oeb-page.epub: 1 file pushed, 0 skipped. 103.6 MB/s (2703785 bytes in 0.025s)
+corpus/idpf/childrens-literature.epub: 1 file pushed, 0 skipped. 28.9 MB/s (161291 bytes in 0.005s)
+corpus/idpf/WCAG.epub: 1 file pushed, 0 skipped. 100.7 MB/s (4259507 bytes in 0.040s)
+corpus/idpf/regime-anticancer-arabic.epub: 1 file pushed, 0 skipped. 20.8 MB/s (110694 bytes in 0.005s)
+corpus/gutenberg/pg33283.epub3.epub: 1 file pushed, 0 skipped. 183.1 MB/s (13211209 bytes in 0.069s)
+corpus/idpf/epub30-spec.epub: 1 file pushed, 0 skipped. 30.1 MB/s (227821 bytes in 0.007s)
+corpus/idpf/jlreq-in-english.epub: 1 file pushed, 0 skipped. 82.4 MB/s (8402185 bytes in 0.097s)
+corpus/idpf/jlreq-in-japanese.epub: 1 file pushed, 0 skipped. 73.8 MB/s (8352424 bytes in 0.108s)
+corpus/idpf/svg-in-spine.epub: 1 file pushed, 0 skipped. 46.6 MB/s (687362 bytes in 0.014s)
+/mnt/data/Projects/Quokka/build/e2e/damaged.epub: 1 file pushed, 0 skipped. 127.5 MB/s (4096 bytes in 0.000s)
+/mnt/data/Projects/Quokka/build/e2e/locked.epub: 1 file pushed, 0 skipped. 286.2 MB/s (102428 bytes in 0.000s)
+/mnt/data/Projects/Quokka/build/e2e/see-through.epub: 1 file pushed, 0 skipped. 8.3 MB/s (36261 bytes in 0.004s)
+== Library: adding through the picker, covers, back, the launcher, removing, finishing
+OK (5 tests)
+OK (10 tests)
+== Reader
+OK (4 tests)
+== Chrome: bars, time left, the scrubber, back
+OK (10 tests)
+== A tour of every kind of block, in screenshots
+OK (1 test)
+== Relaunch after the process is killed
+OK (1 test)
+OK (1 test)
+== Selection: a word's meaning, a sentence's actions, another language's Translate
+OK (3 tests)
+== Notes open in a sheet over the text, and back steps back through it
+OK (7 tests)
+== Pictures and squeezed tables open fullscreen, zoom, and go back into the text
+OK (7 tests)
+== The widest tables, in the text and opened
+OK (1 test)
+== Highlights survive the process being killed, and can be listed and removed
+OK (1 test)
+OK (1 test)
+== Search: results as you type, a tap goes to the match, back returns; a note's match opens the note
+OK (6 tests)
+== Typeface and theme: each sets the page live at the same line, and outlives the process
+OK (6 tests)
+OK (1 test)
+OK (1 test)
+== TalkBack's view of the page: headings and paragraphs, words, pictures, tables, links, the finish card, the scrubber
+OK (6 tests)
+== Polish: raised note references, formulas at text size, the viewer and back, the bubble's part, chapter titles
+OK (6 tests)
+== Acceptance: every feature of the plan, F1 to F20, through the real UI
+/data/local/tmp/quokka-e2e/./: 246 files pulled, 0 skipped. 85.2 MB/s (118021911 bytes in 1.321s)
+# Acceptance: F1 to F20
+
+| # | Feature | Result | Screenshots |
+|---|---|---|---|
+| F1 | Open an EPUB from another app (Files, Telegram) straight into reading | pass | [acceptance-f01.png](acceptance-f01.png) [acceptance-f01-messenger.png](acceptance-f01-messenger.png) |
+| F2 | Launching the app opens the last book at the exact line | pass | [acceptance-f02.png](acceptance-f02.png) [acceptance-f02-left.png](acceptance-f02-left.png) |
+| F3 | Re-entry mark on the last line read | pass | [acceptance-f03.png](acceptance-f03.png) |
+| F4 | One continuous scroll through the whole book, chapters joined seamlessly | pass | [acceptance-f04.png](acceptance-f04.png) [acceptance-f04-after.png](acceptance-f04-after.png) |
+| F5 | Pinch to resize text; the sentence under the fingers stays put | pass | [acceptance-f05.png](acceptance-f05.png) [acceptance-f05-smaller.png](acceptance-f05-smaller.png) |
+| F6 | Typeface choice (3-4 curated fonts) previewed live; light/dark follows the system | pass | [acceptance-f06.png](acceptance-f06.png) [acceptance-f06-night.png](acceptance-f06-night.png) |
+| F7 | Select a word: definition sheet first. Select a sentence: highlight, copy, share first | pass | [acceptance-f07.png](acceptance-f07.png) [acceptance-f07-sentence.png](acceptance-f07-sentence.png) |
+| F8 | Tap a footnote: the note opens in a sheet | pass | [acceptance-f08.png](acceptance-f08.png) |
+| F9 | Tap an image: fullscreen, pinch to zoom | pass | [acceptance-f09.png](acceptance-f09.png) [acceptance-f09-zoomed.png](acceptance-f09-zoomed.png) |
+| F10 | Chapter scrubber showing chapter names, which is also the table of contents | pass | [acceptance-f10.png](acceptance-f10.png) |
+| F11 | Progress as time: "6 min left in chapter" | pass | [acceptance-f11.png](acceptance-f11.png) |
+| F12 | Edge-to-edge text; system bars hide on scroll down, return on scroll up | pass | [acceptance-f12.png](acceptance-f12.png) [acceptance-f12-shown.png](acceptance-f12-shown.png) |
+| F13 | Library one back gesture away: covers, continue reading, add and remove books | pass | [acceptance-f13.png](acceptance-f13.png) [acceptance-f13-removed.png](acceptance-f13-removed.png) |
+| F14 | Search inside the book | pass | [acceptance-f14.png](acceptance-f14.png) [acceptance-f14-landed.png](acceptance-f14-landed.png) |
+| F15 | Highlights persist and can be revisited | pass | [acceptance-f15.png](acceptance-f15.png) [acceptance-f15-made.png](acceptance-f15-made.png) [acceptance-f15-revisited.png](acceptance-f15-revisited.png) |
+| F16 | Quokka joy at the edges: empty library, finishing a book | pass | [acceptance-f16.png](acceptance-f16.png) [acceptance-f16-empty.png](acceptance-f16-empty.png) |
+| F17 | Unsupported or broken books get a kind explanation | pass | [acceptance-f17.png](acceptance-f17.png) [acceptance-f17-damaged.png](acceptance-f17-damaged.png) [acceptance-f17-drm.png](acceptance-f17-drm.png) |
+| F18 | TalkBack reads the book text | pass | [acceptance-f18.png](acceptance-f18.png) |
+| F19 | Predictive back gesture | pass | [acceptance-f19.png](acceptance-f19.png) [acceptance-f19-library.png](acceptance-f19-library.png) |
+| F20 | Material You colors on app chrome | pass | [acceptance-f20.png](acceptance-f20.png) [acceptance-f20-red.png](acceptance-f20-red.png) |
+
+Search times in the debug build (scripts/search-times.sh measures what ships):
+War and Peace: 12205 blocks, 3210744 folded characters
+build median 126.2 ms (123.4 to 177.2, 7 runs)
+"the" 43511 matches, find median 23.3 ms (23.0 to 23.7, 7 runs)
+"prince" 2872 matches, find median 13.1 ms (12.8 to 13.6, 7 runs)
+"borodino" 108 matches, find median 11.7 ms (11.6 to 12.1, 7 runs)
+"telescope" 3 matches, find median 14.2 ms (14.1 to 14.5, 7 runs)
+Screenshots: /mnt/data/Projects/Quokka/build/e2e
+acceptance-1.log
+acceptance-2.log
+acceptance-3.log
+acceptance-4.log
+acceptance-5.log
+acceptance-f01-messenger.png
+acceptance-f01.png
+acceptance-f02-left.png
+acceptance-f02-place.txt
+acceptance-f02.png
+acceptance-f03.png
+acceptance-f04-after.png
+acceptance-f04.png
+acceptance-f05.png
+acceptance-f05-smaller.png
+acceptance-f06-night.png
+acceptance-f06.png
+acceptance-f07.png
+acceptance-f07-sentence.png
+acceptance-f08.png
+acceptance-f09.png
+acceptance-f09-zoomed.png
+acceptance-f10.png
+acceptance-f11.png
+acceptance-f12.png
+acceptance-f12-shown.png
+acceptance-f13.png
+acceptance-f13-removed.png
+acceptance-f14-landed.png
+acceptance-f14.png
+acceptance-f15-highlight.txt
+acceptance-f15-made.png
+acceptance-f15.png
+acceptance-f15-revisited.png
+acceptance-f16-empty.png
+acceptance-f16.png
+acceptance-f17-damaged.png
+acceptance-f17-drm.png
+acceptance-f17.png
+acceptance-f18-nodes.txt
+acceptance-f18.png
+acceptance-f19-library.png
+acceptance-f19.png
+acceptance-f20.png
+acceptance-f20-red.png
+acceptance.md
+access-note.png
+access-page.png
+access-selected.png
+access-table.png
+access-tree-finish.txt
+access-tree-picture.txt
+access-tree-table.txt
+access-tree.txt
+after-fling.png
+back-to-library-held.png
+bars-hidden.png
+book-sheet.png
+cant-open.png
+chapter-join.png
+chrome-hidden.png
+chrome-shown.png
+dark-book-sheet.png
+dark-finish-card.png
+dark-highlight.png
+dark-highlights-sheet.png
+dark-library-empty.png
+dark-library.png
+dark-note.png
+dark-reader.png
+dark-search.png
+dark-select-sentence.png
+dark-select-word.png
+dark-style-sheet.png
+face-andika.png
+face-fira_sans.png
+face-literata.png
+finish-card-bar.png
+finish-card.png
+finish-card-stretched.png
+first-start.png
+highlight.png
+highlight-relaunch.png
+highlight-removed.png
+highlight-selected.png
+highlights-from-bar.png
+highlights-sheet.png
+launcher-resumes-book.png
+library-added-again.png
+library-adding.png
+library-after-remove.png
+library-cant-open.png
+library-continue.png
+library-dark-see-through-cover.png
+library-empty.png
+library-finished.png
+library-from-bar.png
+library-grid.png
+note-aside.png
+note-endnote.png
+note-footnote.png
+note-glossary-next.png
+note-glossary.png
+note-link-followed.png
+note-over-chrome.png
+note-raised.png
+note-select.png
+open-frankenstein.png
+open-georgia.png
+picture-back-gesture.png
+picture-closed.png
+picture-inline.png
+picture-open.png
+picture-pinched.png
+picture-see-through-dark.png
+picture-see-through-open.png
+picture-zoomed.png
+pinch-larger-frames.txt
+pinch-larger.png
+pinch-smaller-frames.txt
+pinch-smaller.png
+pride-headpiece.png
+reentry-mark.png
+relaunch-after.png
+relaunch-before.png
+relaunch-position.txt
+scrub-bubble-part.png
+scrub-bubble.png
+scrub-released.png
+search-accents.png
+search-landed.png
+search-marks.png
+search-note.png
+search-note-result.png
+search-nothing.png
+search-open.png
+search-reopened.png
+search-results.png
+search-times.txt
+search-typing.png
+select-drag.png
+select-french.png
+select-sentence.png
+select-unknown.png
+select-word.png
+share-book.png
+style-after-relaunch.png
+style-frankenstein-andika-dark.png
+style-frankenstein-andika-light.png
+style-frankenstein-fira_sans-dark.png
+style-frankenstein-fira_sans-light.png
+style-frankenstein-literata-dark.png
+style-frankenstein-literata-light.png
+style-georgia-andika-dark.png
+style-georgia-andika-light.png
+style-georgia-fira_sans-dark.png
+style-georgia-fira_sans-light.png
+style-georgia-literata-dark.png
+style-georgia-literata-light.png
+svg-math-dark.png
+svg-math.png
+svg-zoomed.png
+table-epub30-spec-1-4-columns.png
+table-epub30-spec-2-4-columns.png
+table-epub30-spec-3-3-columns-open.png
+table-epub30-spec-3-3-columns.png
+table-fitted.png
+table-GhV-oeb-page-1-7-columns-open.png
+table-GhV-oeb-page-1-7-columns.png
+table-GhV-oeb-page-2-7-columns-open.png
+table-GhV-oeb-page-2-7-columns.png
+table-GhV-oeb-page-3-7-columns-open.png
+table-GhV-oeb-page-3-7-columns.png
+table-internallinks-1-5-columns-open.png
+table-internallinks-1-5-columns.png
+table-internallinks-2-3-columns.png
+table-internallinks-3-3-columns-open.png
+table-internallinks-3-3-columns.png
+table-jlreq-in-english-1-6-columns-open.png
+table-jlreq-in-english-1-6-columns.png
+table-jlreq-in-english-2-4-columns-open.png
+table-jlreq-in-english-2-4-columns.png
+table-jlreq-in-english-3-4-columns-open.png
+table-jlreq-in-english-3-4-columns.png
+table-jlreq-in-japanese-1-6-columns-open.png
+table-jlreq-in-japanese-1-6-columns.png
+table-jlreq-in-japanese-2-5-columns-open.png
+table-jlreq-in-japanese-2-5-columns.png
+table-jlreq-in-japanese-3-5-columns-open.png
+table-jlreq-in-japanese-3-5-columns.png
+table-open.png
+table-reading-size.png
+theme-auto-night.png
+theme-dark.png
+theme-light.png
+time-left.png
+tour-childrens-literature-heading.png
+tour-childrens-literature-list.png
+tour-childrens-literature-picture.png
+tour-childrens-literature-small-caps.png
+tour-childrens-literature-start.png
+tour-GhV-oeb-page-heading.png
+tour-GhV-oeb-page-inline-picture.png
+tour-GhV-oeb-page-picture.png
+tour-GhV-oeb-page-small-caps.png
+tour-GhV-oeb-page-start.png
+tour-GhV-oeb-page-superscript.png
+tour-GhV-oeb-page-table.png
+tour-internallinks-heading.png
+tour-internallinks-list.png
+tour-internallinks-note.png
+tour-internallinks-picture.png
+tour-internallinks-preformatted.png
+tour-internallinks-quote.png
+tour-internallinks-start.png
+tour-internallinks-superscript.png
+tour-internallinks-table.png
+tour-linear-algebra-heading.png
+tour-linear-algebra-list.png
+tour-linear-algebra-math.png
+tour-linear-algebra-start.png
+tour-pg1342-heading.png
+tour-pg1342-inline-picture.png
+tour-pg1342-list.png
+tour-pg1342-ornament.png
+tour-pg1342-picture.png
+tour-pg1342-quote.png
+tour-pg1342-small-caps.png
+tour-pg1342-start.png
+tour-pg1342-table.png
+tour-pg2701-heading.png
+tour-pg2701-list.png
+tour-pg2701-ornament.png
+tour-pg2701-picture.png
+tour-pg2701-preformatted.png
+tour-pg2701-quote.png
+tour-pg2701-start.png
+tour-pg2701-table.png
+tour-regime-anticancer-arabic-heading.png
+tour-regime-anticancer-arabic-note.png
+tour-regime-anticancer-arabic-ornament.png
+tour-regime-anticancer-arabic-picture.png
+tour-regime-anticancer-arabic-start.png
+tour-wasteland-heading.png
+tour-wasteland-note.png
+tour-wasteland-quote.png
+tour-wasteland-start.png
+tour-WCAG-heading.png
+tour-WCAG-list.png
+tour-WCAG-picture.png
+tour-WCAG-quote.png
+tour-WCAG-start.png
+tour-WCAG-table.png
+e2e exit 0
