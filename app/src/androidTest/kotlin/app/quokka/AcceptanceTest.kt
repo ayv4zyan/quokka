@@ -524,6 +524,8 @@ class AcceptanceTest {
         val top = checkNotNull(onMain { view.lineTopOf(stream.position(landed.start.index, landed.start.offset)) })
         assertTrue("The match isn't on screen: its line is at $top", top in Device.readingTop(view) until ui.displayHeight / 2)
         shot("f14-landed")
+        // Wait for the search sheet's keyboard to finish hiding so back reaches the reader, not the IME.
+        waitFor { onMain { view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != true }.takeIf { it } }
         ui.pressBack()
         assertEquals(before, settled(view))
     }
