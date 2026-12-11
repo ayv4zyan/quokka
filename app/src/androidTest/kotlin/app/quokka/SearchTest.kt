@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.SystemClock
 import android.util.Log
+import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
@@ -195,6 +196,8 @@ class SearchTest {
         assertNotNull("The reference isn't on screen", onMain { view.centerOf(ref.at) })
         screenshot("search-note")
 
+        // The search sheet's keyboard finishes hiding first, so back reaches the note, not the keyboard.
+        waitFor { onMain { view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != true }.takeIf { it } }
         ui.pressBack()
         Noting.sheetGone()
         ui.pressBack()

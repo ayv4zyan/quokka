@@ -1,6 +1,8 @@
 package app.quokka
 
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
@@ -14,7 +16,6 @@ import app.quokka.Selecting.selectedText
 import app.quokka.engine.model.Paragraph
 import app.quokka.engine.position.ReadingStream
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -54,11 +55,18 @@ class SelectionTest {
         Selecting.assertClearOfSelection(view, bar, saw.at(saw.start))
         screenshot("select-sentence")
 
-        // A long-press on an icon names it, above the finger, and does nothing else.
+        // A long-press on an icon names it, above the finger, and does nothing else. The name shows
+        // for a moment, so it is looked for while the finger is still down.
         val kept = app.highlights.inBook(app.library.lastOpened()!!.id).size
-        bar.findObject(By.res("action-highlight")).longClick()
-        assertNotNull("The icon wasn't named", ui.wait(Until.findObject(By.text("Highlight")), 3_000))
-        screenshot("select-tooltip")
+        val icon = bar.findObject(By.res("action-highlight")).visibleBounds
+        val down = SystemClock.uptimeMillis()
+        finger(down, MotionEvent.ACTION_DOWN, icon.exactCenterX(), icon.exactCenterY())
+        try {
+            assertTrue("The icon wasn't named", ui.wait(Until.hasObject(By.text("Highlight")), 3_000))
+            screenshot("select-tooltip")
+        } finally {
+            finger(down, MotionEvent.ACTION_UP, icon.exactCenterX(), icon.exactCenterY())
+        }
         assertEquals(selected, selectedText(view))
         assertEquals("Highlighted by a long-press", kept, app.highlights.inBook(app.library.lastOpened()!!.id).size)
         ui.wait(Until.gone(By.text("Highlight")), 5_000)
@@ -123,5 +131,22 @@ class SelectionTest {
         Selecting.barGone()
         SystemClock.sleep(200)
         assertNull(onMain { view.selected })
+    }
+
+    /** A finger touching the screen, as the system reports one: Material's tooltips answer a finger's long-press, not an unknown pointer's. */
+    private fun finger(downTime: Long, action: Int, x: Float, y: Float) {
+        val pointer = MotionEvent.PointerProperties().apply {
+            id = 0
+            toolType = MotionEvent.TOOL_TYPE_FINGER
+        }
+        val coords = MotionEvent.PointerCoords().apply {
+            this.x = x
+            this.y = y
+            pressure = 1f
+            size = 1f
+        }
+        val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, 1, arrayOf(pointer), arrayOf(coords), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        check(Device.instrumentation.uiAutomation.injectInputEvent(event, true)) { "The system refused a touch at ($x, $y)" }
+        event.recycle()
     }
 }
