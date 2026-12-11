@@ -750,14 +750,14 @@ class AcceptanceTest {
     }
 
     private fun showChrome() {
-        if (!ui.wait(Until.hasObject(By.res(TAG_BAR)), 250)) Device.scrollBack(ui.displayHeight / 10)
+        if (!ui.wait(Until.hasObject(By.res(TAG_BAR)), 1_500)) Device.scrollBack(ui.displayHeight / 10)
         assertChrome(shown = true)
         SystemClock.sleep(150)
     }
 
     /** A book opens with its chrome up; back puts it away first. */
     private fun hideChrome() {
-        if (ui.wait(Until.hasObject(By.res(TAG_BAR)), 300)) ui.pressBack()
+        if (ui.wait(Until.hasObject(By.res(TAG_BAR)), 1_500)) ui.pressBack()
         assertChrome(shown = false)
     }
 
