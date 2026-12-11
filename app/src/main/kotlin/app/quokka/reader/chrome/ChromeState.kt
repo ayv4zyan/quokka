@@ -1,5 +1,8 @@
 package app.quokka.reader.chrome
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -12,20 +15,49 @@ import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
 import app.quokka.engine.text.TextStats
 import app.quokka.reader.ReaderView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * The chrome around the text: whether it shows, what it says about the reader's place, and the
- * scrubber's drag. It follows the [reader] view through its listener. Main thread.
+ * The chrome around the text: whether it shows, how much of it is on screen, what it says about
+ * the reader's place, and the scrubber's drag. It follows the [reader] view through its listener,
+ * and moves in [scope], the composition's. Main thread.
  */
 @Stable
-class ChromeState(private val progress: Progress, density: Float) {
-    private val visibility = ChromeVisibility(showAfter = (SHOW_AFTER_DP * density).roundToInt(), hideAfter = (HIDE_AFTER_DP * density).roundToInt())
+class ChromeState(private val progress: Progress, density: Float, private val scope: CoroutineScope) {
+    private val visibility = ChromeVisibility(showAfter = (SHOW_AFTER_DP * density).roundToInt(), hideAfter = (HIDE_AFTER_DP * density).roundToInt()).apply {
+        range = (RANGE_DP * density).roundToInt()
+        // Nothing shows until the book is laid out; then the chrome comes in.
+        revealed = 0f
+    }
 
     var reader: ReaderView? = null
 
+    /** Where the chrome comes to rest: shown or hidden. */
     var shown by mutableStateOf(visibility.shown)
         private set
+
+    /**
+     * How much of the chrome is on screen, from 0, hidden, to 1, shown. It follows the reader's
+     * scroll pixel for pixel, and moves on by itself to where [shown] says once the scroll stops.
+     */
+    var revealed by mutableFloatStateOf(visibility.revealed)
+        private set
+
+    /**
+     * How much of the status bar shows. A book opens with it shown, so it stays while the rest of
+     * the chrome first comes in, and follows the chrome from then on.
+     */
+    val statusBar get() = if (arrived) revealed else 1f
+
+    /** Whether the chrome has come in once since the book opened, or the reader scrolled before it had. */
+    private var arrived by mutableStateOf(false)
+
+    /** The chrome moving by itself to rest, at [settlingTo]. */
+    private var settling: Job? = null
+    private var settlingTo = 1f
 
     /** Whether the reader's place is known: the book has been laid out. The chrome waits for it rather than show a wrong place. */
     var ready by mutableStateOf(false)
@@ -60,7 +92,8 @@ class ChromeState(private val progress: Progress, density: Float) {
     var pinned = false
         set(value) {
             field = value
-            show()
+            sync()
+            settle()
         }
 
     /** Whether back hides the chrome: it shows and isn't [pinned]. */
@@ -79,27 +112,62 @@ class ChromeState(private val progress: Progress, density: Float) {
     private var scrubFrom: Place? = null
     private var scrubJumped = false
 
+    /** The reader's finger or fling moved the text: the chrome slides with it, taking over from any move of its own. */
     fun scrolled(requested: Int, moved: Int) {
+        settling?.cancel()
+        arrived = true
         visibility.scrolled(requested, moved)
-        show()
+        if (pinned) visibility.revealed = 1f
+        revealed = visibility.revealed
+        sync()
     }
+
+    /** The reader's scroll stopped: the chrome moves on to rest from wherever the scroll left it. */
+    fun scrollEnded() = settle()
 
     fun tapped() {
         visibility.tapped()
-        show()
+        sync()
+        settle()
     }
 
     fun hide() {
         visibility.hide()
-        show()
+        sync()
+        settle()
     }
 
-    private fun show() {
+    /** The bar, the part of the chrome that moves farthest, is [height] pixels tall: scrolling that far slides it all the way. */
+    fun barMeasured(height: Int) {
+        visibility.range = height
+    }
+
+    /** Whether any of the chrome can be seen, or is coming. */
+    private val onScreen get() = shown || revealed > 0f
+
+    private fun sync() {
         val visible = visibility.shown || pinned
         if (visible && !shown) backProgress = 0f
         shown = visible
         if (!shown) reader?.coveredBottom = 0
-        if (shown && stale) moved()
+        if (onScreen && stale) moved()
+    }
+
+    /** Moves the chrome from where it is to where [shown] says, unless the book isn't laid out yet. */
+    private fun settle() {
+        if (!ready) return
+        val target = if (shown) 1f else 0f
+        if (settling?.isActive == true && settlingTo == target) return
+        settling?.cancel()
+        if (revealed == target) return
+        settlingTo = target
+        settling = scope.launch {
+            animate(revealed, target, animationSpec = SETTLE) { value, _ ->
+                visibility.revealed = value
+                revealed = value
+            }
+            arrived = true
+        }
     }
 
     /** The bar's top is at row [top] of the window: TalkBack keeps what it reads above it. */
@@ -113,7 +181,7 @@ class ChromeState(private val progress: Progress, density: Float) {
      * chrome waits until it shows. While a drag lasts, the handle follows the finger instead.
      */
     fun moved() {
-        if (!shown && scrubbing < 0) {
+        if (!onScreen && scrubbing < 0) {
             stale = true
             return
         }
@@ -126,7 +194,10 @@ class ChromeState(private val progress: Progress, density: Float) {
         minutesLeft = TextStats.minutes(place.wordsLeft)
         finished = shown.finished
         if (scrubbing < 0) handle = place.handle
-        ready = true
+        if (!ready) {
+            ready = true
+            settle()
+        }
     }
 
     fun startScrub() {
@@ -167,5 +238,11 @@ class ChromeState(private val progress: Progress, density: Float) {
 
         /** Scrolling on this far hides it. */
         const val HIDE_AFTER_DP = 16
+
+        /** How far the chrome slides until the bar is measured: about the bar's height on a phone with gesture navigation. */
+        const val RANGE_DP = 108
+
+        /** Coming to rest decelerates without a bounce, and takes longer the farther it has to go. */
+        val SETTLE = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
     }
 }

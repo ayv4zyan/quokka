@@ -96,6 +96,9 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
          */
         fun onScrolled(requested: Int, moved: Int)
 
+        /** The reader's scroll came to rest: the finger lifted without a fling, or the fling ran out. */
+        fun onScrollEnded()
+
         /** A tap on text that isn't a link, a note or a picture. */
         fun onTextTapped()
 
@@ -695,7 +698,10 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     }
 
     private fun stepFling() {
-        if (!scroller.computeScrollOffset()) return
+        if (!scroller.computeScrollOffset()) {
+            listener?.onScrollEnded()
+            return
+        }
         val dy = scroller.currY - flingY
         flingY = scroller.currY
         val used = scrollByReader(dy)
@@ -705,14 +711,21 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
             if (dy > 0) bottomEdge.onAbsorb(velocity) else topEdge.onAbsorb(velocity)
             scroller.abortAnimation()
             postInvalidateOnAnimation()
+            listener?.onScrollEnded()
             return
         }
         postOnAnimation(flingStep)
     }
 
-    private fun stopFling() {
+    /**
+     * Stops a fling. Unless a finger [caught] it, and so carries the scroll on, the scroll has come
+     * to rest.
+     */
+    private fun stopFling(caught: Boolean = false) {
+        val flinging = !scroller.isFinished
         scroller.forceFinished(true)
         removeCallbacks(flingStep)
+        if (flinging && !caught) listener?.onScrollEnded()
     }
 
     /** A finger exploring the page with TalkBack on. */
@@ -736,7 +749,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
             MotionEvent.ACTION_DOWN -> {
                 gestureStoppedFling = !scroller.isFinished
                 gestureScaled = false
-                stopFling()
+                stopFling(caught = true)
                 activePointer = event.getPointerId(0)
                 lastY = event.y
                 // A finger on a stretched edge catches it, like any Android list.
@@ -794,6 +807,8 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     }
 
     private fun endGesture() {
+        // Without a fling to carry it on, the scroll stops with the finger.
+        if (activePointer != MotionEvent.INVALID_POINTER_ID && scroller.isFinished) listener?.onScrollEnded()
         dragging = false
         activePointer = MotionEvent.INVALID_POINTER_ID
         topEdge.onRelease()

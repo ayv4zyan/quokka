@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -54,6 +54,7 @@ import app.quokka.reader.access.touchExplorationEnabled
 import app.quokka.reader.chrome.ChromeState
 import app.quokka.reader.chrome.Progress
 import app.quokka.reader.chrome.ReaderChrome
+import app.quokka.reader.chrome.StatusBarMotion
 import app.quokka.reader.highlights.BookHighlights
 import app.quokka.reader.highlights.HighlightsButton
 import app.quokka.reader.highlights.HighlightsSheet
@@ -91,7 +92,8 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     val face by app.style.face.collectAsState()
     val fonts = remember(face) { app.fonts.of(face) }
     val density = LocalDensity.current.density
-    val chrome = remember { ChromeState(Progress(book.stream, book.words, book.contents), density) }
+    val chromeScope = rememberCoroutineScope()
+    val chrome = remember { ChromeState(Progress(book.stream, book.words, book.contents), density, chromeScope) }
     var view by remember { mutableStateOf<ReaderView?>(null) }
     var jumpedAway by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf<SelectionState>(SelectionState.None) }
@@ -108,7 +110,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
 
     val exploring = touchExplorationEnabled()
     LaunchedEffect(exploring) { chrome.pinned = exploring }
-    SystemBars(shown = chrome.shown)
+    SystemBars(chrome)
     // The book's lines are laid out: what starting the app, or opening a book, waited for.
     ReportDrawnWhen { chrome.ready }
     // Back undoes a jump first, then hides the chrome, then leaves the book: the handler added last runs first.
@@ -317,6 +319,8 @@ private fun ReaderSurface(
 
                     override fun onScrolled(requested: Int, moved: Int) = chrome.scrolled(requested, moved)
 
+                    override fun onScrollEnded() = chrome.scrollEnded()
+
                     override fun onMoved() = chrome.moved()
 
                     override fun onFinished() = viewModel.finished(book)
@@ -340,24 +344,23 @@ private fun ReaderSurface(
 }
 
 /**
- * The status bar comes and goes with the chrome; a swipe down from the top shows it for a moment.
- * The navigation bar stays, a thin handle over the text, so leaving the book is always one swipe.
+ * The status bar comes and goes with the chrome, sliding as it slides; a swipe down from the top
+ * shows it for a moment. The navigation bar stays, a thin handle over the text, so leaving the
+ * book is always one swipe.
  */
 @Composable
-private fun SystemBars(shown: Boolean) {
+private fun SystemBars(chrome: ChromeState) {
     val window = LocalActivity.current?.window ?: return
     val view = LocalView.current
-    val controller = remember(window, view) {
-        WindowCompat.getInsetsController(window, view).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+    val motion = remember(window, view) {
+        StatusBarMotion(
+            WindowCompat.getInsetsController(window, view).apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            },
+        )
     }
-    LaunchedEffect(controller, shown) {
-        if (shown) controller.show(WindowInsetsCompat.Type.statusBars()) else controller.hide(WindowInsetsCompat.Type.statusBars())
-    }
-    DisposableEffect(controller) {
-        onDispose { controller.show(WindowInsetsCompat.Type.statusBars()) }
-    }
+    LaunchedEffect(motion) { snapshotFlow { chrome.statusBar }.collect(motion::follow) }
+    DisposableEffect(motion) { onDispose(motion::release) }
 }
 
 /** Back hides open chrome, and the bar follows the back gesture down until the reader lets go or changes their mind. */

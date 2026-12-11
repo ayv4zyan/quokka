@@ -1,16 +1,11 @@
 package app.quokka.reader.chrome
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -55,6 +50,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -77,7 +73,8 @@ import kotlin.math.roundToInt
 
 /**
  * Everything around the text: the bottom bar in the thumb zone and the scrubber on the right
- * edge. Both come and go together with the system bars, and never move the text.
+ * edge. Both come and go together with the status bar, sliding with the reader's scroll, and
+ * never move the text.
  *
  * [actions] are the feature buttons at the right of the bar, one per feature.
  */
@@ -89,27 +86,35 @@ fun ReaderChrome(
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    // Out of sight, the chrome leaves the screen entirely, so neither touch nor TalkBack finds it.
+    // How far it is in is read only while drawing, so sliding it never composes it again.
+    val onScreen by remember(state) { derivedStateOf { state.revealed > 0f } }
+    val scrubbing = state.scrubbing >= 0
     // Tags double as resource ids, so UI Automator finds the chrome the way it finds views.
     Box(modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
-        AnimatedVisibility(
-            visible = state.shown && state.ready,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .graphicsLayer { translationY = state.backProgress * size.height * BACK_SHIFT },
-            enter = slideInVertically(tween(ENTER_MS, easing = EmphasizedDecelerate)) { it } + fadeIn(tween(ENTER_MS / 2)),
-            exit = slideOutVertically(tween(EXIT_MS, easing = EmphasizedAccelerate)) { it } + fadeOut(tween(EXIT_MS)),
-        ) {
-            BottomBar(state, page, onLibrary, actions)
+        if (onScreen) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { state.barMeasured(it.height) }
+                    .graphicsLayer { translationY = ((1f - state.revealed) + state.backProgress * BACK_SHIFT) * size.height },
+            ) {
+                BottomBar(state, page, onLibrary, actions)
+            }
         }
-        AnimatedVisibility(
-            visible = (state.shown && state.ready) || state.scrubbing >= 0,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = 1f - state.backProgress * BACK_FADE },
-            enter = slideInHorizontally(tween(ENTER_MS, easing = EmphasizedDecelerate)) { it / 2 } + fadeIn(tween(ENTER_MS / 2)),
-            exit = slideOutHorizontally(tween(EXIT_MS, easing = EmphasizedAccelerate)) { it / 2 } + fadeOut(tween(EXIT_MS)),
-        ) {
-            Scrubber(state)
+        if (onScreen || scrubbing) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        // A drag on the handle holds the scrubber in, whatever the rest of the chrome does.
+                        val revealed = if (state.scrubbing >= 0) 1f else state.revealed
+                        translationX = (1f - revealed) * SCRUBBER_SHIFT.toPx()
+                        alpha = revealed * (1f - state.backProgress * BACK_FADE)
+                    },
+            ) {
+                Scrubber(state)
+            }
         }
     }
 }
@@ -205,7 +210,7 @@ private fun Scrubber(state: ChromeState) {
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AnimatedVisibility(dragging, enter = fadeIn(tween(EXIT_MS)) + scaleIn(initialScale = 0.85f), exit = fadeOut(tween(EXIT_MS)) + scaleOut(targetScale = 0.85f)) {
+            AnimatedVisibility(dragging, enter = fadeIn(tween(BUBBLE_MS)) + scaleIn(initialScale = 0.85f), exit = fadeOut(tween(BUBBLE_MS)) + scaleOut(targetScale = 0.85f)) {
                 // Keeps the last title while it fades out.
                 val title = remember { mutableStateOf("") }
                 if (dragging) title.value = state.sections[state.scrubbing].label
@@ -281,11 +286,10 @@ private fun Scrubber(state: ChromeState) {
     }
 }
 
-// Material 3 emphasized motion: things arrive decelerating and leave accelerating.
-private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
-private val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
-private const val ENTER_MS = 350
-private const val EXIT_MS = 200
+private const val BUBBLE_MS = 200
+
+/** How far the scrubber slides toward the edge as it goes, fading: its handle leaves the screen. */
+private val SCRUBBER_SHIFT = 24.dp
 
 /** How far a back gesture moves the bar down, as a share of its height, and fades the handle, before it lets go. */
 private const val BACK_SHIFT = 0.35f

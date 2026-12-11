@@ -48,6 +48,38 @@ class ChromeTest {
     }
 
     @Test
+    fun theChromeAndTheStatusBarFollowTheFingerAndComeToRestWhenItLifts() {
+        openAt(Position(8, 2))
+        val restingTop = ui.findObject(By.res(TAG_BAR)).visibleBounds.top
+        val restingClock = statusBarClockBottom(below = statusBarHeight() * 2 / 3)
+        assertTrue("No clock in the status bar", restingClock > 0)
+        val dp = ui.displayWidth / 411f
+        val x = ui.displayWidth / 2f
+        val fromY = ui.displayHeight / 2f
+
+        // Reading on: the finger pushes the text up a little and holds it there.
+        holdDrag(x, fromY, fromY - 48 * dp) {
+            val pushedTop = ui.findObject(By.res(TAG_BAR)).visibleBounds.top
+            assertTrue("The bar didn't slide with the text: at $pushedTop from $restingTop", pushedTop > restingTop + 16 * dp)
+            assertTrue("The bar left the screen with the finger still down", pushedTop < ui.displayHeight)
+            // The window's insets report only where the status bar comes to rest, so its clock shows where it is.
+            val clock = statusBarClockBottom(below = restingClock)
+            assertTrue("The status bar didn't slide with the bar: its clock ends at row $clock, at rest $restingClock", clock in 1 until restingClock - (8 * dp).toInt())
+            screenshot("chrome-following")
+        }
+        // Let go, and the chrome moves on to hidden by itself.
+        assertChrome(shown = false)
+
+        // Looking back a line: the bar starts to come, then goes away again once the finger lifts.
+        holdDrag(x, fromY, fromY + 40 * dp) {
+            val peekingTop = ui.findObject(By.res(TAG_BAR))?.visibleBounds?.top
+            assertNotNull("The bar didn't start to come back", peekingTop)
+            assertTrue("The bar came all the way back for a line of rereading", peekingTop!! > restingTop)
+        }
+        assertChrome(shown = false)
+    }
+
+    @Test
     fun aTapOnTheTextTogglesTheChrome() {
         openAt(Position(8, 2))
         ui.click(ui.displayWidth / 2, ui.displayHeight / 2)
@@ -218,6 +250,45 @@ class ChromeTest {
         assertTrue("The chrome should be ${if (shown) "shown" else "hidden"}", bar)
         // The system bars follow the chrome.
         assertEquals(shown, waitFor { Device.statusBarVisible().takeIf { it == shown } })
+    }
+
+    /** Puts a finger down at ([x], [fromY]) and drags it to [toY], where it is [held] before it lifts. */
+    private fun holdDrag(x: Float, fromY: Float, toY: Float, held: () -> Unit) {
+        val downTime = SystemClock.uptimeMillis()
+        Device.touch(downTime, MotionEvent.ACTION_DOWN, x, fromY)
+        try {
+            for (step in 1..20) {
+                Device.touch(downTime, MotionEvent.ACTION_MOVE, x, fromY + (toY - fromY) * step / 20)
+                SystemClock.sleep(16)
+            }
+            // The frames after the last move draw.
+            SystemClock.sleep(300)
+            held()
+        } finally {
+            Device.touch(downTime, MotionEvent.ACTION_UP, x, toY)
+        }
+    }
+
+    /** How tall the status bar is when it shows. */
+    private fun statusBarHeight(): Int = Device.activity().let { activity ->
+        onMain { activity.window.decorView.rootWindowInsets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.statusBars()).top }
+    }
+
+    /**
+     * The row below the lowest dark pixel of the status bar's clock, at its top left, looking only
+     * above row [below], or 0 when it is out of sight. Text scrolling under the status bar shows
+     * through only at the bottom of it, where the page fades in.
+     */
+    private fun statusBarClockBottom(below: Int): Int {
+        val shot = Device.pixels()
+        val left = ui.displayWidth / 16
+        for (y in below - 1 downTo 0) {
+            for (x in left until left + ui.displayWidth / 8) {
+                val pixel = shot.getPixel(x, y)
+                if (android.graphics.Color.red(pixel) + android.graphics.Color.green(pixel) + android.graphics.Color.blue(pixel) < 3 * 128) return y + 1
+            }
+        }
+        return 0
     }
 
     private fun minutesLeft(): Int {
