@@ -172,10 +172,11 @@ class SearchTest {
 
         // Read the landed mark as soon as the passage attaches so slower software rendering can't
         // outlive its 1.5s hold timer while UI Automator waits for sheet bounds to settle.
+        val activity = Device.activity()
         val (passage, landed) = checkNotNull(
             waitFor(10_000) {
                 onMain {
-                    val found = Device.activity().findViewById<app.quokka.reader.notes.PassageView>(R.id.note)
+                    val found = activity.findViewById<app.quokka.reader.notes.PassageView>(R.id.note)
                     val mark = found?.landedMatch
                     if (found != null && mark != null) found to mark else null
                 }

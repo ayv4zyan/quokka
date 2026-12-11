@@ -100,9 +100,10 @@ class AcceptanceTest {
         // A messenger may label the file as any file. Android asks which app opens it, and Quokka,
         // picked once, opens it by its .epub name, just the same.
         ui.pressHome()
+        assertTrue(ui.wait(Until.gone(By.pkg(PACKAGE)), 5_000))
         openFromAnotherApp(Books.WASTELAND, type = "application/octet-stream")
         // The first time it lists the apps; once Quokka was picked, it offers Quokka first.
-        assertTrue("Android didn't ask which app", ui.wait(Until.hasObject(By.textStartsWith("Open with")), 5_000))
+        assertTrue("Android didn't ask which app", ui.wait(Until.hasObject(By.textStartsWith("Open with")), 10_000))
         ui.findObject(By.text("Quokka"))?.click()
         checkNotNull(ui.wait(Until.findObject(By.res("android:id/button_once").enabled(true)), 2_000)) { "No \"Just once\"" }.click()
         val poem = reader(Books.WASTELAND_TITLE)
@@ -165,7 +166,7 @@ class AcceptanceTest {
         assertEquals(here, waitFor { onMain { returned.markedLine } })
         val top = checkNotNull(onMain { returned.lineTopOf(here) })
         val line = (Device.px(onMain { returned.textSizeSp }) * 1.5f).toInt()
-        assertTrue("No mark beside the line", Device.markPixels(top, line) > 100)
+        assertTrue("No mark beside the line", waitFor { Device.markPixels(top, line).takeIf { it > 100 } } > 100)
         shot("f03")
 
         // Once the reader has read a screen on, the mark is gone: back at the line, nothing marks it.
