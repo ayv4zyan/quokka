@@ -104,8 +104,10 @@ class AcceptanceTest {
         openFromAnotherApp(Books.WASTELAND, type = "application/octet-stream")
         // The first time it lists the apps; once Quokka was picked, it offers Quokka first.
         assertTrue("Android didn't ask which app", ui.wait(Until.hasObject(By.textStartsWith("Open with")), 10_000))
-        ui.findObject(By.text("Quokka"))?.click()
-        checkNotNull(ui.wait(Until.findObject(By.res("android:id/button_once").enabled(true)), 2_000)) { "No \"Just once\"" }.click()
+        if (!ui.hasObject(By.res("android:id/button_once").enabled(true))) {
+            checkNotNull(ui.wait(Until.findObject(By.text("Quokka")), 5_000)) { "Quokka isn't in \"Open with\"" }.click()
+        }
+        checkNotNull(ui.wait(Until.findObject(By.res("android:id/button_once").enabled(true)), 5_000)) { "No \"Just once\"" }.click()
         val poem = reader(Books.WASTELAND_TITLE)
         assertTextShown(poem)
         shot("f01-messenger")

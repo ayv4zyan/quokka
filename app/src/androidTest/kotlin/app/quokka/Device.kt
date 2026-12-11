@@ -336,7 +336,7 @@ object Device {
     fun scrollBack(pixels: Int) {
         val x = ui.displayWidth / 2
         val y = ui.displayHeight / 3
-        ui.swipe(x, y, x, y + pixels, 20)
+        ui.swipe(x, y, x, y + pixels, 40)
     }
 
     /** One finger's [action] at ([x], [y]), through the system's input pipeline, in the gesture that went down at [downTime]. */
