@@ -70,6 +70,7 @@ import app.quokka.reader.search.SearchButton
 import app.quokka.reader.search.SearchSheet
 import app.quokka.reader.search.SearchState
 import app.quokka.reader.selection.Mark
+import app.quokka.reader.selection.SelectionAnchor
 import app.quokka.reader.selection.SelectionSheet
 import app.quokka.reader.selection.SelectionState
 import app.quokka.reader.selection.TextApps
@@ -98,9 +99,11 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     var view by remember { mutableStateOf<ReaderView?>(null) }
     var jumpedAway by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf<SelectionState>(SelectionState.None) }
+    var anchor by remember { mutableStateOf<SelectionAnchor?>(null) }
     val notes = remember(book) { Notes() }
     var noteView by remember { mutableStateOf<PassageView?>(null) }
     var noteSelection by remember { mutableStateOf<SelectionState>(SelectionState.None) }
+    var noteAnchor by remember { mutableStateOf<SelectionAnchor?>(null) }
     // One selection at a time: in the text or in a note. A note's can't be highlighted.
     val inNote = noteSelection != SelectionState.None
     var viewed by remember { mutableStateOf<OpenPicture?>(null) }
@@ -133,6 +136,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
 
     SelectionSheet(
         selection = if (inNote) noteSelection else selection,
+        anchor = if (inNote) noteAnchor else anchor,
         book = book,
         // The view gets the new highlights in the same frame the selection clears, so the text never flashes.
         onHighlight = if (inNote) {
@@ -148,7 +152,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
             view?.showHighlights(highlights.placed.value.marks())
         },
         onDone = { if (inNote) noteView?.clearSelection() else view?.clearSelection() },
-        onSheetTop = { if (inNote) noteView?.keepSelectionAbove(it) else view?.keepSelectionAbove(it) },
+        onSheetTop = { top, above -> if (inNote) noteView?.keepSelectionAbove(top, above) else view?.keepSelectionAbove(top, above) },
     ) {
         NoteSheet(
             notes = notes,
@@ -175,6 +179,10 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
                     noteSelection = state
                     if (state != SelectionState.None) view?.clearSelection()
                 }
+
+                override fun onSelectionAnchor(anchor: SelectionAnchor?) {
+                    noteAnchor = anchor
+                }
             },
             onView = { noteView = it },
             onViewReleased = { if (noteView === it) noteView = null },
@@ -197,6 +205,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
                         selection = it
                         if (it != SelectionState.None) noteView?.clearSelection()
                     },
+                    onSelectionAnchor = { anchor = it },
                     onExcerpt = notes::open,
                     onPicture = { viewed = it },
                     // A tap on the text closes an open note; otherwise it shows or hides the chrome.
@@ -294,6 +303,7 @@ private fun ReaderSurface(
     onView: (ReaderView) -> Unit,
     onJumpedAway: (Boolean) -> Unit,
     onSelection: (SelectionState) -> Unit,
+    onSelectionAnchor: (SelectionAnchor?) -> Unit,
     onExcerpt: (Excerpt) -> Unit,
     onPicture: (OpenPicture) -> Unit,
     onTextTapped: () -> Unit,
@@ -315,6 +325,8 @@ private fun ReaderSurface(
                     override fun onPicture(open: OpenPicture) = onPicture(open)
 
                     override fun onSelection(state: SelectionState) = onSelection(state)
+
+                    override fun onSelectionAnchor(anchor: SelectionAnchor?) = onSelectionAnchor(anchor)
 
                     override fun onTextSizeChanged(sizeSp: Float) {
                         app.style.textSizeSp = sizeSp

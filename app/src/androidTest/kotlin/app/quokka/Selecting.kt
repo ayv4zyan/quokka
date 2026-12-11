@@ -48,22 +48,66 @@ object Selecting {
         error("No \"$word\" with a short sentence after it in ${book.metadata.title}")
     }
 
-    /** Puts [found]'s paragraph at the top and long-presses the middle of its word. Returns the sheet. */
+    /** Puts [found]'s paragraph at the top and long-presses the middle of its word. Returns the action bar. */
     fun longPress(view: ReaderView, found: Found): UiObject2 {
         onMain { view.jumpTo(Position(found.chapter, found.block)) }
         settled(view)
         val middle = checkNotNull(onMain { view.centerOf(found.at((found.start + found.end) / 2)) }) { "The word isn't on screen" }
         Device.longPress(middle.x, middle.y)
-        return sheet()
+        return bar()
     }
 
-    /** Drags the selection's end handle from the end of [found]'s word to the end of its sentence. Returns the sheet. */
+    /** Drags the selection's end handle from the end of [found]'s word to the end of its sentence. Returns the action bar. */
     fun dragToSentenceEnd(view: ReaderView, found: Found, held: () -> Unit = {}): UiObject2 {
         val handle = checkNotNull(onMain { view.selectionHandles().second }) { "No end handle on screen" }
         val from = checkNotNull(onMain { view.centerOf(found.at(found.end - 1)) })
         val to = checkNotNull(onMain { view.centerOf(found.at(found.stop - 1)) })
         Device.drag(handle, PointF(handle.x + to.x - from.x, handle.y + to.y - from.y), held)
-        return sheet()
+        return bar()
+    }
+
+    /**
+     * Waits for the action bar to show by the selection and hold still. For a word it comes once the
+     * definition has risen, which the first selection after a fresh start on a slow emulator takes a
+     * while to look up.
+     */
+    fun bar(): UiObject2 {
+        val deadline = SystemClock.uptimeMillis() + 15_000
+        var last: Rect? = null
+        while (SystemClock.uptimeMillis() < deadline) {
+            val bar = ui.findObject(By.res("selection-actions"))
+            val bounds = bar?.let(::boundsOrNull)
+            if (bounds != null && !bounds.isEmpty) {
+                if (bounds == last) return bar
+                last = bounds
+            }
+            SystemClock.sleep(150)
+        }
+        val sheet = ui.findObject(By.res("selection-sheet"))?.let(::boundsOrNull)
+        error("The action bar never held still by the selection: last at $last, the sheet at $sheet")
+    }
+
+    /** Waits until the action bar has faded away. */
+    fun barGone() {
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            val bar = ui.findObject(By.res("selection-actions")) ?: return
+            if (boundsOrNull(bar)?.isEmpty == true) return
+            SystemClock.sleep(100)
+        }
+        error("The action bar stayed")
+    }
+
+    /**
+     * Checks [bar] leaves the selection in sight: it is above the line holding the selection's
+     * start, at [start], or below the end handle. Returns whether it is above.
+     */
+    fun assertClearOfSelection(view: ReaderView, bar: UiObject2, start: Position): Boolean {
+        val top = checkNotNull(onMain { view.lineTopOf(start) })
+        val handle = checkNotNull(onMain { view.selectionHandles().second }) { "No end handle on screen" }
+        val bounds = bar.visibleBounds
+        assertTrue("The bar ($bounds) covers the selection, from $top to ${handle.y}", bounds.bottom <= top || bounds.top >= handle.y)
+        return bounds.bottom <= top
     }
 
     /** Waits for the selection sheet to be up and still. A hidden sheet keeps its last content below the screen. */
@@ -82,12 +126,14 @@ object Selecting {
         error("The selection sheet never came up")
     }
 
-    private fun shown(bounds: Rect) = !bounds.isEmpty && bounds.top < ui.displayHeight * 9 / 10
+    /** A sheet holding only a line saying the dictionary lacks a word is low, but its top is in sight; a hidden one is below the screen. */
+    private fun shown(bounds: Rect) = !bounds.isEmpty && bounds.top < ui.displayHeight * 19 / 20
 
-    /** The sheet's actions, left to right. */
-    fun actions(sheet: UiObject2): List<String> = sheet.findObjects(By.res(Pattern.compile("action-.*")))
+    /** The bar's actions, left to right, without the more button. */
+    fun actions(bar: UiObject2): List<String> = bar.findObjects(By.res(Pattern.compile("action-.*")))
         .sortedBy { it.visibleBounds.left }
         .map { it.resourceName.removePrefix("action-") }
+        .filter { it != "more" }
 
     fun selectedText(view: ReaderView): String? = onMain { view.selected?.let { ReadingStream(view.book!!).text(it) } }
 

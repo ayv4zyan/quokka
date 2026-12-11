@@ -30,6 +30,7 @@
     <string name="action_copy">Copy</string>
     <string name="action_share">Share</string>
     <string name="action_translate">Translate</string>
+    <string name="action_more">More</string>
     <string name="no_definition">“%1$s” isn’t in the dictionary.</string>
     <string name="more_meanings">More meanings</string>
     <string name="fewer_meanings">Fewer meanings</string>

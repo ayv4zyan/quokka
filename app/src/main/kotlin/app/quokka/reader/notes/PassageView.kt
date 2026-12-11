@@ -29,6 +29,7 @@ import app.quokka.reader.layout.Typography
 import app.quokka.reader.pictures.OpenPicture
 import app.quokka.reader.pictures.Viewable
 import app.quokka.reader.search.FoundMarks
+import app.quokka.reader.selection.SelectionAnchor
 import app.quokka.reader.selection.SelectionState
 import app.quokka.reader.selection.SelectionSurface
 import app.quokka.reader.selection.TextRange
@@ -71,6 +72,9 @@ class PassageView(
         fun onPicture(open: OpenPicture)
 
         fun onSelection(state: SelectionState)
+
+        /** The settled selection moved in the window, or out of sight: null. */
+        fun onSelectionAnchor(anchor: SelectionAnchor?)
     }
 
     /** The sheet's scroll, which moves this whole view. */
@@ -110,6 +114,7 @@ class PassageView(
             override fun scroll(dy: Int) = scroll?.scrollBy(dy) ?: 0
             override val scrollMovesView get() = true
         },
+        onAnchor = { listener?.onSelectionAnchor(it) },
     ) { listener?.onSelection(it) }
 
     private val gestures = GestureDetector(
@@ -197,11 +202,14 @@ class PassageView(
         if (selection.range != null) selection.clear()
     }
 
-    /** Scrolls the sheet, if it must, so the selection ends above row [y] of the window, where the selection sheet's top is. */
-    fun keepSelectionAbove(y: Int) {
+    /**
+     * Scrolls the sheet, if it must, so the selection ends above row [y] of the window, where the
+     * selection sheet's top is, keeping [above] pixels over its start for the actions there.
+     */
+    fun keepSelectionAbove(y: Int, above: Int) {
         val location = IntArray(2)
         getLocationInWindow(location)
-        selection.keepAbove(y - location[1])
+        selection.keepAbove(y - location[1], above)
     }
 
     /** The middle of character [offset] of block [index], in this view, or null when it isn't selectable text. */
@@ -260,6 +268,7 @@ class PassageView(
             blocks[i].draw(canvas, top)
         }
         selection.drawHandles(canvas)
+        selection.endFrame()
     }
 
     /** A finger exploring the passage with TalkBack on. */

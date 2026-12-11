@@ -9,6 +9,7 @@ import android.graphics.drawable.Drawable
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.Magnifier
 import androidx.core.graphics.withSave
 import app.quokka.engine.position.Passage
@@ -32,6 +33,13 @@ sealed interface SelectionState {
     /** A selection at rest. [highlight] is the highlight that holds all of it, if one does. */
     data class Settled(val range: TextRange, val text: String, val words: Int, val language: String?, val highlight: String?) : SelectionState
 }
+
+/**
+ * Where a settled selection is in the window, so its actions can float beside it: [top] is the top
+ * of its first line and [bottom] the bottom of the handle under its last line, each null while out
+ * of sight, and [x] is the middle the actions center on.
+ */
+data class SelectionAnchor(val top: Int?, val bottom: Int?, val x: Int)
 
 /** A highlight, placed in the reading stream. */
 data class Mark(val id: String, val range: TextRange)
@@ -69,10 +77,14 @@ internal interface SelectionSurface {
  * Text selection on the reading surface: a long-press selects a word, the handles at its ends
  * drag it across lines and blocks with the magnifier showing what is under the finger, and a tap
  * clears it. Highlights are drawn here too, softly behind the glyphs, and a tap on one selects it.
+ *
+ * [onAnchor] follows where the settled selection is in the window, or null while none is in sight
+ * at rest; [onChange] follows the selection itself.
  */
 internal class TextSelection(
     private val view: View,
     private val surface: SelectionSurface,
+    private val onAnchor: (SelectionAnchor?) -> Unit,
     private val onChange: (SelectionState) -> Unit,
 ) {
     var range: TextRange? = null
@@ -122,6 +134,21 @@ internal class TextSelection(
     /** Pixels [keepAbove] scrolled since the last frame was drawn. */
     private var revealed = 0
 
+    /** Whether the last frame drew the selection at rest, with its handles, and some of it in sight. */
+    private var drawnAtRest = false
+    private var inSight = false
+
+    /** The anchor [onAnchor] last heard. */
+    private var anchor: SelectionAnchor? = null
+    private val location = IntArray(2)
+
+    /** Before every frame of the window: the view itself may have moved, as a passage in a scrolling sheet does. */
+    private val beforeFrame = ViewTreeObserver.OnPreDrawListener {
+        place()
+        true
+    }
+    private var observing = false
+
     private val autoScroll = Runnable { stepAutoScroll() }
     private var autoScrolling = false
 
@@ -135,6 +162,8 @@ internal class TextSelection(
     fun clear() {
         range = null
         endDrag()
+        observe(false)
+        place()
         view.invalidate()
         onChange(SelectionState.None)
     }
@@ -279,6 +308,9 @@ internal class TextSelection(
 
     private fun settle() {
         val range = range ?: return
+        // The next frame draws it at rest and tells where it is.
+        observe(true)
+        view.invalidate()
         val passage = surface.passage
         val text = passage.text(range)
         val language = passage.languageAt(range.start)
@@ -320,16 +352,16 @@ internal class TextSelection(
 
     /**
      * Moves the text up so the settled selection ends above row [limit] of the screen, where the
-     * sheet's top is, as far as its start stays below the status bar. Called as the sheet moves, so
-     * the text rises with it.
+     * sheet's top is, as far as its start stays [above] pixels below the status bar, room for the
+     * actions over it. Called as the sheet moves, so the text rises with it.
      */
-    fun keepAbove(limit: Int) {
+    fun keepAbove(limit: Int, above: Int) {
         if (range == null || drag != null) return
         val end = endCaret ?: return
         val start = startCaret ?: return
         // The carets are where the last frame drew them, before any scroll made since.
         val overlap = end.bottom + handles[1].intrinsicHeight + clearance - limit - revealed
-        val room = start.top - surface.insetTop - revealed
+        val room = start.top - surface.insetTop - above - revealed
         val dy = minOf(overlap, room)
         if (dy > 0) revealed += surface.scroll(dy)
     }
@@ -343,7 +375,12 @@ internal class TextSelection(
         startCaret = null
         endCaret = null
         revealed = 0
+        drawnAtRest = false
+        inSight = false
     }
+
+    /** Call once a frame is drawn: tells [onAnchor] where the selection now is. */
+    fun endFrame() = place()
 
     /**
      * Paints highlights and the selection behind the glyphs of block [index], drawn at [top]. A
@@ -372,6 +409,12 @@ internal class TextSelection(
         if (range == null) return
         selectionPaint.color = colors.selection
         canvas.drawPath(selectionOutline, selectionPaint)
+        if (!inSight) {
+            // The rows the selection takes in this block: from its first line here to its last.
+            val first = pieces.caret(range.startIn(index), end = false)
+            val last = pieces.caret(range.endIn(index, length), end = true)
+            if (first != null && last != null) inSight = top + last.bottom > surface.insetTop && top + first.top < view.height - surface.insetBottom
+        }
         if (index == range.start.index) startCaret = pieces.caret(range.start.offset, end = false)?.onScreen(top)
         if (index == range.end.index) endCaret = pieces.caret(range.end.offset, end = true)?.onScreen(top)
     }
@@ -380,6 +423,7 @@ internal class TextSelection(
     /** Draws the handles at the selection's ends that the last frame showed. */
     fun drawHandles(canvas: Canvas) {
         if (range == null) return
+        drawnAtRest = drag == null
         startCaret?.let { drawHandle(canvas, it, start = true) }
         endCaret?.let { drawHandle(canvas, it, start = false) }
     }
@@ -412,6 +456,41 @@ internal class TextSelection(
     }
 
     private fun Caret.onScreen(top: Float) = Caret(x, top.roundToInt() + this.top, top.roundToInt() + bottom)
+
+    // endregion
+
+    // region Anchor
+
+    /** Tells [onAnchor] where the selection is, when that changed since it last heard. */
+    private fun place() {
+        val next = locate()
+        if (next == anchor) return
+        anchor = next
+        onAnchor(next)
+    }
+
+    /** Where the last frame drew the settled selection, in the window; null when it drew none at rest in sight. */
+    private fun locate(): SelectionAnchor? {
+        if (range == null || !drawnAtRest || !inSight) return null
+        val top = surface.insetTop
+        val bottom = view.height - surface.insetBottom
+        val start = startCaret?.takeIf { it.top >= top && it.bottom <= bottom }
+        val end = endCaret?.takeIf { it.top >= top && it.bottom <= bottom }
+        // Over one line, the actions center on what is selected; over more, on the text.
+        val x = if (start != null && end != null && start.top == end.top) (start.x + end.x) / 2 else view.width / 2f
+        view.getLocationInWindow(location)
+        return SelectionAnchor(
+            top = start?.let { location[1] + it.top },
+            bottom = end?.let { location[1] + it.bottom + handles[1].intrinsicHeight },
+            x = location[0] + x.roundToInt(),
+        )
+    }
+
+    private fun observe(on: Boolean) {
+        if (on == observing) return
+        observing = on
+        if (on) view.viewTreeObserver.addOnPreDrawListener(beforeFrame) else view.viewTreeObserver.removeOnPreDrawListener(beforeFrame)
+    }
 
     // endregion
 

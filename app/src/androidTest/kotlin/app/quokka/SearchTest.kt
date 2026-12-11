@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.SystemClock
 import android.util.Log
+import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
@@ -75,9 +76,10 @@ class SearchTest {
         // A tap on the second result goes there, a quarter of the way down the screen, and marks it.
         results()[1].click()
         val landed = expected[1].inStream()
+        // The mark on the match lasts a moment, so it is read as the tap lands, before the sheet's slide away, which a slow device stretches.
+        assertEquals(landed, waitFor { onMain { view.landedMatch } })
         assertTrue("The sheet stayed up", ui.wait(Until.gone(By.res(TAG_SHEET)), 5_000))
         val pixels = Device.pixels()
-        assertEquals(landed, onMain { view.landedMatch })
         assertTrue("The match isn't marked on screen", tint(view, pixels, landed) > 0.3f)
         screenshot("search-landed")
         val top = checkNotNull(onMain { view.lineTopOf(landed.start.position(view)) })
@@ -100,8 +102,8 @@ class SearchTest {
         assertTrue("The sheet (top ${sheetTop()}) covers the match gone to (at $landedAt)", landedAt < sheetTop())
         assertTrue("The match gone to isn't marked above the sheet", tint(view, Device.pixels(), landed, soft = true) > 0.5f)
         results()[2].click()
+        assertEquals(expected[2].inStream(), waitFor { onMain { view.landedMatch } })
         assertTrue(ui.wait(Until.gone(By.res(TAG_SHEET)), 5_000))
-        assertEquals(expected[2].inStream(), onMain { view.landedMatch })
 
         // Results gone to one after another share one step back, to where the reader was before searching.
         ui.pressBack()
@@ -117,8 +119,8 @@ class SearchTest {
         assertEquals("4 matches", waitForCount("4 matches"))
         screenshot("search-accents")
         results().first().click()
+        val landed = checkNotNull(waitFor { onMain { view.landedMatch } })
         assertTrue(ui.wait(Until.gone(By.res(TAG_SHEET)), 5_000))
-        val landed = checkNotNull(onMain { view.landedMatch })
         assertEquals("Salêve", text(view, landed))
         ui.pressBack()
     }
@@ -194,6 +196,8 @@ class SearchTest {
         assertNotNull("The reference isn't on screen", onMain { view.centerOf(ref.at) })
         screenshot("search-note")
 
+        // The search sheet's keyboard finishes hiding first, so back reaches the note, not the keyboard.
+        waitFor { onMain { view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != true }.takeIf { it } }
         ui.pressBack()
         Noting.sheetGone()
         ui.pressBack()

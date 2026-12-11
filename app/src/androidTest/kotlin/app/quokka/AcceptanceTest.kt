@@ -297,24 +297,27 @@ class AcceptanceTest {
         val view = reader(Books.FRANKENSTEIN_TITLE)
         val saw = Selecting.find(view.book!!, "saw")
 
-        // One word: its meaning, at once, above the actions. "saw" is most likely the verb "see".
-        var sheet = Selecting.longPress(view, saw)
+        // One word: its meaning, at once, in the sheet, and the actions by the word, where the hand doesn't cover them.
+        // "saw" is most likely the verb "see".
+        Selecting.longPress(view, saw)
         assertEquals("saw", selectedText(view))
-        val headword = sheet.findObject(By.res("headword"))
-        assertEquals("see", headword.text)
-        assertTrue("The meaning isn't first", headword.visibleBounds.bottom <= sheet.findObject(By.res("action-highlight")).visibleBounds.top)
-        assertEquals(listOf("highlight", "copy", "share", "translate"), actions(sheet))
+        val sheet = Selecting.sheet()
+        assertEquals("see", sheet.findObject(By.res("headword")).text)
+        var bar = Selecting.bar()
+        assertEquals(listOf("highlight", "copy", "share", "translate"), actions(bar))
+        Selecting.assertClearOfSelection(view, bar, saw.at(saw.start))
         shot("f07")
 
         // A sentence: keeping it or passing it on comes first, and nothing is defined.
-        sheet = Selecting.dragToSentenceEnd(view, saw)
+        bar = Selecting.dragToSentenceEnd(view, saw)
         assertTrue("Selected \"${selectedText(view)}\"", selectedText(view)!!.length > 40)
-        assertNull(sheet.findObject(By.res("headword")))
-        assertEquals("highlight", actions(sheet).first())
-        assertTrue("The actions aren't first", sheet.findObject(By.res("action-highlight")).visibleBounds.top - sheet.visibleBounds.top < Device.px(24f) * 4)
+        Selecting.sheetGone()
+        assertNull(ui.findObject(By.res("headword")))
+        assertEquals("highlight", actions(bar).first())
+        Selecting.assertClearOfSelection(view, bar, saw.at(saw.start))
         shot("f07-sentence")
         ui.pressBack()
-        Selecting.sheetGone()
+        Selecting.barGone()
         assertNull(onMain { view.selected })
     }
 
@@ -518,8 +521,9 @@ class AcceptanceTest {
         // A tap on a result goes there and marks it; back returns.
         val result = ui.findObjects(By.res(TAG_RESULT)).minBy { it.visibleBounds.top }
         result.click()
-        assertTrue("The sheet stayed up", ui.wait(Until.gone(By.res(SEARCH_SHEET)), 5_000))
+        // The mark on the match lasts a moment, so it is read as the tap lands, before the sheet's slide away, which a slow device stretches.
         val landed = checkNotNull(waitFor { onMain { view.landedMatch } })
+        assertTrue("The sheet stayed up", ui.wait(Until.gone(By.res(SEARCH_SHEET)), 5_000))
         val found = stream.block(landed.start.index).plainText().substring(landed.start.offset, landed.end.offset)
         assertEquals("Clerval", found)
         val top = checkNotNull(onMain { view.lineTopOf(stream.position(landed.start.index, landed.start.offset)) })
@@ -541,10 +545,10 @@ class AcceptanceTest {
             val view = reader(Books.FRANKENSTEIN_TITLE)
             val saw = Selecting.find(view.book!!, "saw")
             Selecting.longPress(view, saw)
-            val sheet = Selecting.dragToSentenceEnd(view, saw)
+            val bar = Selecting.dragToSentenceEnd(view, saw)
             val text = checkNotNull(selectedText(view))
-            sheet.findObject(By.res("action-highlight")).click()
-            Selecting.sheetGone()
+            bar.findObject(By.res("action-highlight")).click()
+            Selecting.barGone()
             assertTrue("Not highlighted on screen", Selecting.share(view, saw.at(saw.start), highlight) > 0.8f)
             Device.writeShared(F15_PLACE, "${saw.chapter} ${saw.block} ${saw.start} $text")
             shot("f15-made")
