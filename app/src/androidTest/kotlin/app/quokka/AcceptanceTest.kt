@@ -158,20 +158,22 @@ class AcceptanceTest {
         // Away to another app, and back.
         ui.pressHome()
         assertTrue(ui.wait(Until.gone(By.pkg(PACKAGE)), 5_000))
+        Device.waitForStopped()
         launch()
-        val here = settled(reader(Books.FRANKENSTEIN_TITLE)).position
-        assertEquals(here, waitFor { onMain { view.markedLine } })
-        val top = checkNotNull(onMain { view.lineTopOf(here) })
-        val line = (Device.px(onMain { view.textSizeSp }) * 1.5f).toInt()
+        val returned = reader(Books.FRANKENSTEIN_TITLE)
+        val here = settled(returned).position
+        assertEquals(here, waitFor { onMain { returned.markedLine } })
+        val top = checkNotNull(onMain { returned.lineTopOf(here) })
+        val line = (Device.px(onMain { returned.textSizeSp }) * 1.5f).toInt()
         assertTrue("No mark beside the line", Device.markPixels(top, line) > 100)
         shot("f03")
 
         // Once the reader has read a screen on, the mark is gone: back at the line, nothing marks it.
         repeat(3) { Device.readOn(ui.displayHeight / 2) }
-        settled(view)
+        settled(returned)
         repeat(3) { Device.readOn(-ui.displayHeight / 2) }
-        settled(view)
-        val again = checkNotNull(onMain { view.lineTopOf(here) })
+        settled(returned)
+        val again = checkNotNull(onMain { returned.lineTopOf(here) })
         assertTrue("The line isn't on screen: $again", again in 0 until ui.displayHeight - line)
         assertEquals(0, waitFor { Device.markPixels(again, line).takeIf { it == 0 } })
     }

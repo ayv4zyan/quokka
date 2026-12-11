@@ -170,44 +170,55 @@ fi
 "
 rm -rf "$out" && mkdir -p "$out"
 
-# Sync only missing or changed books into /sdcard/Download.
+# Sync only missing or changed books into /sdcard/Download (batched push + single shell scan).
 declare -A remote_sizes=()
 while read -r size path; do
   [[ -n "${size:-}" && -n "${path:-}" ]] && remote_sizes["$(basename "$path")"]="$size"
 done < <("$adb" shell "stat -c '%s %n' /sdcard/Download/*.epub 2>/dev/null || true" | tr -d '\r')
 
-scanned=0
-put_if_changed() {
+to_push=()
+to_scan=()
+stage_if_changed() {
   local src="$1" name="$2" local_size
   local_size="$(stat -c '%s' "$src")"
   if [[ "${remote_sizes[$name]:-}" == "$local_size" ]]; then
     return
   fi
-  "$adb" push "$src" "/sdcard/Download/$name" >/dev/null
-  "$adb" shell content call --uri content://media/external/file --method scan_file --arg "/sdcard/Download/$name" >/dev/null
-  scanned=$((scanned + 1))
+  to_push+=("$src")
+  to_scan+=("$name")
 }
 
 for rel in "${books[@]}"; do
-  put_if_changed "$corpus/$rel" "$(basename "$rel")"
+  stage_if_changed "$corpus/$rel" "$(basename "$rel")"
 done
 
+cleanup_tmp=()
 if [[ "${remote_sizes[damaged.epub]:-}" != "4096" ]]; then
   python3 -c 'import sys; sys.stdout.buffer.write(bytes((i * 37 + 13) & 255 for i in range(4096)))' > "$out/damaged.epub"
-  put_if_changed "$out/damaged.epub" damaged.epub
-  rm "$out/damaged.epub"
+  stage_if_changed "$out/damaged.epub" damaged.epub
+  cleanup_tmp+=("$out/damaged.epub")
 fi
 
 if [[ -z "${remote_sizes[locked.epub]:-}" || -z "${remote_sizes[see-through.epub]:-}" ]]; then
   python3 scripts/test-books.py "$out" "$corpus"
   for book in locked.epub see-through.epub; do
-    put_if_changed "$out/$book" "$book"
-    rm "$out/$book"
+    stage_if_changed "$out/$book" "$book"
+    cleanup_tmp+=("$out/$book")
   done
 fi
-if [[ $scanned -gt 0 ]]; then
-  echo "== Synced $scanned book(s) to Downloads"
+
+if [[ ${#to_push[@]} -gt 0 ]]; then
+  "$adb" push "${to_push[@]}" /sdcard/Download/ >/dev/null
+  scan_cmd=""
+  for name in "${to_scan[@]}"; do
+    scan_cmd+="content call --uri content://media/external/file --method scan_file --arg '/sdcard/Download/$name' >/dev/null;"
+  done
+  "$adb" shell "$scan_cmd"
+  echo "== Synced ${#to_push[@]} book(s) to Downloads"
   mark_step
+fi
+if [[ ${#cleanup_tmp[@]} -gt 0 ]]; then
+  rm -f "${cleanup_tmp[@]}"
 fi
 
 if [[ $screenshots -eq 1 ]]; then

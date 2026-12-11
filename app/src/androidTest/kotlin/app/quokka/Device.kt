@@ -132,6 +132,17 @@ object Device {
     /** The activity on screen. */
     fun activity(): Activity = resumedActivity() ?: error("No activity on screen")
 
+    /** Waits until the app's activity has actually stopped (ON_STOP delivered) after leaving it. */
+    fun waitForStopped(timeoutMs: Long = 5_000) {
+        waitFor(timeoutMs) {
+            onMain {
+                val registry = ActivityLifecycleMonitorRegistry.getInstance()
+                registry.getActivitiesInStage(Stage.RESUMED).isEmpty() &&
+                    registry.getActivitiesInStage(Stage.STOPPED).isNotEmpty()
+            }.takeIf { it }
+        }
+    }
+
     /** Waits until the reader shows the book whose title starts with [title] and has laid it out. */
     fun reader(title: String, timeoutMs: Long = 60_000): ReaderView {
         val deadline = SystemClock.uptimeMillis() + timeoutMs

@@ -170,8 +170,18 @@ class SearchTest {
         screenshot("search-note-result")
         note.parent.click()
 
-        val (_, passage) = Noting.sheet()
-        val landed = checkNotNull(onMain { passage.landedMatch }) { "The note doesn't mark the match" }
+        // Read the landed mark as soon as the passage attaches so slower software rendering can't
+        // outlive its 1.5s hold timer while UI Automator waits for sheet bounds to settle.
+        val (passage, landed) = checkNotNull(
+            waitFor(10_000) {
+                onMain {
+                    val found = Device.activity().findViewById<app.quokka.reader.notes.PassageView>(R.id.note)
+                    val mark = found?.landedMatch
+                    if (found != null && mark != null) found to mark else null
+                }
+            },
+        ) { "The note doesn't mark the match" }
+        Noting.sheet()
         val text = onMain { passage.excerpt.block(landed.start.index).plainText().substring(landed.start.offset, landed.end.offset) }
         assertEquals("Chattooga", text)
         // The text went to the reference, which shows above the sheet.
