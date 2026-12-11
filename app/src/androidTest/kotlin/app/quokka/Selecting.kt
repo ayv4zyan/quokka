@@ -66,11 +66,7 @@ object Selecting {
         return bar()
     }
 
-    /**
-     * Waits for the action bar to show by the selection and hold still. For a word it comes once the
-     * definition has risen, which the first selection after a fresh start on a slow emulator takes a
-     * while to look up.
-     */
+    /** Waits for the action bar to show by the selection and hold still. */
     fun bar(): UiObject2 {
         val deadline = SystemClock.uptimeMillis() + 15_000
         var last: Rect? = null

@@ -77,4 +77,42 @@ class BarPlacementTest {
     fun `the likeliest action always shows`() {
         assertEquals(1, fitting(listOf(600, 120), moreWidth = 120, available = 500, more = false))
     }
+
+    @Test
+    fun `a single-line selection stays anchored to its line while scrolling past the top edge`() {
+        // Top of the line crossed above insetTop (100), while its bottom and handle are still in sight.
+        val start = Caret(x = 200f, top = 70, bottom = 130)
+        val end = Caret(x = 400f, top = 70, bottom = 130)
+        val anchor = anchorFor(start, end, movedStart = false, top = 100, bottom = 2300, viewWidth = 1080, handleHeight = 60, windowX = 0, windowY = 0)
+        assertEquals(SelectionAnchor(top = 70, bottom = 190, x = 300), anchor)
+        assertEquals(190 + gap, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
+    }
+
+    @Test
+    fun `a single-line selection stays anchored to its line while scrolling past the bottom edge`() {
+        // Bottom of the line crossed below areaBottom (2300), while its top is still in sight.
+        val start = Caret(x = 200f, top = 2260, bottom = 2320)
+        val end = Caret(x = 400f, top = 2260, bottom = 2320)
+        val anchor = anchorFor(start, end, movedStart = false, top = 100, bottom = 2300, viewWidth = 1080, handleHeight = 60, windowX = 0, windowY = 0)
+        assertEquals(SelectionAnchor(top = 2260, bottom = 2380, x = 300), anchor)
+        assertEquals(2260 - gap - height, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
+    }
+
+    @Test
+    fun `a multi-line selection falls back to the visible end when the moved handle scrolls out of sight`() {
+        // User dragged the start handle, then scrolled until start left the top while end stayed in sight.
+        val start = Caret(x = 180f, top = 20, bottom = 80)
+        val end = Caret(x = 640f, top = 400, bottom = 460)
+        val anchor = anchorFor(start, end, movedStart = true, top = 100, bottom = 2300, viewWidth = 1080, handleHeight = 60, windowX = 0, windowY = 0)
+        assertEquals(SelectionAnchor(top = 400, bottom = 520, x = 640), anchor)
+    }
+
+    @Test
+    fun `a selection spanning past both edges centers over the screen`() {
+        val start = Caret(x = 180f, top = 20, bottom = 80)
+        val end = Caret(x = 640f, top = 2320, bottom = 2380)
+        val anchor = anchorFor(start, end, movedStart = false, top = 100, bottom = 2300, viewWidth = 1080, handleHeight = 60, windowX = 0, windowY = 0)
+        assertEquals(SelectionAnchor(top = null, bottom = null, x = 540), anchor)
+        assertEquals(100 + gap, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
+    }
 }

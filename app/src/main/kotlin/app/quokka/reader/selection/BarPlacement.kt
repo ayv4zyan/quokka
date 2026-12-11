@@ -1,5 +1,41 @@
 package app.quokka.reader.selection
 
+import kotlin.math.roundToInt
+
+/**
+ * Where a settled selection's actions anchor in the window, given its [start] and [end] carets
+ * (each null when its block isn't on screen) inside the visible band [top]..[bottom]. A caret stays
+ * active as long as any row of its line overlaps the band, so scrolling a selection off the top or
+ * bottom moves the actions smoothly with it instead of jumping to the screen's top edge.
+ */
+internal fun anchorFor(
+    start: Caret?,
+    end: Caret?,
+    movedStart: Boolean,
+    top: Int,
+    bottom: Int,
+    viewWidth: Int,
+    handleHeight: Int,
+    windowX: Int,
+    windowY: Int,
+): SelectionAnchor {
+    val visibleStart = start?.takeIf { it.bottom > top && it.top < bottom }
+    val visibleEnd = end?.takeIf { it.bottom > top && it.top < bottom }
+    // The actions float under the handle the finger let go of, while it is in sight.
+    val by = (if (movedStart) visibleStart else visibleEnd) ?: visibleEnd ?: visibleStart
+    // Over one line, they center on what is selected; over more, where the finger let go.
+    val x = when {
+        visibleStart != null && visibleEnd != null && visibleStart.top == visibleEnd.top -> (visibleStart.x + visibleEnd.x) / 2
+        by != null -> by.x
+        else -> viewWidth / 2f
+    }
+    return SelectionAnchor(
+        top = by?.let { windowY + it.top },
+        bottom = by?.let { windowY + it.bottom + handleHeight },
+        x = windowX + x.roundToInt(),
+    )
+}
+
 /**
  * The row where the selection's action bar goes, [height] pixels tall and [gap] pixels from the
  * text, in a window whose free rows run from [areaTop] to [areaBottom], the sheet's top while one

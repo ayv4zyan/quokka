@@ -99,13 +99,15 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     var view by remember { mutableStateOf<ReaderView?>(null) }
     var jumpedAway by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf<SelectionState>(SelectionState.None) }
-    var anchor by remember { mutableStateOf<SelectionAnchor?>(null) }
+    val anchor = remember { mutableStateOf<SelectionAnchor?>(null) }
     val notes = remember(book) { Notes() }
     var noteView by remember { mutableStateOf<PassageView?>(null) }
     var noteSelection by remember { mutableStateOf<SelectionState>(SelectionState.None) }
-    var noteAnchor by remember { mutableStateOf<SelectionAnchor?>(null) }
+    val noteAnchor = remember { mutableStateOf<SelectionAnchor?>(null) }
     // One selection at a time: in the text or in a note. A note's can't be highlighted.
     val inNote = noteSelection != SelectionState.None
+    // Read only while placing the action bar, so scrolling never composes the reader again.
+    val selectionAnchor = remember { { if (noteSelection != SelectionState.None) noteAnchor.value else anchor.value } }
     var viewed by remember { mutableStateOf<OpenPicture?>(null) }
     val highlights = remember(book) { BookHighlights(book, app.highlights, app.diskScope) }
     val placed by highlights.placed.collectAsState()
@@ -136,7 +138,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
 
     SelectionSheet(
         selection = if (inNote) noteSelection else selection,
-        anchor = if (inNote) noteAnchor else anchor,
+        anchor = selectionAnchor,
         book = book,
         // The view gets the new highlights in the same frame the selection clears, so the text never flashes.
         onHighlight = if (inNote) {
@@ -181,7 +183,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
                 }
 
                 override fun onSelectionAnchor(anchor: SelectionAnchor?) {
-                    noteAnchor = anchor
+                    noteAnchor.value = anchor
                 }
             },
             onView = { noteView = it },
@@ -205,7 +207,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
                         selection = it
                         if (it != SelectionState.None) noteView?.clearSelection()
                     },
-                    onSelectionAnchor = { anchor = it },
+                    onSelectionAnchor = { anchor.value = it },
                     onExcerpt = notes::open,
                     onPicture = { viewed = it },
                     // A tap on the text closes an open note; otherwise it shows or hides the chrome.
