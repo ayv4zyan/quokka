@@ -7,6 +7,11 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -170,10 +175,11 @@ private fun SheetScaffold(
     body: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
-    // A standard sheet, so the text behind it still scrolls, with no half-open state: it is shown or hidden.
+    // A standard sheet, so the text behind it still scrolls. It opens as far as the line under the
+    // actions, low in the thumb's reach, and the other apps wait below that line for a drag up.
     val sheet = remember(density) {
         SheetState(
-            skipPartiallyExpanded = true,
+            skipPartiallyExpanded = false,
             positionalThreshold = { with(density) { 56.dp.toPx() } },
             velocityThreshold = { with(density) { 125.dp.toPx() } },
             initialValue = SheetValue.Hidden,
@@ -183,6 +189,18 @@ private fun SheetScaffold(
     }
     // The last content stays on the sheet while it slides away.
     var shown by remember { mutableStateOf(content) }
+    // How far the sheet opens: its handle, the definition and actions, and the navigation bar under them.
+    var handle by remember { mutableIntStateOf(0) }
+    var lead by remember { mutableIntStateOf(0) }
+    var meanings by remember { mutableStateOf(false) }
+    val navigation = WindowInsets.navigationBars.getBottom(density)
+    val opens = with(density) { (handle + lead + navigation).toDp() + OPEN_GAP }
+    // How far the sheet has risen past the line, 0 to 1: the apps below it come in as it does.
+    var screen by remember { mutableIntStateOf(0) }
+    val reveal = {
+        val risen = screen - with(density) { opens.toPx() } - (sheet.anchoredOffsetOrNull() ?: Float.MAX_VALUE)
+        (risen / with(density) { REVEAL_DISTANCE.toPx() }).coerceIn(0f, 1f)
+    }
     val latest by rememberUpdatedState(content)
     // With TalkBack, the sheet takes its focus as it opens, so the reader hears it, as a dialog would be heard.
     val exploring = touchExplorationEnabled()
@@ -190,18 +208,25 @@ private fun SheetScaffold(
     LaunchedEffect(content) {
         if (content != null) {
             shown = content
-            snapshotFlow { sheet.hasExpandedState }.first { it }
-            sheet.expand()
+            meanings = false
+            // Measured first, so the sheet opens exactly to the line.
+            snapshotFlow { handle > 0 && lead > 0 && sheet.hasPartiallyExpandedState }.first { it }
+            sheet.partialExpand()
             if (exploring) first.requestFocus()
         } else {
             sheet.hide()
         }
     }
+    // All the meanings are asked for: the sheet opens all the way to show them, and closes back to the line after.
+    LaunchedEffect(meanings) {
+        if (latest == null || !sheet.isVisible) return@LaunchedEffect
+        if (meanings) sheet.expand() else sheet.partialExpand()
+    }
     // The reader swiped the sheet away.
     LaunchedEffect(sheet) {
         var open = false
         snapshotFlow { sheet.currentValue }.collect { value ->
-            if (value == SheetValue.Expanded) {
+            if (value != SheetValue.Hidden) {
                 open = true
             } else if (open) {
                 open = false
@@ -210,17 +235,31 @@ private fun SheetScaffold(
         }
     }
     LaunchedEffect(sheet) {
-        snapshotFlow { if (latest != null && sheet.targetValue == SheetValue.Expanded) sheet.requireOffset() else null }
+        snapshotFlow { if (latest != null && sheet.targetValue != SheetValue.Hidden) sheet.requireOffset() else null }
             .collect { top -> if (top != null) onSheetTop(top.roundToInt()) }
     }
     BackHandler(enabled = content != null, onBack = onDismiss)
 
     BottomSheetScaffold(
-        sheetContent = { shown?.let { SheetBody(it, first, { action -> onAction(it, action) }, { app -> onApp(it, app) }) } },
+        sheetContent = {
+            shown?.let {
+                SheetBody(
+                    it,
+                    first,
+                    meanings = meanings,
+                    onMeanings = { all -> meanings = all },
+                    onLeadHeight = { height -> lead = height },
+                    reveal = reveal,
+                    onAction = { action -> onAction(it, action) },
+                    onApp = { app -> onApp(it, app) },
+                )
+            }
+        },
         scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheet),
-        sheetPeekHeight = 0.dp,
+        sheetPeekHeight = opens,
         sheetShadowElevation = 8.dp,
-        sheetDragHandle = { BottomSheetDefaults.DragHandle() },
+        sheetDragHandle = { Box(Modifier.onSizeChanged { handle = it.height }) { BottomSheetDefaults.DragHandle() } },
+        modifier = Modifier.onSizeChanged { screen = it.height },
         containerColor = Color.Transparent,
         content = { body() },
     )
@@ -228,7 +267,16 @@ private fun SheetScaffold(
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun SheetBody(content: SheetContent, first: FocusRequester, onAction: (Action) -> Unit, onApp: (TextApp) -> Unit) {
+private fun SheetBody(
+    content: SheetContent,
+    first: FocusRequester,
+    meanings: Boolean,
+    onMeanings: (Boolean) -> Unit,
+    onLeadHeight: (Int) -> Unit,
+    reveal: () -> Float,
+    onAction: (Action) -> Unit,
+    onApp: (TextApp) -> Unit,
+) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -238,18 +286,24 @@ private fun SheetBody(content: SheetContent, first: FocusRequester, onAction: (A
             .navigationBarsPadding()
             .padding(bottom = 8.dp),
     ) {
-        // The sheet's first thing is where its focus goes: the word looked up, or else the first action.
-        if (content.defines) Definition(content.selection.text, content.lookup, first)
-        ActionRow(content.plan.actions, onAction, first.takeUnless { content.defines })
+        // The sheet opens as far as these: what the reader most likely wants. Measured with the
+        // meanings short, so asking for all of them doesn't move where the sheet opens.
+        Column(Modifier.onSizeChanged { if (!meanings) onLeadHeight(it.height) }) {
+            // The sheet's first thing is where its focus goes: the word looked up, or else the first action.
+            if (content.defines) Definition(content.selection.text, content.lookup, first, meanings, onMeanings)
+            ActionRow(content.plan.actions, onAction, first.takeUnless { content.defines })
+        }
         if (content.apps.others.isNotEmpty()) {
             HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
-            for (app in content.apps.others) {
-                ListItem(
-                    headlineContent = { Text(app.label) },
-                    leadingContent = { Image(app.icon, contentDescription = null, Modifier.size(24.dp)) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickable { onApp(app) }.padding(horizontal = 8.dp),
-                )
+            Column(Modifier.graphicsLayer { alpha = reveal() }) {
+                for (app in content.apps.others) {
+                    ListItem(
+                        headlineContent = { Text(app.label) },
+                        leadingContent = { Image(app.icon, contentDescription = null, Modifier.size(24.dp)) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.clickable { onApp(app) }.padding(horizontal = 8.dp),
+                    )
+                }
             }
         }
     }
@@ -257,7 +311,7 @@ private fun SheetBody(content: SheetContent, first: FocusRequester, onAction: (A
 
 /** The definition: the likeliest entry's top senses, the other entries in a line each, and the rest a tap away. */
 @Composable
-private fun Definition(query: String, lookup: Lookup?, first: FocusRequester) {
+private fun Definition(query: String, lookup: Lookup?, first: FocusRequester, expanded: Boolean, onExpanded: (Boolean) -> Unit) {
     val lead = Modifier.focusRequester(first).focusable()
     if (lookup == null) {
         Text(
@@ -268,7 +322,6 @@ private fun Definition(query: String, lookup: Lookup?, first: FocusRequester) {
         )
         return
     }
-    var expanded by remember(lookup) { mutableStateOf(false) }
     val likeliest = lookup.entries.first()
     val others = lookup.entries.drop(1)
     val compact = likeliest.compactSenses()
@@ -295,7 +348,7 @@ private fun Definition(query: String, lookup: Lookup?, first: FocusRequester) {
             for (entry in others) OtherEntry(entry)
         }
         if (others.isNotEmpty() || likeliest.senses.size > compact.size || likeliest.senses.any { it.examples.isNotEmpty() }) {
-            TextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("more-meanings")) {
+            TextButton(onClick = { onExpanded(!expanded) }, modifier = Modifier.testTag("more-meanings")) {
                 Text(stringResource(if (expanded) R.string.fewer_meanings else R.string.more_meanings))
             }
         }
@@ -381,6 +434,16 @@ private fun ActionRow(actions: List<Action>, onAction: (Action) -> Unit, first: 
         }
     }
 }
+
+/** Room under the actions before the line, so they don't sit on the sheet's edge. */
+private val OPEN_GAP = 4.dp
+
+/** How far past the line the sheet rises before the apps below it are fully in. */
+private val REVEAL_DISTANCE = 48.dp
+
+/** The sheet's top, or null before it has a place. */
+@OptIn(ExperimentalMaterial3Api::class)
+private fun SheetState.anchoredOffsetOrNull(): Float? = runCatching { requireOffset() }.getOrNull()
 
 private val Action.icon: Int
     @DrawableRes get() = when (this) {
