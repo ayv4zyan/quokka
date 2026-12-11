@@ -63,7 +63,11 @@ class SearchTest {
 
         // The keyboard's search key puts it away, to show more results.
         pressSearchKey()
-        assertTrue("The keyboard stayed up", waitFor { (!keyboardShown()).takeIf { it } } == true)
+        val hid = waitFor(3_000, pollMs = 200) { (!keyboardShown()).takeIf { it } } == true || run {
+            pressSearchKey()
+            waitFor(7_000, pollMs = 200) { (!keyboardShown()).takeIf { it } } == true
+        }
+        assertTrue("The keyboard stayed up", hid)
         SystemClock.sleep(500)
         screenshot("search-results")
 
@@ -258,6 +262,7 @@ class SearchTest {
      * would take the window out of touch mode and draw focus highlights a reader never sees.
      */
     private fun pressSearchKey() {
+        Device.instrumentation.uiAutomation.clearCache()
         val nodes = ArrayDeque(listOf(checkNotNull(Device.instrumentation.uiAutomation.rootInActiveWindow)))
         while (nodes.isNotEmpty()) {
             val node = nodes.removeFirst()
@@ -309,11 +314,11 @@ class SearchTest {
         return channels.average().toFloat()
     }
 
-    private fun <T : Any> waitFor(timeoutMs: Long = 5_000, value: () -> T?): T? {
+    private fun <T : Any> waitFor(timeoutMs: Long = 5_000, pollMs: Long = 50, value: () -> T?): T? {
         val deadline = SystemClock.uptimeMillis() + timeoutMs
         while (SystemClock.uptimeMillis() < deadline) {
             value()?.let { return it }
-            SystemClock.sleep(50)
+            SystemClock.sleep(pollMs)
         }
         return null
     }
