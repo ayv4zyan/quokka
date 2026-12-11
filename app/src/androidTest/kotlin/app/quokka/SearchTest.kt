@@ -275,13 +275,17 @@ class SearchTest {
      * the page: a mark. [soft] asks for the faint mark of matches on screen, otherwise any strength counts.
      */
     private fun tint(view: ReaderView, pixels: Bitmap, range: TextRange, soft: Boolean = false): Float {
-        val start = range.start.position(view)
-        val last = start.copy(offset = range.end.offset - 1)
-        val top = checkNotNull(onMain { view.lineTopOf(start) })
-        val from = checkNotNull(onMain { view.centerOf(start) }).x.toInt()
-        val to = checkNotNull(onMain { view.centerOf(last) }).x.toInt()
-        val xs = (minOf(from, to)..maxOf(from, to) step 3).toList()
-        return xs.count { x -> strength(pixels.getPixel(x, top + 4)).let { if (soft) it in 0.1f..0.28f else it > 0.1f } } / xs.size.toFloat()
+        try {
+            val start = range.start.position(view)
+            val last = start.copy(offset = range.end.offset - 1)
+            val top = checkNotNull(onMain { view.lineTopOf(start) })
+            val from = checkNotNull(onMain { view.centerOf(start) }).x.toInt()
+            val to = checkNotNull(onMain { view.centerOf(last) }).x.toInt()
+            val xs = (minOf(from, to)..maxOf(from, to) step 3).toList()
+            return xs.count { x -> strength(pixels.getPixel(x, top + 4)).let { if (soft) it in 0.1f..0.28f else it > 0.1f } } / xs.size.toFloat()
+        } finally {
+            pixels.recycle()
+        }
     }
 
     /** How strongly [pixel] shows the accent over a white page: 0 for white, 1 for the accent; -1 when it isn't the accent's tint. */

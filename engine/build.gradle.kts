@@ -17,21 +17,54 @@ dependencies {
     testImplementation(kotlin("test"))
 }
 
+val testParallelism = providers.gradleProperty("quokka.testParallelism").orNull?.toIntOrNull()?.coerceIn(1, 8) ?: 4
+
+val corpusDir: File = run {
+    val explicit = providers.gradleProperty("quokka.corpus").orElse(providers.environmentVariable("QUOKKA_CORPUS")).orNull
+    if (explicit != null) return@run File(explicit)
+    val local = rootProject.file("corpus")
+    if (local.isDirectory) return@run local
+    // In a git worktree, reuse the main checkout's downloaded corpus instead of downloading it again.
+    val dotGit = rootProject.file(".git")
+    if (dotGit.isFile) {
+        val line = dotGit.readText().trim()
+        if (line.startsWith("gitdir:")) {
+            val raw = line.removePrefix("gitdir:").trim()
+            val gitDir = File(raw).let { if (it.isAbsolute) it else File(rootProject.projectDir, raw) }.canonicalFile
+            val commonDirFile = File(gitDir, "commondir")
+            val mainGitDir = if (commonDirFile.isFile) File(gitDir, commonDirFile.readText().trim()).canonicalFile else gitDir.parentFile?.parentFile
+            val shared = mainGitDir?.parentFile?.resolve("corpus")
+            if (shared != null && shared.isDirectory) return@run shared
+        }
+    }
+    local
+}
+
 tasks.test {
+    maxHeapSize = "1g"
     useJUnitPlatform {
         excludeTags("corpus")
     }
+    systemProperty("junit.jupiter.execution.parallel.enabled", "true")
+    systemProperty("junit.jupiter.execution.parallel.mode.default", "concurrent")
+    systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
+    systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", testParallelism.toString())
 }
 
 val corpusTest by tasks.registering(Test::class) {
     description = "Converts every EPUB in corpus/ and checks the result."
     group = "verification"
+    maxHeapSize = "1g"
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
     useJUnitPlatform {
         includeTags("corpus")
     }
-    systemProperty("quokka.corpus", rootProject.file("corpus").absolutePath)
+    systemProperty("quokka.corpus", corpusDir.absolutePath)
+    systemProperty("junit.jupiter.execution.parallel.enabled", "true")
+    systemProperty("junit.jupiter.execution.parallel.mode.default", "concurrent")
+    systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
+    systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", testParallelism.toString())
     testLogging {
         showStandardStreams = true
     }

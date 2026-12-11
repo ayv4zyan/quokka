@@ -192,21 +192,29 @@ class PolishTest {
     /** Whether anything light is drawn in [bounds], as text is on the dark page. */
     private fun lit(bounds: Rect): Boolean {
         val pixels = Device.pixels()
-        for (y in bounds.top until bounds.bottom step 2) for (x in bounds.left until bounds.right step 2) {
-            val color = pixels.getPixel(x, y)
-            if (Color.red(color) + Color.green(color) + Color.blue(color) > 450) return true
+        try {
+            for (y in bounds.top until bounds.bottom step 2) for (x in bounds.left until bounds.right step 2) {
+                val color = pixels.getPixel(x, y)
+                if (Color.red(color) + Color.green(color) + Color.blue(color) > 450) return true
+            }
+            return false
+        } finally {
+            pixels.recycle()
         }
-        return false
     }
 
     /** Whether anything is drawn in [bounds] on the white page. */
     private fun inked(bounds: Rect): Boolean {
         val pixels = Device.pixels()
-        for (y in bounds.top until bounds.bottom step 2) for (x in bounds.left until bounds.right step 2) {
-            val color = pixels.getPixel(x, y)
-            if (Color.red(color) + Color.green(color) + Color.blue(color) < 300) return true
+        try {
+            for (y in bounds.top until bounds.bottom step 2) for (x in bounds.left until bounds.right step 2) {
+                val color = pixels.getPixel(x, y)
+                if (Color.red(color) + Color.green(color) + Color.blue(color) < 300) return true
+            }
+            return false
+        } finally {
+            pixels.recycle()
         }
-        return false
     }
 
     /**
@@ -215,13 +223,17 @@ class PolishTest {
      */
     private fun bright(): Rect {
         val pixels = Device.pixels()
-        val bars = Device.px(48f).toInt()
-        val found = Rect(pixels.width, pixels.height, 0, 0)
-        for (y in bars until pixels.height - bars step 6) for (x in 0 until pixels.width step 6) {
-            val color = pixels.getPixel(x, y)
-            if (Color.red(color) + Color.green(color) + Color.blue(color) >= 690) found.union(x, y)
+        try {
+            val bars = Device.px(48f).toInt()
+            val found = Rect(pixels.width, pixels.height, 0, 0)
+            for (y in bars until pixels.height - bars step 6) for (x in 0 until pixels.width step 6) {
+                val color = pixels.getPixel(x, y)
+                if (Color.red(color) + Color.green(color) + Color.blue(color) >= 690) found.union(x, y)
+            }
+            return found
+        } finally {
+            pixels.recycle()
         }
-        return found
     }
 
     private fun touch(action: Int, x: Float, y: Float, downTime: Long) {

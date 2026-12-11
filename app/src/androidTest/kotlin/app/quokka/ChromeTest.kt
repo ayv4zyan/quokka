@@ -281,14 +281,18 @@ class ChromeTest {
      */
     private fun statusBarClockBottom(below: Int): Int {
         val shot = Device.pixels()
-        val left = ui.displayWidth / 16
-        for (y in below - 1 downTo 0) {
-            for (x in left until left + ui.displayWidth / 8) {
-                val pixel = shot.getPixel(x, y)
-                if (android.graphics.Color.red(pixel) + android.graphics.Color.green(pixel) + android.graphics.Color.blue(pixel) < 3 * 128) return y + 1
+        try {
+            val left = ui.displayWidth / 16
+            for (y in below - 1 downTo 0) {
+                for (x in left until left + ui.displayWidth / 8) {
+                    val pixel = shot.getPixel(x, y)
+                    if (android.graphics.Color.red(pixel) + android.graphics.Color.green(pixel) + android.graphics.Color.blue(pixel) < 3 * 128) return y + 1
+                }
             }
+            return 0
+        } finally {
+            shot.recycle()
         }
-        return 0
     }
 
     private fun minutesLeft(): Int {

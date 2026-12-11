@@ -99,9 +99,13 @@ object Selecting {
         val top = checkNotNull(onMain { view.lineTopOf(position) })
         val start = checkNotNull(onMain { view.centerOf(position) })
         val pixels = Device.pixels()
-        val xs = (start.x.toInt() until min(pixels.width - 80, start.x.toInt() + 400) step 4).toList()
-        assertTrue("No room to sample", xs.size > 10)
-        return xs.count { close(pixels.getPixel(it, top + 4), color) } / xs.size.toFloat()
+        return try {
+            val xs = (start.x.toInt() until min(pixels.width - 80, start.x.toInt() + 400) step 4).toList()
+            assertTrue("No room to sample", xs.size > 10)
+            xs.count { close(pixels.getPixel(it, top + 4), color) } / xs.size.toFloat()
+        } finally {
+            pixels.recycle()
+        }
     }
 
     private fun close(a: Int, b: Int) = abs(Color.red(a) - Color.red(b)) + abs(Color.green(a) - Color.green(b)) + abs(Color.blue(a) - Color.blue(b)) < 24

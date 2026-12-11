@@ -182,12 +182,19 @@ class AccessTest {
         val chapter = (0 until stream.size).first { (stream.block(it) as? Heading)?.text?.text == "CHAPTER III" }
         show(view, stream, chapter)
         if (!ui.hasObject(By.res(TAG_BAR))) ui.click(ui.displayWidth / 2, ui.displayHeight / 2)
-        val scrubber = waitFor { find(automation.rootInActiveWindow, "scrubber") }
-        assertEquals("BOOK ONE: 1805 · CHAPTER III", scrubber.stateDescription.toString())
+        val scrubber = waitFor {
+            automation.clearCache()
+            find(automation.rootInActiveWindow, "scrubber")
+        }
+        val before = scrubber.stateDescription.toString()
+        assertEquals("BOOK ONE: 1805 · CHAPTER III", before)
         // Moving the handle as TalkBack does names where it went.
         assertTrue(scrubber.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
         settled(view)
-        val moved = waitFor { find(automation.rootInActiveWindow, "scrubber")?.stateDescription?.toString()?.takeIf { it != scrubber.stateDescription.toString() } }
+        val moved = waitFor {
+            automation.clearCache()
+            find(automation.rootInActiveWindow, "scrubber")?.stateDescription?.toString()?.takeIf { it != before }
+        }
         assertTrue(moved, Regex("""BOOK \w+: \d{4}.* · CHAPTER [IVXL]+""").matches(moved))
     }
 

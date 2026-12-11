@@ -33,6 +33,7 @@ import org.junit.runner.RunWith
  * Screenshots of every kind of block in real books, for a person to read. `scripts/e2e.sh` saves
  * them as `build/e2e/tour-<book>-<kind>.png`.
  */
+@VisualReview
 @RunWith(AndroidJUnit4::class)
 class TourTest {
     private val kinds: List<Pair<String, (Block) -> Boolean>> = listOf(
@@ -79,6 +80,7 @@ class TourTest {
  * The widest tables in the books that have the most of them, at the default text size, for a
  * person to read; a table squeezed narrower than its words also opens at its natural width.
  */
+@VisualReview
 @RunWith(AndroidJUnit4::class)
 class WideTableTour {
     @Test

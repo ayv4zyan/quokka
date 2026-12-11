@@ -53,10 +53,14 @@ on a Pixel 8 profile (1080 x 2400 at 420 dpi):
 With more than one device attached, set `ANDROID_SERIAL` for the scripts below.
 
 ```sh
-scripts/e2e.sh            # every device test through the real UI; screenshots in build/e2e/
-scripts/scroll-perf.sh    # scroll smoothness: frame times while flinging through War and Peace
-scripts/start-times.sh    # starting to your line, and opening War and Peace for the first time
-scripts/search-times.sh   # search times on the device's runtime
+scripts/ci.sh                  # fast, resource-bounded local CI: Gradle checks + diff-aware E2E
+scripts/ci.sh --acceptance     # Gradle checks + all 20 AcceptanceTest features (F1-F20)
+scripts/ci.sh --all            # Gradle checks + all 95 functional E2E tests (no visual galleries)
+scripts/ci.sh --full           # release gate: adds assembleRelease, visual tours and all screenshots
+scripts/e2e.sh                 # fast device checks through the real UI (--acceptance, --classes, --screenshots, --full)
+scripts/scroll-perf.sh         # scroll smoothness: frame times while flinging through War and Peace
+scripts/start-times.sh         # starting to your line, and opening War and Peace for the first time
+scripts/search-times.sh        # search times on the device's runtime
 ```
 
 `scripts/e2e.sh` sets the emulator up as a phone comes (light, gesture navigation), puts the test

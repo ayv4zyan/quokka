@@ -86,7 +86,7 @@ object Noting {
      * and unlike its bottom bar, a sheet never covers the status bar.
      */
     fun chromeShown(): Boolean {
-        SystemClock.sleep(600)
+        SystemClock.sleep(250)
         return Device.statusBarVisible()
     }
 

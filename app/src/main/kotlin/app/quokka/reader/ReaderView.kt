@@ -215,6 +215,12 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     /** Rows at the bottom of the view that the chrome covers while it shows. */
     var coveredBottom = 0
 
+    /** Whether the page is at rest: no active touch, pinch, fling, or overscroll stretch. */
+    val isSettled: Boolean
+        get() = scroller.isFinished && topEdge.isFinished && bottomEdge.isFinished &&
+            topEdge.distance == 0f && bottomEdge.distance == 0f &&
+            activePointer == MotionEvent.INVALID_POINTER_ID && !pinching
+
     private val scroller = OverScroller(context)
     private var flingY = 0
     private val flingStep = Runnable { stepFling() }
