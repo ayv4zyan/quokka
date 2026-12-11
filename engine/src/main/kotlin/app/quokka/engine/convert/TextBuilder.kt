@@ -70,6 +70,9 @@ internal class TextBuilder {
     /** True when the block has visible characters other than spaces and inline images. */
     fun hasText(): Boolean = text.any { !isInvisible(it) }
 
+    /** True once the block has a letter or digit; punctuation such as an opening quote doesn't count. */
+    fun hasWords(): Boolean = text.any { it.isLetterOrDigit() }
+
     fun pendingImages(): List<PendingImage> = images.toList()
 
     fun append(value: String, style: RunStyle, preserveWhitespace: Boolean) {

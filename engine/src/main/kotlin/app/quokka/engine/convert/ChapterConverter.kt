@@ -326,7 +326,7 @@ internal class ChapterConverter(
     }
 
     private fun isMarginNumber(text: String): Boolean {
-        val afterText = owner != null && builder.hasText()
+        val afterText = owner != null && builder.hasWords()
         return if (afterText) marginNumber.matches(text) else marginDigits.matches(text)
     }
 

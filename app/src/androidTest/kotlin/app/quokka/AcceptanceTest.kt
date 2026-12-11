@@ -11,6 +11,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import app.quokka.Device.flingForward
@@ -913,8 +914,18 @@ class AcceptanceTest {
         node.text?.lines()?.any { it.startsWith(text) } == true || node.findObject(By.textStartsWith(text)) != null
 
     /** The color of the library's add button, beside its icon. */
+    /** The Add button's fill. A palette change redraws the button, so a node gone stale is found again. */
     private fun addButtonColor(): Int {
-        val button = ui.wait(Until.findObject(By.res(TAG_ADD)), 5_000).visibleBounds
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        var button: Rect? = null
+        while (button == null) {
+            button = try {
+                ui.wait(Until.findObject(By.res(TAG_ADD)), 5_000).visibleBounds
+            } catch (stale: StaleObjectException) {
+                if (SystemClock.uptimeMillis() > deadline) throw stale
+                null
+            }
+        }
         val pixels = Device.pixels()
         val color = pixels.getPixel(button.left + Device.px(8f).toInt(), button.centerY())
         pixels.recycle()

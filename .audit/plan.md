@@ -28,7 +28,7 @@ PRINCIPLES.md describes, with cross-device sync as the only thing left out.
 | F9 | Tap an image: fullscreen, pinch to zoom | 11 |
 | F10 | Chapter scrubber showing chapter names, which is also the table of contents | 8 |
 | F11 | Progress as time: "6 min left in chapter" | 9 |
-| F12 | Edge-to-edge text; system bars hide on scroll down, return on scroll up | 8 |
+| F12 | Edge-to-edge text; the status bar hides on scroll down and returns on scroll up; the navigation handle stays for one-swipe back | 8 |
 | F13 | Library one back gesture away: covers, continue reading, add and remove books | 3 |
 | F14 | Search inside the book | scope |
 | F15 | Highlights persist and can be revisited | 7 |

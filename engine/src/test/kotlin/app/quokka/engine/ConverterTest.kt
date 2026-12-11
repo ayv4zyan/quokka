@@ -407,8 +407,11 @@ class ConverterTest {
     @Test
     fun `floated drop caps are kept`() {
         val css = ".letra { float: left } .ln { float: left }"
-        val blocks = blocks("""<p><span class="letra">I</span>T is a truth.</p><p><span class="ln">5</span>A numbered line</p>""", css)
-        assertEquals(listOf("IT is a truth.", "A numbered line"), texts(blocks))
+        val blocks = blocks(
+            """<p><span class="letra">I</span>T is a truth.</p><p>“<span class="letra">I</span> said so.”</p><p><span class="ln">5</span>A numbered line</p>""",
+            css,
+        )
+        assertEquals(listOf("IT is a truth.", "“I said so.”", "A numbered line"), texts(blocks))
     }
 
     @Test

@@ -107,8 +107,8 @@ its job.
 
 ### 8. Use Android, don't replace it
 - Android's own scroll physics: fling and overscroll stretch.
-- Text is edge-to-edge. System bars hide as you scroll down and come back as you
-  scroll up.
+- Text is edge-to-edge. The status bar hides as you scroll down and comes back as
+  you scroll up. The navigation handle stays, so leaving a book is always one swipe.
 - Predictive back gesture. Material You colors for app controls.
 - A fast scrubber like Google Photos, showing chapter names instead of dates.
   That's the table of contents.
