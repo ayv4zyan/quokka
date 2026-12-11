@@ -57,16 +57,16 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /**
- * The selection's actions, in a bar floating just above the selection: the hand that selected is
- * below the finger, so it never covers them there, and the thumb that selected is a short move
- * away. The bar shows once the selection is at rest, fades while the text under it moves, as
- * Android's own text toolbar does, and comes back where the text stops.
+ * The selection's actions, in a bar floating just below the handle the finger let go of: a short
+ * move for the thumb however long the selection is, not at the bottom of the screen, where the
+ * selecting hand rests. The bar shows once the selection is at rest, fades while the text under it
+ * moves, as Android's own text toolbar does, and comes back where the text stops.
  *
  * [anchor] is where the selection is in the window; [resting] is false while the sheet rises and
  * the text may move with it. [sheetTop] is the sheet's top row in this layout while it is up, so
  * the bar stays above it. [onFit] hears how many of the actions fit on the bar; the others wait
  * behind the more button, which [onMore] opens, with the other apps when [more] is true.
- * [onHeight] hears the room the bar takes above the selection, and [focus] takes TalkBack's focus
+ * [onHeight] hears the room the bar takes under the selection, and [focus] takes TalkBack's focus
  * for a selection with no sheet.
  */
 @OptIn(ExperimentalLayoutApi::class)

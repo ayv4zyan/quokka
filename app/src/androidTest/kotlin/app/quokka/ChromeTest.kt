@@ -204,9 +204,9 @@ class ChromeTest {
         Device.longPress(x, y.toFloat())
         val sheet = Selecting.sheet()
         assertTrue("The text didn't move for the sheet", settled(view).position != before.position)
-        // The actions wait for the text to stop, then float above the word, clear of the sheet.
+        // The actions wait for the text to stop, then float just under the word, clear of the sheet.
         val bar = Selecting.bar()
-        assertTrue("The bar isn't above the word", Selecting.assertClearOfSelection(view, bar, word))
+        Selecting.assertUnderTheFinger(view, bar)
         assertTrue("The bar is under the sheet", bar.visibleBounds.bottom <= sheet.visibleBounds.top)
         // The sheet covers the bar; the system bars, which go with it, show the chrome stayed.
         assertTrue("The chrome hid for the selection", Device.statusBarVisible())

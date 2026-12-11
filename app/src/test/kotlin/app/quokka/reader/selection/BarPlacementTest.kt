@@ -8,21 +8,22 @@ class BarPlacementTest {
     private val gap = 8
 
     @Test
-    fun `the bar goes above the selection, out of the hand's way`() {
+    fun `the bar goes just below the handle the finger let go of`() {
         val anchor = SelectionAnchor(top = 900, bottom = 1000, x = 540)
-        assertEquals(900 - gap - height, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
+        assertEquals(1000 + gap, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
     }
 
     @Test
-    fun `with no room above, the bar goes below the last handle`() {
-        val anchor = SelectionAnchor(top = 120, bottom = 260, x = 540)
-        assertEquals(260 + gap, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
+    fun `with no room below, the bar goes above the finger's line`() {
+        // The finger let go near the bottom of the screen.
+        val anchor = SelectionAnchor(top = 2100, bottom = 2250, x = 540)
+        assertEquals(2100 - gap - height, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
     }
 
     @Test
-    fun `a first line above the screen sends the bar below the selection`() {
-        val anchor = SelectionAnchor(top = null, bottom = 600, x = 540)
-        assertEquals(600 + gap, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
+    fun `a handle out of sight sends the bar above its line`() {
+        val anchor = SelectionAnchor(top = 600, bottom = null, x = 540)
+        assertEquals(600 - gap - height, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
     }
 
     @Test

@@ -204,12 +204,13 @@ class PassageView(
 
     /**
      * Scrolls the sheet, if it must, so the selection ends above row [y] of the window, where the
-     * selection sheet's top is, keeping [above] pixels over its start for the actions there.
+     * selection sheet's top is, keeping [below] pixels under the handle the finger let go of for the
+     * actions there.
      */
-    fun keepSelectionAbove(y: Int, above: Int) {
+    fun keepSelectionAbove(y: Int, below: Int) {
         val location = IntArray(2)
         getLocationInWindow(location)
-        selection.keepAbove(y - location[1], above)
+        selection.keepAbove(y - location[1], below)
     }
 
     /** The middle of character [offset] of block [index], in this view, or null when it isn't selectable text. */

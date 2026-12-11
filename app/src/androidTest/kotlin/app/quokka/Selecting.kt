@@ -99,15 +99,14 @@ object Selecting {
     }
 
     /**
-     * Checks [bar] leaves the selection in sight: it is above the line holding the selection's
-     * start, at [start], or below the end handle. Returns whether it is above.
+     * Checks [bar] sits just below the end handle, where the finger let go: across from it, and
+     * close under it, a short move for the thumb.
      */
-    fun assertClearOfSelection(view: ReaderView, bar: UiObject2, start: Position): Boolean {
-        val top = checkNotNull(onMain { view.lineTopOf(start) })
+    fun assertUnderTheFinger(view: ReaderView, bar: UiObject2) {
         val handle = checkNotNull(onMain { view.selectionHandles().second }) { "No end handle on screen" }
         val bounds = bar.visibleBounds
-        assertTrue("The bar ($bounds) covers the selection, from $top to ${handle.y}", bounds.bottom <= top || bounds.top >= handle.y)
-        return bounds.bottom <= top
+        assertTrue("The bar ($bounds) isn't just under the end handle at $handle", bounds.top >= handle.y && bounds.top - handle.y < Device.px(48f))
+        assertTrue("The bar ($bounds) isn't across from the end handle at $handle", handle.x.toInt() in bounds.left..bounds.right)
     }
 
     /** Waits for the selection sheet to be up and still. A hidden sheet keeps its last content below the screen. */

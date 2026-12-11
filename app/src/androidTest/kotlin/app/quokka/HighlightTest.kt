@@ -94,7 +94,7 @@ class HighlightTest {
         ui.click(middle.x.toInt(), middle.y.toInt())
         val bar = Selecting.bar()
         assertEquals("remove_highlight", actions(bar).first())
-        Selecting.assertClearOfSelection(view, bar, start)
+        Selecting.assertUnderTheFinger(view, bar)
         screenshot("highlight-selected")
         bar.findObject(By.res("action-remove_highlight")).click()
         Selecting.barGone()

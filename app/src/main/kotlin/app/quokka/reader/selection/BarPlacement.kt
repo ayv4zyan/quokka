@@ -3,17 +3,17 @@ package app.quokka.reader.selection
 /**
  * The row where the selection's action bar goes, [height] pixels tall and [gap] pixels from the
  * text, in a window whose free rows run from [areaTop] to [areaBottom], the sheet's top while one
- * is up. Above the selection comes first: the hand that selected is always below the finger, so it
- * never covers that spot, and the thumb was just there. Below the handle under the last line comes
- * next. A selection the sheet covers gets the bar just above the sheet, nearest to it, and one
- * that fills the screen gets it at the top, over it.
+ * is up. Just below the handle where the finger let go comes first: the thumb lifts away from
+ * there, and it is the shortest move back, however long the selection is. Above that line comes
+ * next, when there is no room below. A selection the sheet covers gets the bar just above the
+ * sheet, nearest to it, and one that fills the screen gets it at the top, over it.
  */
 fun barTop(anchor: SelectionAnchor, height: Int, gap: Int, areaTop: Int, areaBottom: Int): Int {
     val lowest = areaBottom - height
-    val above = anchor.top?.let { it - gap - height }
-    if (above != null && above in areaTop..lowest) return above
     val below = anchor.bottom?.let { it + gap }
     if (below != null && below in areaTop..lowest) return below
+    val above = anchor.top?.let { it - gap - height }
+    if (above != null && above in areaTop..lowest) return above
     if (above != null && above > lowest) return (lowest - gap).coerceAtLeast(areaTop)
     return areaTop + gap
 }

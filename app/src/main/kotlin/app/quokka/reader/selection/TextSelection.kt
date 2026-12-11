@@ -35,9 +35,10 @@ sealed interface SelectionState {
 }
 
 /**
- * Where a settled selection is in the window, so its actions can float beside it: [top] is the top
- * of its first line and [bottom] the bottom of the handle under its last line, each null while out
- * of sight, and [x] is the middle the actions center on.
+ * Where a settled selection is in the window, so its actions can float beside it: [bottom] is the
+ * bottom of the handle the finger let go of, the end it moved last, and [top] the top of that
+ * handle's line, each null while out of sight. [x] is where the actions center: on a one-line
+ * selection, its middle; on a longer one, where the finger let go.
  */
 data class SelectionAnchor(val top: Int?, val bottom: Int?, val x: Int)
 
@@ -104,6 +105,13 @@ internal class TextSelection(
     private class Drag(val anchor: TextRange, val dx: Float, val dy: Float, var x: Float, var y: Float)
 
     private var drag: Drag? = null
+
+    /**
+     * Whether the finger last moved the selection's start rather than its end. The actions float
+     * just below the end it let go of, a short move for the thumb however long the selection is. A
+     * selection no finger shaped, such as a highlight tapped, has them below its end.
+     */
+    private var movedStart = false
 
     /** The finger that went down last; after a long-press it moves the selection's end. */
     private var pointer = MotionEvent.INVALID_POINTER_ID
@@ -172,6 +180,7 @@ internal class TextSelection(
     fun select(range: TextRange) {
         endDrag()
         this.range = range
+        movedStart = false
         view.invalidate()
         settle()
     }
@@ -212,6 +221,7 @@ internal class TextSelection(
         val word = words(hit.index).at(offset, line.first, line.last) ?: return false
         val selected = TextRange(TextPoint(hit.index, word.start), TextPoint(hit.index, word.end))
         range = selected
+        movedStart = false
         drag = Drag(selected, 0f, 0f, x, y)
         // The finger stays down, and moving it extends the selection.
         view.parent?.requestDisallowInterceptTouchEvent(true)
@@ -235,6 +245,7 @@ internal class TextSelection(
         val caret = if (movesEnd) end!! else start!!
         val fixed = if (movesEnd) range.start else range.end
         words.clear()
+        movedStart = !movesEnd
         drag = Drag(TextRange(fixed, fixed), caret.x - x, (caret.top + caret.bottom) / 2f - y, x, y)
         onChange(SelectionState.Adjusting)
         return true
@@ -284,6 +295,7 @@ internal class TextSelection(
         }
         val selected = range ?: return
         val movesEnd = point >= anchor.start
+        movedStart = !movesEnd
         val moving = if (movesEnd) selected.end else selected.start
         val caret = surface.layout(moving.index).pieces.caret(moving.offset, end = movesEnd) ?: return
         val top = surface.topOf(moving.index)
@@ -352,16 +364,19 @@ internal class TextSelection(
 
     /**
      * Moves the text up so the settled selection ends above row [limit] of the screen, where the
-     * sheet's top is, as far as its start stays [above] pixels below the status bar, room for the
-     * actions over it. Called as the sheet moves, so the text rises with it.
+     * sheet's top is, with [below] pixels under the handle the finger let go of for the actions
+     * there, as far as its start stays below the status bar. Called as the sheet moves, so the text
+     * rises with it.
      */
-    fun keepAbove(limit: Int, above: Int) {
+    fun keepAbove(limit: Int, below: Int) {
         if (range == null || drag != null) return
         val end = endCaret ?: return
         val start = startCaret ?: return
+        val by = if (movedStart) start else end
+        val handle = handles[1].intrinsicHeight
         // The carets are where the last frame drew them, before any scroll made since.
-        val overlap = end.bottom + handles[1].intrinsicHeight + clearance - limit - revealed
-        val room = start.top - surface.insetTop - above - revealed
+        val overlap = maxOf(end.bottom + handle + clearance, by.bottom + handle + below) - limit - revealed
+        val room = start.top - surface.insetTop - revealed
         val dy = minOf(overlap, room)
         if (dy > 0) revealed += surface.scroll(dy)
     }
@@ -476,12 +491,18 @@ internal class TextSelection(
         val bottom = view.height - surface.insetBottom
         val start = startCaret?.takeIf { it.top >= top && it.bottom <= bottom }
         val end = endCaret?.takeIf { it.top >= top && it.bottom <= bottom }
-        // Over one line, the actions center on what is selected; over more, on the text.
-        val x = if (start != null && end != null && start.top == end.top) (start.x + end.x) / 2 else view.width / 2f
+        // The actions float under the handle the finger let go of, while it is in sight.
+        val by = (if (movedStart) start else end) ?: end ?: start
+        // Over one line, they center on what is selected; over more, where the finger let go.
+        val x = when {
+            start != null && end != null && start.top == end.top -> (start.x + end.x) / 2
+            by != null -> by.x
+            else -> view.width / 2f
+        }
         view.getLocationInWindow(location)
         return SelectionAnchor(
-            top = start?.let { location[1] + it.top },
-            bottom = end?.let { location[1] + it.bottom + handles[1].intrinsicHeight },
+            top = by?.let { location[1] + it.top },
+            bottom = by?.let { location[1] + it.bottom + handles[1].intrinsicHeight },
             x = location[0] + x.roundToInt(),
         )
     }
