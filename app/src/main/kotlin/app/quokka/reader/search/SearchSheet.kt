@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -43,7 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -65,6 +64,7 @@ import app.quokka.engine.search.Match
 import app.quokka.engine.search.Place
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * The search sheet: a field, and below it what the query finds as the reader types, grouped under
@@ -92,13 +92,10 @@ fun SearchSheet(search: SearchState, onResult: (Destination) -> Unit) {
     ) {
         // The sheet is a window of its own, with its own focus and keyboard.
         val focusManager = LocalFocusManager.current
-        val density = LocalDensity.current
         val windowInfo = LocalWindowInfo.current
         val window = windowInfo.containerSize.height
         val keyboardController = LocalSoftwareKeyboardController.current
-        // Part of the screen, or while the keyboard is up, enough above it for the field and the first results.
-        val keyboard = WindowInsets.ime.getBottom(density)
-        val height = with(density) { maxOf(window * HEIGHT, keyboard + window * ABOVE_KEYBOARD).coerceAtMost(window * MAX_HEIGHT).toDp() }
+        val ime = WindowInsets.ime
         // Scrolling the results puts the keyboard away, to show more of them.
         val putKeyboardAway = remember(focusManager) {
             object : NestedScrollConnection {
@@ -117,7 +114,21 @@ fun SearchSheet(search: SearchState, onResult: (Destination) -> Unit) {
             focus.requestFocus()
             keyboardController?.show()
         }
-        Column(Modifier.fillMaxWidth().height(height)) {
+        // Part of the screen, or while the keyboard is up, enough above it for the field and the first results.
+        // Sized during layout so the keyboard sliding in never recomposes the field or the list.
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .layout { measurable, constraints ->
+                    val keyboard = ime.getBottom(this)
+                    val targetHeight = maxOf(window * HEIGHT, keyboard + window * ABOVE_KEYBOARD)
+                        .coerceAtMost(window * MAX_HEIGHT)
+                        .roundToInt()
+                        .coerceIn(constraints.minHeight, constraints.maxHeight)
+                    val placeable = measurable.measure(constraints.copy(minHeight = targetHeight, maxHeight = targetHeight))
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                },
+        ) {
             TextField(
                 state = search.query,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(focus).testTag(TAG_FIELD),
