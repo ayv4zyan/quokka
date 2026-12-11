@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -44,6 +45,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -61,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import app.quokka.R
 import app.quokka.engine.search.Match
 import app.quokka.engine.search.Place
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -90,7 +93,9 @@ fun SearchSheet(search: SearchState, onResult: (Destination) -> Unit) {
         // The sheet is a window of its own, with its own focus and keyboard.
         val focusManager = LocalFocusManager.current
         val density = LocalDensity.current
-        val window = LocalWindowInfo.current.containerSize.height
+        val windowInfo = LocalWindowInfo.current
+        val window = windowInfo.containerSize.height
+        val keyboardController = LocalSoftwareKeyboardController.current
         // Part of the screen, or while the keyboard is up, enough above it for the field and the first results.
         val keyboard = WindowInsets.ime.getBottom(density)
         val height = with(density) { maxOf(window * HEIGHT, keyboard + window * ABOVE_KEYBOARD).coerceAtMost(window * MAX_HEIGHT).toDp() }
@@ -104,7 +109,14 @@ fun SearchSheet(search: SearchState, onResult: (Destination) -> Unit) {
             }
         }
         // A new search starts with the keyboard up. Reopened over results, the next one is a tap away, so it waits.
-        LaunchedEffect(Unit) { if (search.query.text.isEmpty()) focus.requestFocus() }
+        // The keyboard comes only to a focused window, and the sheet's window takes focus a moment
+        // after it first composes, so the field waits for it.
+        LaunchedEffect(Unit) {
+            if (search.query.text.isNotEmpty()) return@LaunchedEffect
+            snapshotFlow { windowInfo.isWindowFocused }.first { it }
+            focus.requestFocus()
+            keyboardController?.show()
+        }
         Column(Modifier.fillMaxWidth().height(height)) {
             TextField(
                 state = search.query,
