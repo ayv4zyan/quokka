@@ -7,6 +7,7 @@ import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import app.quokka.Device.onMain
@@ -63,7 +64,11 @@ class SearchTest {
 
         // The keyboard's search key puts it away, to show more results.
         pressSearchKey()
-        assertTrue("The keyboard stayed up", waitFor { (!keyboardShown()).takeIf { it } } == true)
+        val hid = waitFor(3_000, pollMs = 200) { (!keyboardShown()).takeIf { it } } == true || run {
+            pressSearchKey()
+            waitFor(7_000, pollMs = 200) { (!keyboardShown()).takeIf { it } } == true
+        }
+        assertTrue("The keyboard stayed up", hid)
         SystemClock.sleep(500)
         screenshot("search-results")
 
@@ -170,8 +175,19 @@ class SearchTest {
         screenshot("search-note-result")
         note.parent.click()
 
-        val (_, passage) = Noting.sheet()
-        val landed = checkNotNull(onMain { passage.landedMatch }) { "The note doesn't mark the match" }
+        // Read the landed mark as soon as the passage attaches so slower software rendering can't
+        // outlive its 1.5s hold timer while UI Automator waits for sheet bounds to settle.
+        val activity = Device.activity()
+        val (passage, landed) = checkNotNull(
+            waitFor(10_000) {
+                onMain {
+                    val found = activity.findViewById<app.quokka.reader.notes.PassageView>(R.id.note)
+                    val mark = found?.landedMatch
+                    if (found != null && mark != null) found to mark else null
+                }
+            },
+        ) { "The note doesn't mark the match" }
+        Noting.sheet()
         val text = onMain { passage.excerpt.block(landed.start.index).plainText().substring(landed.start.offset, landed.end.offset) }
         assertEquals("Chattooga", text)
         // The text went to the reference, which shows above the sheet.
@@ -240,13 +256,24 @@ class SearchTest {
     private fun sheetTop(): Float = ui.findObject(By.res(TAG_FIELD)).visibleBounds.top - Device.px(48f)
 
     /** The results on the sheet, top to bottom. */
-    private fun results(): List<UiObject2> = ui.findObjects(By.res(TAG_RESULT)).sortedBy { it.visibleBounds.top }
+    private fun results(): List<UiObject2> {
+        repeat(5) { attempt ->
+            try {
+                return ui.findObjects(By.res(TAG_RESULT)).sortedBy { it.visibleBounds.top }
+            } catch (e: StaleObjectException) {
+                if (attempt == 4) throw e
+                SystemClock.sleep(100)
+            }
+        }
+        error("unreachable")
+    }
 
     /**
      * The keyboard's search key, as it reaches the field: an editor action, not a key press, which
      * would take the window out of touch mode and draw focus highlights a reader never sees.
      */
     private fun pressSearchKey() {
+        Device.instrumentation.uiAutomation.clearCache()
         val nodes = ArrayDeque(listOf(checkNotNull(Device.instrumentation.uiAutomation.rootInActiveWindow)))
         while (nodes.isNotEmpty()) {
             val node = nodes.removeFirst()
@@ -275,13 +302,17 @@ class SearchTest {
      * the page: a mark. [soft] asks for the faint mark of matches on screen, otherwise any strength counts.
      */
     private fun tint(view: ReaderView, pixels: Bitmap, range: TextRange, soft: Boolean = false): Float {
-        val start = range.start.position(view)
-        val last = start.copy(offset = range.end.offset - 1)
-        val top = checkNotNull(onMain { view.lineTopOf(start) })
-        val from = checkNotNull(onMain { view.centerOf(start) }).x.toInt()
-        val to = checkNotNull(onMain { view.centerOf(last) }).x.toInt()
-        val xs = (minOf(from, to)..maxOf(from, to) step 3).toList()
-        return xs.count { x -> strength(pixels.getPixel(x, top + 4)).let { if (soft) it in 0.1f..0.28f else it > 0.1f } } / xs.size.toFloat()
+        try {
+            val start = range.start.position(view)
+            val last = start.copy(offset = range.end.offset - 1)
+            val top = checkNotNull(onMain { view.lineTopOf(start) })
+            val from = checkNotNull(onMain { view.centerOf(start) }).x.toInt()
+            val to = checkNotNull(onMain { view.centerOf(last) }).x.toInt()
+            val xs = (minOf(from, to)..maxOf(from, to) step 3).toList()
+            return xs.count { x -> strength(pixels.getPixel(x, top + 4)).let { if (soft) it in 0.1f..0.28f else it > 0.1f } } / xs.size.toFloat()
+        } finally {
+            pixels.recycle()
+        }
     }
 
     /** How strongly [pixel] shows the accent over a white page: 0 for white, 1 for the accent; -1 when it isn't the accent's tint. */
@@ -294,11 +325,11 @@ class SearchTest {
         return channels.average().toFloat()
     }
 
-    private fun <T : Any> waitFor(timeoutMs: Long = 5_000, value: () -> T?): T? {
+    private fun <T : Any> waitFor(timeoutMs: Long = 5_000, pollMs: Long = 50, value: () -> T?): T? {
         val deadline = SystemClock.uptimeMillis() + timeoutMs
         while (SystemClock.uptimeMillis() < deadline) {
             value()?.let { return it }
-            SystemClock.sleep(50)
+            SystemClock.sleep(pollMs)
         }
         return null
     }

@@ -4,6 +4,7 @@ import android.graphics.PointF
 import android.graphics.Rect
 import android.os.SystemClock
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import app.quokka.Device.onMain
@@ -52,12 +53,13 @@ object Noting {
         val deadline = SystemClock.uptimeMillis() + 10_000
         var last: Rect? = null
         while (SystemClock.uptimeMillis() < deadline) {
-            val bounds = ui.findObject(By.res("note-sheet"))?.visibleBounds
+            val found = ui.findObject(By.res("note-sheet"))
+            val bounds = found?.let(::boundsOrNull)
             if (bounds != null && shown(bounds)) {
                 if (bounds == last) {
                     val activity = Device.activity()
                     val note = checkNotNull(onMain { activity.findViewById<PassageView>(R.id.note) })
-                    return ui.findObject(By.res("note-sheet")) to note
+                    return (ui.findObject(By.res("note-sheet")) ?: found) to note
                 }
                 last = bounds
             }
@@ -71,11 +73,18 @@ object Noting {
     fun sheetGone() {
         val deadline = SystemClock.uptimeMillis() + 5_000
         while (SystemClock.uptimeMillis() < deadline) {
-            val bounds = ui.findObject(By.res("note-sheet"))?.visibleBounds
-            if (bounds == null || !shown(bounds)) return
+            val found = ui.findObject(By.res("note-sheet")) ?: return
+            val bounds = boundsOrNull(found)
+            if (bounds != null && !shown(bounds)) return
             SystemClock.sleep(100)
         }
         error("The note sheet stayed up")
+    }
+
+    private fun boundsOrNull(sheet: UiObject2): Rect? = try {
+        sheet.visibleBounds
+    } catch (_: StaleObjectException) {
+        null
     }
 
     /** A hidden sheet keeps its last page below the screen; a short note shows only a line or two above its bottom. */
@@ -86,7 +95,7 @@ object Noting {
      * and unlike its bottom bar, a sheet never covers the status bar.
      */
     fun chromeShown(): Boolean {
-        SystemClock.sleep(600)
+        SystemClock.sleep(250)
         return Device.statusBarVisible()
     }
 

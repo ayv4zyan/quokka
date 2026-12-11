@@ -9,16 +9,18 @@
 
     scripts/test-books.py <out>
 """
+import os
 import sys
 import zipfile
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 out = Path(sys.argv[1])
+corpus = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(os.environ.get("QUOKKA_CORPUS", root / "corpus"))
 
 
 def locked():
-    with zipfile.ZipFile(root / "corpus/idpf/wasteland.epub") as book, zipfile.ZipFile(out / "locked.epub", "w") as locked:
+    with zipfile.ZipFile(corpus / "idpf/wasteland.epub") as book, zipfile.ZipFile(out / "locked.epub", "w") as locked:
         text = next(name for name in book.namelist() if name.endswith(".xhtml") and "nav" not in name)
         for item in book.infolist():
             locked.writestr(item, book.read(item))
@@ -34,7 +36,7 @@ def locked():
 
 
 def see_through():
-    with zipfile.ZipFile(root / "corpus/idpf/georgia-cfi.epub") as georgia:
+    with zipfile.ZipFile(corpus / "idpf/georgia-cfi.epub") as georgia:
         picture = georgia.read("EPUB/images/cover.png")
     paragraph = ("The picture below is printed in black on nothing at all, the way a scan of a printed "
                  "page often is, so that whatever page it is placed on shows through around its type. ") * 3

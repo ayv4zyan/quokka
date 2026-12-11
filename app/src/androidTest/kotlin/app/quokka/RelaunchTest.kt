@@ -60,7 +60,7 @@ class RelaunchTest {
         // The line where reading stopped carries the re-entry mark in the margin, until a few seconds of reading pass.
         assertEquals(now, onMain { view.markedLine })
         val lineHeight = Device.px(onMain { view.textSizeSp }) * 1.5f
-        val marked = Device.markPixels(lineTop, lineHeight.toInt())
+        val marked = Device.waitFor { Device.markPixels(lineTop, lineHeight.toInt()).takeIf { it > 100 } }
         assertTrue("Only $marked accent pixels beside the line", marked > 100)
         screenshot("reentry-mark")
         SystemClock.sleep(ReentryMark.HOLD_MS + 1_500)

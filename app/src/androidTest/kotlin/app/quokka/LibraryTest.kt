@@ -299,7 +299,7 @@ class LibraryTest {
     /** A book opens with its chrome up; back puts it away first, as it does for the reader. */
     private fun hideChrome(view: ReaderView) {
         settled(view)
-        if (ui.wait(Until.hasObject(By.res(TAG_BAR)), 3_000)) ui.pressBack()
+        if (ui.wait(Until.hasObject(By.res(TAG_BAR)), 2_500)) ui.pressBack()
         assertTrue(ui.wait(Until.gone(By.res(TAG_BAR)), 5_000))
     }
 

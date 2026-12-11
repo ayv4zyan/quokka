@@ -30,8 +30,15 @@ object Picker {
         // The list shows whole names and more of them than the grid.
         if (ui.hasObject(By.desc("List view"))) act(By.desc("List view")) { it.click() }
         for ((picked, name) in names.withIndex()) {
-            retrying { if (picked == 0) find(name).longClick() else find(name).click() }
-            val count = ui.wait(Until.findObject(By.res(id("action_bar_title")).textStartsWith("${picked + 1} ")), 5_000)
+            var count: UiObject2? = null
+            for (attempt in 1..3) {
+                retrying {
+                    val item = find(name)
+                    if (picked == 0) item.longClick() else item.click()
+                }
+                count = ui.wait(Until.findObject(By.res(id("action_bar_title")).textStartsWith("${picked + 1} ")), 2_500)
+                if (count != null) break
+            }
             assertTrue("$name wasn't picked", count != null)
         }
         act(By.res(id("action_menu_select"))) { it.click() }
@@ -41,14 +48,19 @@ object Picker {
     /** The file named [name] in the list, scrolled fully into view. */
     private fun find(name: String): UiObject2 {
         val list = ui.findObject(By.res(id("dir_list")))
-        val file = ui.findObject(By.text(name))
-            ?: list.scrollUntil(Direction.DOWN, Until.findObject(By.text(name)))
-            ?: list.scrollUntil(Direction.UP, Until.findObject(By.text(name)))
-            ?: error("$name is not in Downloads; run scripts/e2e.sh, which puts the test books there")
+        var file = ui.findObject(By.text(name))
+        if (file == null) {
+            file = list.scrollUntil(Direction.DOWN, Until.findObject(By.text(name)))
+                ?: list.scrollUntil(Direction.UP, Until.findObject(By.text(name)))
+                ?: error("$name is not in Downloads; run scripts/e2e.sh, which puts the test books there")
+            SystemClock.sleep(150)
+            file = ui.findObject(By.text(name)) ?: file
+        }
         // A name at the bottom edge may belong to a file mostly below it.
         if (file.visibleBounds.bottom > list.visibleBounds.bottom - EDGE) {
             list.scroll(Direction.DOWN, 0.3f)
-            return ui.findObject(By.text(name))
+            SystemClock.sleep(150)
+            return ui.findObject(By.text(name)) ?: file
         }
         return file
     }

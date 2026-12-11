@@ -100,11 +100,14 @@ class AcceptanceTest {
         // A messenger may label the file as any file. Android asks which app opens it, and Quokka,
         // picked once, opens it by its .epub name, just the same.
         ui.pressHome()
+        assertTrue(ui.wait(Until.gone(By.pkg(PACKAGE)), 5_000))
         openFromAnotherApp(Books.WASTELAND, type = "application/octet-stream")
         // The first time it lists the apps; once Quokka was picked, it offers Quokka first.
-        assertTrue("Android didn't ask which app", ui.wait(Until.hasObject(By.textStartsWith("Open with")), 5_000))
-        ui.findObject(By.text("Quokka"))?.click()
-        checkNotNull(ui.wait(Until.findObject(By.res("android:id/button_once").enabled(true)), 2_000)) { "No \"Just once\"" }.click()
+        assertTrue("Android didn't ask which app", ui.wait(Until.hasObject(By.textStartsWith("Open with")), 10_000))
+        if (!ui.hasObject(By.res("android:id/button_once").enabled(true))) {
+            checkNotNull(ui.wait(Until.findObject(By.text("Quokka")), 5_000)) { "Quokka isn't in \"Open with\"" }.click()
+        }
+        checkNotNull(ui.wait(Until.findObject(By.res("android:id/button_once").enabled(true)), 5_000)) { "No \"Just once\"" }.click()
         val poem = reader(Books.WASTELAND_TITLE)
         assertTextShown(poem)
         shot("f01-messenger")
@@ -148,7 +151,7 @@ class AcceptanceTest {
 
     @Test
     fun f03_reentryMarkOnTheLastLineRead() {
-        fresh()
+        resetReader()
         val view = open(Books.FRANKENSTEIN, Books.FRANKENSTEIN_TITLE, Position(8, 2))
         // A jump puts away the mark the book opened with.
         onMain { view.jumpTo(Position(8, 3)) }
@@ -158,28 +161,29 @@ class AcceptanceTest {
         // Away to another app, and back.
         ui.pressHome()
         assertTrue(ui.wait(Until.gone(By.pkg(PACKAGE)), 5_000))
+        Device.waitForStopped()
         launch()
-        val here = settled(reader(Books.FRANKENSTEIN_TITLE)).position
-        assertEquals(here, waitFor { onMain { view.markedLine } })
-        val top = checkNotNull(onMain { view.lineTopOf(here) })
-        val line = (Device.px(onMain { view.textSizeSp }) * 1.5f).toInt()
-        assertTrue("No mark beside the line", Device.markPixels(top, line) > 100)
+        val returned = reader(Books.FRANKENSTEIN_TITLE)
+        val here = settled(returned).position
+        assertEquals(here, waitFor { onMain { returned.markedLine } })
+        val top = checkNotNull(onMain { returned.lineTopOf(here) })
+        val line = (Device.px(onMain { returned.textSizeSp }) * 1.5f).toInt()
+        assertTrue("No mark beside the line", waitFor { Device.markPixels(top, line).takeIf { it > 100 } } > 100)
         shot("f03")
 
         // Once the reader has read a screen on, the mark is gone: back at the line, nothing marks it.
         repeat(3) { Device.readOn(ui.displayHeight / 2) }
-        settled(view)
+        settled(returned)
         repeat(3) { Device.readOn(-ui.displayHeight / 2) }
-        settled(view)
-        val again = checkNotNull(onMain { view.lineTopOf(here) })
+        settled(returned)
+        val again = checkNotNull(onMain { returned.lineTopOf(here) })
         assertTrue("The line isn't on screen: $again", again in 0 until ui.displayHeight - line)
-        SystemClock.sleep(1_000)
-        assertEquals(0, Device.markPixels(again, line))
+        assertEquals(0, waitFor { Device.markPixels(again, line).takeIf { it == 0 } })
     }
 
     @Test
     fun f04_oneContinuousScrollThroughTheBook() {
-        fresh()
+        resetReader()
         openFromAnotherApp(Books.FRANKENSTEIN)
         val view = reader(Books.FRANKENSTEIN_TITLE)
         val book = view.book!!
@@ -217,7 +221,7 @@ class AcceptanceTest {
 
     @Test
     fun f05_pinchResizesTheTextAroundTheFingers() {
-        fresh()
+        resetReader()
         val view = open(Books.FRANKENSTEIN, Books.FRANKENSTEIN_TITLE, Position(6, 4))
         hideChrome()
         val surface = ui.findObject(By.res(PACKAGE, "reader"))
@@ -244,7 +248,7 @@ class AcceptanceTest {
 
     @Test
     fun f06_typefacesPreviewedLiveAndThemeFollowsThePhone() {
-        fresh()
+        resetReader()
         val view = open(Books.FRANKENSTEIN, Books.FRANKENSTEIN_TITLE, Position(8, 2))
         showChrome()
         val before = settled(view)
@@ -252,7 +256,7 @@ class AcceptanceTest {
         ui.findObject(By.res(STYLE_BUTTON)).click()
         assertNotNull("The Aa sheet didn't open", ui.wait(Until.findObject(By.res(STYLE_SHEET)), 5_000))
         ui.wait(Until.findObject(By.res(tagOf(Theme.AUTO))), 5_000)
-        SystemClock.sleep(600)
+        SystemClock.sleep(300)
         // The page above the sheet, which starts a drag handle above the swatches.
         val above = Rect(0, top, ui.displayWidth, ui.findObject(By.res(tagOf(Face.DEFAULT))).visibleBounds.top - Device.px(64f).toInt())
         assertTrue("The sheet covers the page: $above", above.height() > ui.displayHeight / 4)
@@ -288,7 +292,7 @@ class AcceptanceTest {
 
     @Test
     fun f07_aWordShowsItsMeaningASentenceWhatToDoWithIt() {
-        fresh()
+        resetReader()
         openFromAnotherApp(Books.FRANKENSTEIN)
         val view = reader(Books.FRANKENSTEIN_TITLE)
         val saw = Selecting.find(view.book!!, "saw")
@@ -316,7 +320,7 @@ class AcceptanceTest {
 
     @Test
     fun f08_aFootnoteOpensInASheet() {
-        fresh()
+        resetReader()
         openFromAnotherApp(Books.GEORGIA)
         val view = reader(Books.GEORGIA_TITLE)
         val ref = Noting.find(view.book!!) { style, label -> style is NoteRef && style.target.stream == Stream.NOTES && label == "1" }
@@ -335,7 +339,7 @@ class AcceptanceTest {
 
     @Test
     fun f09_aPictureOpensFullscreenAndZooms() {
-        fresh()
+        resetReader()
         openFromAnotherApp(Books.PRIDE)
         val view = reader(Books.PRIDE_TITLE)
         val stream = ReadingStream(view.book!!)
@@ -368,7 +372,7 @@ class AcceptanceTest {
 
     @Test
     fun f10_theScrubberIsTheTableOfContents() {
-        fresh()
+        resetReader()
         val view = open(Books.FRANKENSTEIN, Books.FRANKENSTEIN_TITLE, Position(3, 0))
         showChrome()
         val start = settled(view)
@@ -406,7 +410,7 @@ class AcceptanceTest {
 
     @Test
     fun f11_progressIsTimeLeftInTheChapter() {
-        fresh()
+        resetReader()
         // Chapter 7, one of the book's longest.
         val view = open(Books.FRANKENSTEIN, Books.FRANKENSTEIN_TITLE, Position(13, 0))
         showChrome()
@@ -430,7 +434,7 @@ class AcceptanceTest {
 
     @Test
     fun f12_textIsEdgeToEdgeAndBarsFollowTheScroll() {
-        fresh()
+        resetReader()
         val view = open(Books.FRANKENSTEIN, Books.FRANKENSTEIN_TITLE, Position(8, 2))
         showChrome()
         // The page is the whole screen, under the status bar and the gesture handle.
@@ -476,8 +480,10 @@ class AcceptanceTest {
         Picker.pickFromDownloads(Books.WASTELAND)
         assertTrue(ui.wait(Until.gone(By.res(TAG_ADDING)), 60_000))
         val poem = tile(Books.WASTELAND_TITLE)
-        SystemClock.sleep(600)
-        assertTrue("The cover isn't a picture", colorsIn(poem.visibleBounds.let { Rect(it.left, it.top, it.right, it.top + it.width() * 3 / 2) }) > 20)
+        val coverColors = waitFor {
+            colorsIn(poem.visibleBounds.let { Rect(it.left, it.top, it.right, it.top + it.width() * 3 / 2) }).takeIf { it > 20 }
+        }
+        assertTrue("The cover isn't a picture", coverColors > 20)
         shot("f13")
 
         // A long press offers to remove it, and it goes.
@@ -492,7 +498,7 @@ class AcceptanceTest {
 
     @Test
     fun f14_searchInsideTheBook() {
-        fresh()
+        resetReader()
         openFromAnotherApp(Books.FRANKENSTEIN)
         val view = reader(Books.FRANKENSTEIN_TITLE)
         // In the first letter, past the contents.
@@ -518,6 +524,8 @@ class AcceptanceTest {
         val top = checkNotNull(onMain { view.lineTopOf(stream.position(landed.start.index, landed.start.offset)) })
         assertTrue("The match isn't on screen: its line is at $top", top in Device.readingTop(view) until ui.displayHeight / 2)
         shot("f14-landed")
+        // Wait for the search sheet's keyboard to finish hiding so back reaches the reader, not the IME.
+        waitFor { onMain { view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != true }.takeIf { it } }
         ui.pressBack()
         assertEquals(before, settled(view))
     }
@@ -623,7 +631,6 @@ class AcceptanceTest {
             assertNotNull(ui.findObject(By.text("Quokka can’t open this")))
             // Under the name the reader knows the file by.
             assertNotNull(ui.findObject(By.text(file)))
-            SystemClock.sleep(400)
             shot(name)
             ui.pressBack()
             assertTrue(ui.wait(Until.gone(By.res(TAG_CANT_OPEN)), 5_000))
@@ -635,7 +642,7 @@ class AcceptanceTest {
 
     @Test
     fun f18_talkBackReadsTheBookText() {
-        fresh()
+        resetReader()
         val view = open(Books.FRANKENSTEIN, Books.FRANKENSTEIN_TITLE, Position(8, 2))
         hideChrome()
         val here = settled(view).position
@@ -654,9 +661,8 @@ class AcceptanceTest {
 
     @Test
     fun f19_predictiveBackShowsTheLibraryAsTheGestureGoes() {
-        fresh()
-        openFromAnotherApp(Books.FRANKENSTEIN)
-        val view = reader(Books.FRANKENSTEIN_TITLE)
+        resetReader()
+        val view = open(Books.FRANKENSTEIN, Books.FRANKENSTEIN_TITLE, Position(8, 2))
         // Reading on puts the chrome away, as it does for a reader whose phone has no back key.
         Device.readOn(ui.displayHeight / 3)
         assertChrome(shown = false)
@@ -684,7 +690,7 @@ class AcceptanceTest {
 
     @Test
     fun f20_materialYouColorsOnTheChrome() {
-        fresh()
+        resetReader()
         openFromAnotherApp(Books.FRANKENSTEIN)
         settled(reader(Books.FRANKENSTEIN_TITLE))
         hideChrome()
@@ -712,12 +718,25 @@ class AcceptanceTest {
     /** Starts from nothing, as a new reader: no books, the style a reader starts with, the phone light. */
     private fun fresh() {
         Device.emptyLibrary()
+        resetStyle()
+    }
+
+    /** Resets reader state (active screen, highlights, style, night mode) while keeping already-converted books cached on disk. */
+    private fun resetReader() {
+        Device.closeReader()
+        for (id in app.library.ids()) app.highlights.removeBook(id)
+        resetStyle()
+    }
+
+    private fun resetStyle() {
         onMain {
             app.style.choose(Face.DEFAULT)
             app.style.choose(Theme.AUTO)
         }
         app.style.textSizeSp = ReaderView.DEFAULT_TEXT_SIZE
-        Device.shell("cmd uimode night no")
+        if (Device.instrumentation.targetContext.resources.configuration.isNightModeActive) {
+            Device.shell("cmd uimode night no")
+        }
     }
 
     /** Opens [file] from another app at [at], with nothing for back to undo. */
@@ -735,12 +754,12 @@ class AcceptanceTest {
     private fun showChrome() {
         if (!ui.wait(Until.hasObject(By.res(TAG_BAR)), 1_500)) Device.scrollBack(ui.displayHeight / 10)
         assertChrome(shown = true)
-        SystemClock.sleep(300)
+        SystemClock.sleep(150)
     }
 
     /** A book opens with its chrome up; back puts it away first. */
     private fun hideChrome() {
-        if (ui.wait(Until.hasObject(By.res(TAG_BAR)), 2_000)) ui.pressBack()
+        if (ui.wait(Until.hasObject(By.res(TAG_BAR)), 1_500)) ui.pressBack()
         assertChrome(shown = false)
     }
 

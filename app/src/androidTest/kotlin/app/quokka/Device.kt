@@ -23,6 +23,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -31,7 +32,11 @@ import app.quokka.library.TAG_SHELF
 import app.quokka.reader.ReaderView
 import app.quokka.reader.ReaderViewModel
 import app.quokka.reader.layout.Typography
+import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
 import kotlin.math.abs
 
 /**
@@ -40,15 +45,67 @@ import kotlin.math.abs
  */
 object Device {
     val instrumentation get() = InstrumentationRegistry.getInstrumentation()
-    val ui: UiDevice get() = UiDevice.getInstance(instrumentation)
+    val ui: UiDevice
+        get() {
+            configureUiAutomator()
+            return UiDevice.getInstance(instrumentation)
+        }
 
-    /** Where screenshots and hand-off files go; `scripts/e2e.sh` pulls them into `build/e2e/`. */
+    @Volatile private var uiAutomatorConfigured = false
+
+    /**
+     * Bounds UI Automator's internal idle and click-ack waits. Default timeouts (10 s idle, 3 s
+     * click ack) stall on custom Views (ReaderView/PassageView), blinking cursors, and Compose
+     * progress indicators; tests already wait explicitly on the UI state they assert.
+     */
+    private fun configureUiAutomator() {
+        if (uiAutomatorConfigured) return
+        Configurator.getInstance().apply {
+            waitForIdleTimeout = 500L
+            actionAcknowledgmentTimeout = 200L
+            scrollAcknowledgmentTimeout = 200L
+        }
+        uiAutomatorConfigured = true
+    }
+
+    /** Where hand-off files go; `scripts/e2e.sh` pulls them into `build/e2e/`. */
     const val OUTPUT = "/data/local/tmp/quokka-e2e"
+
+    private val screenshotsEnabled: Boolean
+        get() = InstrumentationRegistry.getArguments().getString("screenshots") != "false"
+
+    private val screenshotWriter = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "e2e-screenshots").apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY
+        }
+    }
+
+    /** Caps queued bitmaps so async PNG encoding never spikes emulator RAM. */
+    private val screenshotBudget = Semaphore(2)
+    @Volatile private var outputDirReady = false
+    @Volatile private var downloadIds: Map<String, String>? = null
 
     /** Runs [command] as the shell user, which is another app as far as Quokka knows, and returns its output. */
     fun shell(command: String): String {
         val output = instrumentation.uiAutomation.executeShellCommand(command)
         return FileInputStream(output.fileDescriptor).use { it.readBytes().toString(Charsets.UTF_8) }.also { output.close() }
+    }
+
+    private fun queryDownloadIds(): Map<String, String> {
+        val out = shell("content query --uri content://media/external/downloads --projection _id:_display_name")
+        val map = HashMap<String, String>()
+        for (line in out.lines()) {
+            val idStart = line.indexOf("_id=")
+            val nameStart = line.indexOf("_display_name=")
+            if (idStart >= 0 && nameStart >= 0) {
+                val idEnd = line.indexOf(',', idStart).let { if (it > 0) it else line.length }
+                val id = line.substring(idStart + 4, idEnd).trim()
+                val name = line.substring(nameStart + 14).trim()
+                if (name.isNotEmpty() && id.isNotEmpty()) map[name] = id
+            }
+        }
+        return map
     }
 
     /**
@@ -57,10 +114,8 @@ object Device {
      * the file with another [type], such as application/octet-stream.
      */
     fun openFromAnotherApp(fileName: String, type: String = "application/epub+zip") {
-        val row = shell("content query --uri content://media/external/downloads --projection _id:_display_name")
-            .lines().firstOrNull { it.endsWith("_display_name=$fileName") }
+        val id = downloadIds?.get(fileName) ?: queryDownloadIds().also { downloadIds = it }[fileName]
             ?: error("$fileName is not in Downloads; run scripts/e2e.sh, which puts the test books there")
-        val id = row.substringAfter("_id=").substringBefore(',')
         shell("am start -a android.intent.action.VIEW -d content://media/external/downloads/$id -t $type --grant-read-uri-permission")
     }
 
@@ -76,6 +131,17 @@ object Device {
 
     /** The activity on screen. */
     fun activity(): Activity = resumedActivity() ?: error("No activity on screen")
+
+    /** Waits until the app's activity has actually stopped (ON_STOP delivered) after leaving it. */
+    fun waitForStopped(timeoutMs: Long = 5_000) {
+        waitFor(timeoutMs) {
+            onMain {
+                val registry = ActivityLifecycleMonitorRegistry.getInstance()
+                registry.getActivitiesInStage(Stage.RESUMED).isEmpty() &&
+                    registry.getActivitiesInStage(Stage.STOPPED).isNotEmpty()
+            }.takeIf { it }
+        }
+    }
 
     /** Waits until the reader shows the book whose title starts with [title] and has laid it out. */
     fun reader(title: String, timeoutMs: Long = 60_000): ReaderView {
@@ -96,19 +162,22 @@ object Device {
 
     /** Waits until the text has stopped moving, and returns where the reader is. */
     fun settled(view: ReaderView): Locator {
-        fun now() = onMain { view.currentLocator()?.let { it to view.lineTopOf(it.position) } }
-        var last = now()
+        fun state() = onMain {
+            val locator = view.currentLocator() ?: return@onMain null
+            Triple(locator, view.lineTopOf(locator.position), view.isSettled)
+        }
+        var last = state()
         var stableSince = SystemClock.uptimeMillis()
         val deadline = stableSince + 15_000
         while (SystemClock.uptimeMillis() < deadline) {
-            SystemClock.sleep(50)
-            val now = now()
-            if (now != last) {
+            val now = state()
+            if (now != null && now.third && last != null && now.first == last.first && now.second == last.second) {
+                if (SystemClock.uptimeMillis() - stableSince >= 150) return now.first
+            } else {
                 last = now
                 stableSince = SystemClock.uptimeMillis()
-            } else if (SystemClock.uptimeMillis() - stableSince > 500) {
-                return now!!.first
             }
+            SystemClock.sleep(25)
         }
         error("The text never stopped moving")
     }
@@ -151,13 +220,39 @@ object Device {
     }
 
     fun screenshot(name: String) {
-        shell("mkdir -p $OUTPUT")
-        shell("screencap -p $OUTPUT/$name.png")
+        if (!screenshotsEnabled) return
+        val dir = instrumentation.targetContext.getExternalFilesDir("e2e") ?: return
+        if (!dir.exists()) dir.mkdirs()
+        val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return
+        screenshotBudget.acquire()
+        screenshotWriter.execute {
+            try {
+                FileOutputStream(File(dir, "$name.png")).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+            } finally {
+                bitmap.recycle()
+                screenshotBudget.release()
+            }
+        }
+    }
+
+    /** Waits for any screenshots encoding in the background to finish writing to disk. */
+    fun flushScreenshots() {
+        if (!screenshotsEnabled) return
+        screenshotWriter.submit {}.get()
+    }
+
+    private fun ensureOutputDir() {
+        if (!outputDirReady) {
+            shell("mkdir -p $OUTPUT")
+            outputDirReady = true
+        }
     }
 
     /** Leaves [text] in [OUTPUT] for a later test run, which may be in a new process. */
     fun writeShared(name: String, text: String) {
-        shell("mkdir -p $OUTPUT")
+        ensureOutputDir()
         val (output, input) = instrumentation.uiAutomation.executeShellCommandRw("tee $OUTPUT/$name")
         ParcelFileDescriptor.AutoCloseOutputStream(input).use { it.write(text.toByteArray()) }
         ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
@@ -179,11 +274,11 @@ object Device {
         return onMain { ViewModelProvider(activity)[ReaderViewModel::class.java] }
     }
 
-    /** A finger held still at ([x], [y]) for twice the long-press timeout, then lifted. */
+    /** A finger held still at ([x], [y]) past the long-press timeout, then lifted. */
     fun longPress(x: Float, y: Float) {
         val down = SystemClock.uptimeMillis()
         touch(down, MotionEvent.ACTION_DOWN, x, y)
-        SystemClock.sleep(ViewConfiguration.getLongPressTimeout() * 2L)
+        SystemClock.sleep(ViewConfiguration.getLongPressTimeout() + 120L)
         touch(down, MotionEvent.ACTION_UP, x, y)
     }
 
@@ -191,12 +286,12 @@ object Device {
     fun drag(from: PointF, to: PointF, held: () -> Unit = {}) {
         val down = SystemClock.uptimeMillis()
         touch(down, MotionEvent.ACTION_DOWN, from.x, from.y)
-        val steps = 30
+        val steps = 16
         for (step in 1..steps) {
-            SystemClock.sleep(16)
+            SystemClock.sleep(12)
             touch(down, MotionEvent.ACTION_MOVE, from.x + (to.x - from.x) * step / steps, from.y + (to.y - from.y) * step / steps)
         }
-        SystemClock.sleep(300)
+        SystemClock.sleep(150)
         // The finger lifts even when a check fails while it is down: a finger left down refuses every later touch.
         try {
             held()
@@ -225,12 +320,13 @@ object Device {
         val from = ui.displayHeight * (if (pixels > 0) 3 else 1) / 4f
         val downTime = SystemClock.uptimeMillis()
         touch(downTime, MotionEvent.ACTION_DOWN, x, from)
-        for (step in 1..20) {
-            touch(downTime, MotionEvent.ACTION_MOVE, x, from - pixels * step / 20f)
-            SystemClock.sleep(16)
+        val steps = 12
+        for (step in 1..steps) {
+            touch(downTime, MotionEvent.ACTION_MOVE, x, from - pixels * step / steps.toFloat())
+            SystemClock.sleep(12)
         }
-        repeat(4) {
-            SystemClock.sleep(50)
+        repeat(2) {
+            SystemClock.sleep(40)
             touch(downTime, MotionEvent.ACTION_MOVE, x, from - pixels)
         }
         touch(downTime, MotionEvent.ACTION_UP, x, from - pixels)
@@ -281,17 +377,23 @@ object Device {
     /** Waits until the library shows. */
     fun library(): UiObject2 = ui.wait(Until.findObject(By.res(TAG_SHELF)), 10_000) ?: error("The library never showed")
 
-    /**
-     * Empties the library, as before the first start: every book, its files, its place and its
-     * highlights. A book on screen is put away first.
-     */
-    fun emptyLibrary() {
+    /** Closes any book currently on screen without deleting books from the library. */
+    fun closeReader() {
         val app = QuokkaApp.of(instrumentation.targetContext)
         if (resumedActivity() != null) {
             val viewModel = viewModel()
             onMain { viewModel.close() }
         }
         app.shelf.dismissCantOpen()
+    }
+
+    /**
+     * Empties the library, as before the first start: every book, its files, its place and its
+     * highlights. A book on screen is put away first.
+     */
+    fun emptyLibrary() {
+        val app = QuokkaApp.of(instrumentation.targetContext)
+        closeReader()
         for (id in app.library.ids() + app.books.ids()) app.shelf.remove(id)
         val deadline = SystemClock.uptimeMillis() + 10_000
         while (app.library.ids().isNotEmpty() || app.books.ids().isNotEmpty()) {

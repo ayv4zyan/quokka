@@ -60,7 +60,9 @@ class StyleTest {
             app.style.choose(Face.DEFAULT)
             app.style.choose(Theme.AUTO)
         }
-        Device.shell("cmd uimode night no")
+        if (Device.instrumentation.targetContext.resources.configuration.isNightModeActive) {
+            Device.shell("cmd uimode night no")
+        }
     }
 
     @Test
@@ -167,6 +169,7 @@ class StyleTest {
      * A Gutenberg novel and an IDPF sample in every face, light and dark, for review: the page
      * with the chrome hidden, so the text is the screen.
      */
+    @VisualReview
     @Test
     fun everyFaceInEveryThemeForReview() {
         assumeTrue(step == null)
@@ -195,6 +198,7 @@ class StyleTest {
      * Everything around the text in the dark, for review: the library empty and full, the book's
      * sheet, the chrome, every sheet over the text, and the card that ends a book.
      */
+    @VisualReview
     @Test
     fun theAppInTheDarkForReview() {
         assumeTrue(step == null)

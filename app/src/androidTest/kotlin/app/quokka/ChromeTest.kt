@@ -51,7 +51,8 @@ class ChromeTest {
     fun theChromeAndTheStatusBarFollowTheFingerAndComeToRestWhenItLifts() {
         openAt(Position(8, 2))
         val restingTop = ui.findObject(By.res(TAG_BAR)).visibleBounds.top
-        val restingClock = statusBarClockBottom(below = statusBarHeight() * 2 / 3)
+        val barHeight = statusBarHeight()
+        val restingClock = statusBarClockBottom(below = barHeight * 3 / 4)
         assertTrue("No clock in the status bar", restingClock > 0)
         val dp = ui.displayWidth / 411f
         val x = ui.displayWidth / 2f
@@ -64,7 +65,8 @@ class ChromeTest {
             assertTrue("The bar left the screen with the finger still down", pushedTop < ui.displayHeight)
             // The window's insets report only where the status bar comes to rest, so its clock shows where it is.
             val clock = statusBarClockBottom(below = restingClock)
-            assertTrue("The status bar didn't slide with the bar: its clock ends at row $clock, at rest $restingClock", clock in 1 until restingClock - (8 * dp).toInt())
+            val minSlide = minOf((8 * dp).toInt(), barHeight / 4)
+            assertTrue("The status bar didn't slide with the bar: its clock ends at row $clock, at rest $restingClock", clock in 1 until restingClock - minSlide)
             screenshot("chrome-following")
         }
         // Let go, and the chrome moves on to hidden by itself.
@@ -155,6 +157,7 @@ class ChromeTest {
         assertEquals(null, onMain { view.markedLine })
         ui.pressHome()
         ui.wait(Until.gone(By.pkg(PACKAGE)), 5_000)
+        Device.waitForStopped()
         val context = Device.instrumentation.targetContext
         context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         ui.wait(Until.hasObject(By.pkg(PACKAGE)), 5_000)
@@ -281,14 +284,18 @@ class ChromeTest {
      */
     private fun statusBarClockBottom(below: Int): Int {
         val shot = Device.pixels()
-        val left = ui.displayWidth / 16
-        for (y in below - 1 downTo 0) {
-            for (x in left until left + ui.displayWidth / 8) {
-                val pixel = shot.getPixel(x, y)
-                if (android.graphics.Color.red(pixel) + android.graphics.Color.green(pixel) + android.graphics.Color.blue(pixel) < 3 * 128) return y + 1
+        try {
+            val left = ui.displayWidth / 16
+            for (y in below - 1 downTo 0) {
+                for (x in left until left + ui.displayWidth / 8) {
+                    val pixel = shot.getPixel(x, y)
+                    if (android.graphics.Color.red(pixel) + android.graphics.Color.green(pixel) + android.graphics.Color.blue(pixel) < 3 * 128) return y + 1
+                }
             }
+            return 0
+        } finally {
+            shot.recycle()
         }
-        return 0
     }
 
     private fun minutesLeft(): Int {

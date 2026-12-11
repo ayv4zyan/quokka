@@ -92,10 +92,12 @@ dependencies {
 }
 
 tasks.withType<Test> {
+    maxHeapSize = "1g"
     useJUnitPlatform()
 }
 
 /** Copies the compiled dictionary into a generated assets directory. */
+@CacheableTask
 abstract class DictionaryAsset : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NONE)

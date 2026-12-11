@@ -30,12 +30,12 @@ object Viewing {
         var since = SystemClock.uptimeMillis()
         val deadline = since + 8_000
         while (SystemClock.uptimeMillis() < deadline) {
-            SystemClock.sleep(80)
+            SystemClock.sleep(50)
             val now = pictureOnScreen()
             if (now != last) {
                 last = now
                 since = SystemClock.uptimeMillis()
-            } else if (SystemClock.uptimeMillis() - since > 400) {
+            } else if (SystemClock.uptimeMillis() - since > 200) {
                 return now
             }
         }
@@ -45,17 +45,28 @@ object Viewing {
     /** The smallest rectangle holding everything that isn't black, below the status bar and above the navigation bar. */
     private fun pictureOnScreen(): Rect {
         val pixels = Device.pixels()
-        val bars = Device.px(48f).toInt()
-        val found = Rect(pixels.width, pixels.height, 0, 0)
-        for (y in bars until pixels.height - bars step 6) {
-            for (x in 0 until pixels.width step 6) {
-                if (!black(pixels.getPixel(x, y))) found.union(x, y)
+        try {
+            val bars = Device.px(48f).toInt()
+            val found = Rect(pixels.width, pixels.height, 0, 0)
+            for (y in bars until pixels.height - bars step 6) {
+                for (x in 0 until pixels.width step 6) {
+                    if (!black(pixels.getPixel(x, y))) found.union(x, y)
+                }
             }
+            return found
+        } finally {
+            pixels.recycle()
         }
-        return found
     }
 
-    fun isBlack(x: Int, y: Int) = black(Device.pixels().getPixel(x, y))
+    fun isBlack(x: Int, y: Int): Boolean {
+        val pixels = Device.pixels()
+        return try {
+            black(pixels.getPixel(x, y))
+        } finally {
+            pixels.recycle()
+        }
+    }
 
     private fun black(color: Int) = Color.red(color) + Color.green(color) + Color.blue(color) < 40
 }

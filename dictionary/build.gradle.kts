@@ -69,14 +69,27 @@ val downloadWordNet = tasks.register<DownloadPinned>("downloadWordNet") {
 
 val dictionaryFile = layout.buildDirectory.file("dictionary/dictionary.bin")
 
+class CompileDictionaryArgs(
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) val wordNet: Provider<RegularFile>,
+    @get:OutputFile val output: Provider<RegularFile>,
+) : CommandLineArgumentProvider {
+    override fun asArguments() = listOf(wordNet.get().asFile.path, output.get().asFile.path)
+}
+
+class DictionaryJvmArg(
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) val dictionary: Provider<RegularFile>,
+) : CommandLineArgumentProvider {
+    override fun asArguments() = listOf("-Dquokka.dictionary=${dictionary.get().asFile.path}")
+}
+
 val compileDictionary = tasks.register<JavaExec>("compileDictionary") {
     description = "Compiles Open English WordNet into the binary dictionary the app ships."
     classpath = compiler.runtimeClasspath
     mainClass.set("app.quokka.dictionary.compiler.MainKt")
+    maxHeapSize = "1g"
     val wordNet = downloadWordNet.flatMap { it.file }
-    inputs.file(wordNet)
-    outputs.file(dictionaryFile)
-    argumentProviders.add(CommandLineArgumentProvider { listOf(wordNet.get().asFile.path, dictionaryFile.get().asFile.path) })
+    outputs.cacheIf { true }
+    argumentProviders.add(CompileDictionaryArgs(wordNet, dictionaryFile))
 }
 
 // The app consumes the compiled file through this configuration and packages it as an asset.
@@ -86,13 +99,12 @@ val dictionaryElements = configurations.consumable("dictionaryElements") {
 artifacts.add(dictionaryElements.name, dictionaryFile) { builtBy(compileDictionary) }
 
 // Tests and tools read the generated file, never a checked-in copy.
-val dictionaryPath = dictionaryFile.map { it.asFile.path }
-val readsDictionary = CommandLineArgumentProvider { listOf("-Dquokka.dictionary=${dictionaryPath.get()}") }
+val readsDictionary = DictionaryJvmArg(dictionaryFile)
 
 tasks.test {
+    maxHeapSize = "1g"
     useJUnitPlatform()
     dependsOn(compileDictionary)
-    inputs.file(dictionaryFile)
     jvmArgumentProviders.add(readsDictionary)
     testLogging {
         showStandardStreams = true
