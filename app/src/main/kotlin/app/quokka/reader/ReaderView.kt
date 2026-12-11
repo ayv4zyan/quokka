@@ -215,6 +215,19 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     /** Rows at the bottom of the view that the chrome covers while it shows. */
     var coveredBottom = 0
 
+    /**
+     * How much of the status bar shows, from 0, hidden, to 1, shown. The top fade slides up out
+     * of the way with it, so text fills the top of the screen while reading on and never collides
+     * with the clock and icons while the bar is in sight.
+     */
+    var statusBarShown = 1f
+        set(value) {
+            val clamped = value.coerceIn(0f, 1f)
+            if (field == clamped) return
+            field = clamped
+            invalidate()
+        }
+
     /** Whether the page is at rest: no active touch, pinch, fling, or overscroll stretch. */
     val isSettled: Boolean
         get() = scroller.isFinished && topEdge.isFinished && bottomEdge.isFinished &&
@@ -614,7 +627,13 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
             selection.drawHandles(canvas)
         }
         drawEdges(canvas)
-        if (systemInsets.top > 0) canvas.drawRect(0f, 0f, width.toFloat(), systemInsets.top.toFloat(), statusFade)
+        if (systemInsets.top > 0 && statusBarShown > 0f) {
+            val fadeHeight = systemInsets.top.toFloat()
+            val offset = -(1f - statusBarShown) * fadeHeight
+            canvas.withTranslation(0f, offset) {
+                drawRect(0f, -offset, width.toFloat(), fadeHeight, statusFade)
+            }
+        }
     }
 
     /** Draws the blocks that cross the band from [from] to [to], in unscaled screen pixels. */
