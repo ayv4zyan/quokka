@@ -68,7 +68,39 @@ class ChromeLogicTest {
         assertFalse(chrome.shown)
     }
 
-    /** Two sections: "One" with blocks of 100 and 200 words, then "Two" with 300 and 400 words. */
+    @Test
+    fun `the chrome slides with the text from the first pixel, both ways`() {
+        val chrome = ChromeVisibility(showAfter = 100, hideAfter = 20)
+        chrome.range = 200
+        chrome.scrolled(10, 10)
+        assertEquals(0.95f, chrome.revealed, 0.0001f, "slides out as soon as the text moves")
+        assertTrue(chrome.shown, "but would come back to rest shown")
+        chrome.scrolled(190, 190)
+        assertEquals(0f, chrome.revealed, "out of sight after its own height")
+        chrome.scrolled(300, 300)
+        assertEquals(0f, chrome.revealed, "and no further")
+        assertFalse(chrome.shown)
+        chrome.scrolled(-50, -50)
+        assertEquals(0.25f, chrome.revealed, 0.0001f, "a reader looking back sees it start to come")
+        assertFalse(chrome.shown, "rereading a line or two lets it go away again")
+        chrome.scrolled(-60, -60)
+        assertEquals(0.55f, chrome.revealed, 0.0001f)
+        assertTrue(chrome.shown, "past the threshold it comes to rest shown")
+        chrome.scrolled(-1000, -1000)
+        assertEquals(1f, chrome.revealed)
+    }
+
+    @Test
+    fun `at an end of the book the chrome slides only as far as the text moved`() {
+        val chrome = ChromeVisibility(showAfter = 100, hideAfter = 20)
+        chrome.range = 100
+        chrome.scrolled(50, 50)
+        chrome.scrolled(50, 10)
+        assertEquals(0.4f, chrome.revealed, 0.0001f)
+        assertTrue(chrome.shown, "and comes to rest shown")
+    }
+
+    /** Two sections:"One" with blocks of 100 and 200 words, then "Two" with 300 and 400 words. */
     private val book = Book(
         BookMetadata(title = "Progress"),
         listOf(
