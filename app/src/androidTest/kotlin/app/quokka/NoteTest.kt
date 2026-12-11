@@ -138,14 +138,18 @@ class NoteTest {
         val middle = Noting.centerOf(note, 0, word + 5)
         Device.longPress(middle.x, middle.y)
 
-        // The word's meaning comes first, as in the text. A note isn't highlighted: highlights belong to the text.
+        // The word's meaning comes first, as in the text, with the actions by the word. A note isn't
+        // highlighted: highlights belong to the text.
         val sheet = Selecting.sheet()
         assertEquals("nomenclature", sheet.findObject(By.res("headword")).text)
-        assertEquals(listOf("copy", "share", "translate"), actions(sheet))
+        val bar = Selecting.bar()
+        assertEquals(listOf("copy", "share", "translate"), actions(bar))
+        assertTrue("The bar is under the sheet", bar.visibleBounds.bottom <= sheet.visibleBounds.top)
         screenshot("note-select")
 
         ui.pressBack()
         Selecting.sheetGone()
+        Selecting.barGone()
         assertNull(onMain { note.selected })
         Noting.sheet()
         ui.pressBack()

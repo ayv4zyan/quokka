@@ -195,19 +195,25 @@ class ChromeTest {
         // A word low on the screen, where the rising sheet would cover it, so the text moves up to keep it in sight.
         val book = view.book!!
         val x = ui.displayWidth / 2f
-        val y = (ui.displayHeight * 3 / 4 until ui.displayHeight * 9 / 10 step 20).first { y ->
+        val y = (ui.displayHeight * 17 / 20 downTo ui.displayHeight * 3 / 4 step 20).first { y ->
             val position = onMain { view.positionAt(x, y.toFloat()) } ?: return@first false
             val text = book.chapters[position.chapter].blocks[position.block].plainText()
             position.offset < text.length && text[position.offset].isLetter()
         }
+        val word = checkNotNull(onMain { view.positionAt(x, y.toFloat()) })
         Device.longPress(x, y.toFloat())
-        Selecting.sheet()
+        val sheet = Selecting.sheet()
         assertTrue("The text didn't move for the sheet", settled(view).position != before.position)
+        // The actions wait for the text to stop, then float above the word, clear of the sheet.
+        val bar = Selecting.bar()
+        assertTrue("The bar isn't above the word", Selecting.assertClearOfSelection(view, bar, word))
+        assertTrue("The bar is under the sheet", bar.visibleBounds.bottom <= sheet.visibleBounds.top)
         // The sheet covers the bar; the system bars, which go with it, show the chrome stayed.
         assertTrue("The chrome hid for the selection", Device.statusBarVisible())
 
         ui.pressBack()
         Selecting.sheetGone()
+        Selecting.barGone()
         assertChrome(shown = true)
     }
 

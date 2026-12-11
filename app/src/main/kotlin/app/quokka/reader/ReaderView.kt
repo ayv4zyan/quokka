@@ -49,6 +49,7 @@ import app.quokka.reader.pictures.Viewable
 import app.quokka.reader.search.FoundMarks
 import app.quokka.reader.search.StreamMatches
 import app.quokka.reader.selection.Mark
+import app.quokka.reader.selection.SelectionAnchor
 import app.quokka.reader.selection.SelectionState
 import app.quokka.reader.selection.SelectionSurface
 import app.quokka.reader.selection.TextPoint
@@ -89,6 +90,9 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
 
         /** Something was selected, its ends are moving, it settled, or it was cleared. */
         fun onSelection(state: SelectionState)
+
+        /** The settled selection moved in the window, or out of sight: null. */
+        fun onSelectionAnchor(anchor: SelectionAnchor?)
 
         /**
          * The reader scrolled the book by [requested] pixels, positive toward the end. It moved
@@ -182,6 +186,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
             override fun topOf(index: Int) = current.viewport.topOf(index)
             override fun scroll(dy: Int) = scrollContent(dy)
         },
+        onAnchor = { listener?.onSelectionAnchor(it) },
     ) { listener?.onSelection(it) }
 
     /** The page as TalkBack reads it. */
@@ -512,8 +517,11 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         if (selection.range != null) selection.clear()
     }
 
-    /** Moves the text up, if it must, so the selection ends above row [y], the top of a sheet rising over it. */
-    fun keepSelectionAbove(y: Int) = selection.keepAbove(y)
+    /**
+     * Moves the text up, if it must, so the selection ends above row [y], the top of a sheet rising
+     * over it, keeping [above] pixels over its start for the actions there.
+     */
+    fun keepSelectionAbove(y: Int, above: Int) = selection.keepAbove(y, above)
 
     /** Where the selection's start and end handles are on screen, as the last frame drew them; null when one is off screen. */
     internal fun selectionHandles(): Pair<PointF?, PointF?> = selection.handleCenters()
@@ -634,6 +642,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
                 drawRect(0f, -offset, width.toFloat(), fadeHeight, statusFade)
             }
         }
+        selection.endFrame()
     }
 
     /** Draws the blocks that cross the band from [from] to [to], in unscaled screen pixels. */

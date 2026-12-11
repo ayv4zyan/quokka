@@ -42,10 +42,10 @@ class HighlightTest {
         val bookId = app.library.lastOpened()!!.id
         val saw = Selecting.find(view.book!!, "saw")
         Selecting.longPress(view, saw)
-        val sheet = Selecting.dragToSentenceEnd(view, saw)
+        val bar = Selecting.dragToSentenceEnd(view, saw)
         val text = Selecting.selectedText(view)!!
-        sheet.findObject(By.res("action-highlight")).click()
-        Selecting.sheetGone()
+        bar.findObject(By.res("action-highlight")).click()
+        Selecting.barGone()
 
         // The sentence is highlighted on screen, and stored.
         assertTrue("Still selected", onMain { view.selected } == null)
@@ -89,14 +89,15 @@ class HighlightTest {
         settled(view)
         assertEquals(Device.readingTop(view), onMain { view.lineTopOf(start) })
 
-        // A tap on it selects it, and the sheet offers to remove it first.
+        // A tap on it selects it, and the bar offers to remove it first, right above it.
         val middle = checkNotNull(onMain { view.centerOf(start.copy(offset = start.offset + 1)) })
         ui.click(middle.x.toInt(), middle.y.toInt())
-        val sheet = Selecting.sheet()
-        assertEquals("remove_highlight", actions(sheet).first())
+        val bar = Selecting.bar()
+        assertEquals("remove_highlight", actions(bar).first())
+        Selecting.assertClearOfSelection(view, bar, start)
         screenshot("highlight-selected")
-        sheet.findObject(By.res("action-remove_highlight")).click()
-        Selecting.sheetGone()
+        bar.findObject(By.res("action-remove_highlight")).click()
+        Selecting.barGone()
         waitFor { app.highlights.inBook(bookId).takeIf { it.isEmpty() } }
         assertTrue("Still highlighted on screen", share(view, start, Color.WHITE) > 0.95f)
         screenshot("highlight-removed")

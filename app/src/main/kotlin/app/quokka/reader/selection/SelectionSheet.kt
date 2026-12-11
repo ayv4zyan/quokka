@@ -3,11 +3,9 @@ package app.quokka.reader.selection
 import android.content.Context
 import android.content.res.Resources
 import androidx.activity.compose.BackHandler
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.BottomSheetScaffold
@@ -53,7 +50,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -95,23 +91,25 @@ class SheetContent(val selection: SelectionState.Settled, val plan: SheetPlan, v
 }
 
 /**
- * The reading surface with the selection sheet below it. The sheet follows [selection]: it hides
- * while a finger moves the selection's ends, and shows what the reader most likely wants once
- * the finger lifts. The text above it stays scrollable.
+ * The reading surface with what a selection offers over it: its actions in a bar floating just
+ * above it, and for a word its definition in a sheet below. Both follow [selection]: they hide
+ * while a finger moves the selection's ends, and show what the reader most likely wants once the
+ * finger lifts. The text stays scrollable. [anchor] is where the selection is in the window.
  *
  * [onHighlight] and [onRemoveHighlight] change the book's highlights; without [onHighlight] the
  * selection can't be highlighted, as in a note. [onDone] clears the selection, after any action
- * and when the reader swipes the sheet away or goes back. [onSheetTop] follows the row of the
- * screen where the sheet's top is while it is up.
+ * and when the reader swipes the definition away or goes back. [onSheetTop] follows the row of the
+ * screen where the sheet's top is while it is up, with the room the bar needs above the selection.
  */
 @Composable
 fun SelectionSheet(
     selection: SelectionState,
+    anchor: SelectionAnchor?,
     book: OpenBook,
     onHighlight: ((TextRange) -> Unit)?,
     onRemoveHighlight: (String) -> Unit,
     onDone: () -> Unit,
-    onSheetTop: (Int) -> Unit,
+    onSheetTop: (top: Int, above: Int) -> Unit,
     body: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -130,6 +128,7 @@ fun SelectionSheet(
     }
     SheetScaffold(
         content = content,
+        anchor = anchor,
         onAction = { sheet, action ->
             val text = sheet.selection.text
             when (action) {
@@ -177,16 +176,17 @@ private fun source(resources: Resources, book: OpenBook): String {
 @Composable
 private fun SheetScaffold(
     content: SheetContent?,
+    anchor: SelectionAnchor?,
     onAction: (SheetContent, Action) -> Unit,
     onApp: (SheetContent, TextApp) -> Unit,
     onDismiss: () -> Unit,
-    onSheetTop: (Int) -> Unit,
+    onSheetTop: (Int, Int) -> Unit,
     body: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    // A standard sheet, so the text behind it still scrolls. It opens as far as the line under the
-    // actions, low in the thumb's reach, and the other apps wait below that line for a drag up.
+    // A standard sheet, so the text behind it still scrolls. For a word it opens as far as the
+    // definition, low in the thumb's reach, and the rest waits below that line for a drag up.
     val sheet = remember(density) {
         SheetState(
             skipPartiallyExpanded = false,
@@ -197,9 +197,18 @@ private fun SheetScaffold(
             skipHiddenState = false,
         )
     }
+    // How many of the actions fit on the bar; the rest wait in the sheet, with the other apps.
+    var fit by remember { mutableIntStateOf(Int.MAX_VALUE) }
+    // The room the bar takes above the selection, which the text keeps clear as the sheet rises.
+    var barRoom by remember { mutableIntStateOf(0) }
+    // The selection whose rest the reader asked for with the more button.
+    var moreFor by remember { mutableStateOf<SheetContent?>(null) }
+    val more = content != null && moreFor === content
+    // A word's sheet holds its definition; a passage's only opens for what waits behind the more button.
+    val wanted = content != null && (content.defines || more)
     // The last content stays on the sheet while it slides away, then leaves composition once hidden.
-    var shown by remember { mutableStateOf(content) }
-    // How far the sheet opens: its handle, the definition and actions, and the navigation bar under them.
+    var shown by remember { mutableStateOf<SheetContent?>(null) }
+    // How far the sheet opens: its handle, the definition (or the rest), and the navigation bar under them.
     var handle by remember { mutableIntStateOf(0) }
     var lead by remember { mutableIntStateOf(0) }
     var measuredFor by remember { mutableStateOf<SheetContent?>(null) }
@@ -216,7 +225,7 @@ private fun SheetScaffold(
     val maxPeekPx = if (screen > 0) (screen - openGapPx).toInt().coerceAtLeast(0) else Int.MAX_VALUE
     val peekPx = (handle + lead + navigation).coerceAtMost(maxPeekPx)
     val opens = with(density) { peekPx.toDp() } + OPEN_GAP
-    // How far the sheet has risen past the line, 0 to 1: the apps below it come in as it does.
+    // How far the sheet has risen past the line, 0 to 1: what waits below it comes in as it does.
     val opensPx = peekPx + openGapPx
     val revealDistancePx = with(density) { REVEAL_DISTANCE.toPx() }
     val reveal = {
@@ -224,16 +233,19 @@ private fun SheetScaffold(
         ((screen - opensPx - offset) / revealDistancePx).coerceIn(0f, 1f)
     }
     val latest by rememberUpdatedState(content)
+    val latestWanted by rememberUpdatedState(wanted)
     // With TalkBack, the sheet takes its focus as it opens, so the reader hears it, as a dialog would be heard.
     val exploring = touchExplorationEnabled()
     val first = remember { FocusRequester() }
-    LaunchedEffect(content) {
+    LaunchedEffect(content, wanted) {
         meaningsJob?.cancel()
         meaningsJob = null
-        if (content != null) {
-            meanings = false
-            shown = content
-            scroll.scrollTo(0)
+        if (content != null && wanted) {
+            if (shown !== content) {
+                meanings = false
+                shown = content
+                scroll.scrollTo(0)
+            }
             // Measured and laid out with this content's peek height before the sheet starts to rise,
             // so its open animation travels straight to the line without jumping mid-flight.
             snapshotFlow {
@@ -251,13 +263,15 @@ private fun SheetScaffold(
             if (exploring) first.requestFocus()
         } else {
             sheet.hide()
-            shown = null
-            measuredFor = null
-            anchoredFor = null
-            meanings = false
+            if (content == null) {
+                shown = null
+                measuredFor = null
+                anchoredFor = null
+                meanings = false
+            }
         }
     }
-    // The reader swiped the sheet away.
+    // The reader swiped the sheet away: a word's definition takes the selection with it, the rest of a passage's actions only closes.
     LaunchedEffect(sheet) {
         var open = false
         snapshotFlow { sheet.currentValue }.collect { value ->
@@ -265,15 +279,18 @@ private fun SheetScaffold(
                 open = true
             } else if (open) {
                 open = false
-                if (latest != null) onDismiss()
+                val current = latest
+                if (current != null && latestWanted) {
+                    if (current.defines) onDismiss() else moreFor = null
+                }
             }
         }
     }
     LaunchedEffect(sheet) {
-        snapshotFlow { if (latest != null && sheet.targetValue != SheetValue.Hidden) sheet.offsetOrNull()?.roundToInt() else null }
-            .collect { top -> if (top != null) onSheetTop(top) }
+        snapshotFlow { if (latest != null && sheet.targetValue != SheetValue.Hidden) sheet.offsetOrNull()?.roundToInt()?.let { it to barRoom } else null }
+            .collect { top -> if (top != null) onSheetTop(top.first, top.second) }
     }
-    BackHandler(enabled = content != null, onBack = onDismiss)
+    BackHandler(enabled = content != null) { if (more && !content.defines) moreFor = null else onDismiss() }
 
     BottomSheetScaffold(
         sheetContent = {
@@ -294,7 +311,8 @@ private fun SheetScaffold(
                     key(item) {
                         SheetBody(
                             item,
-                            first,
+                            waiting = item.plan.actions.drop(fit),
+                            first = first,
                             scroll = scroll,
                             meanings = meanings,
                             onMeanings = { all ->
@@ -331,7 +349,40 @@ private fun SheetScaffold(
         sheetDragHandle = { Box(Modifier.onSizeChanged { handle = it.height }) { BottomSheetDefaults.DragHandle() } },
         modifier = Modifier.onSizeChanged { screen = it.height },
         containerColor = Color.Transparent,
-        content = { body() },
+        content = {
+            Box {
+                body()
+                // The bar waits while the sheet rises, since the text may rise with it.
+                val opening = wanted && sheet.targetValue == SheetValue.Hidden
+                val rising = sheet.targetValue != SheetValue.Hidden && sheet.currentValue != sheet.targetValue
+                FloatingActions(
+                    content = content,
+                    anchor = anchor,
+                    resting = !opening && !rising,
+                    sheetTop = { if (sheet.targetValue != SheetValue.Hidden || sheet.currentValue != SheetValue.Hidden) sheet.offsetOrNull() else null },
+                    more = content?.apps?.others?.isNotEmpty() == true,
+                    exploring = exploring,
+                    onFit = { fit = it },
+                    onHeight = { barRoom = it },
+                    onAction = onAction,
+                    onMore = {
+                        val current = content ?: return@FloatingActions
+                        if (!current.defines) {
+                            moreFor = if (more) null else current
+                        } else {
+                            meaningsJob?.cancel()
+                            meaningsJob = scope.launch {
+                                if (sheet.currentValue == SheetValue.Expanded) {
+                                    if (sheet.hasPartiallyExpandedState) sheet.partialExpand()
+                                } else if (sheet.hasExpandedState) {
+                                    sheet.expand()
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+        },
     )
 }
 
@@ -339,6 +390,7 @@ private fun SheetScaffold(
 @Composable
 private fun SheetBody(
     content: SheetContent,
+    waiting: List<Action>,
     first: FocusRequester,
     scroll: ScrollState,
     meanings: Boolean,
@@ -357,8 +409,9 @@ private fun SheetBody(
             .navigationBarsPadding()
             .padding(bottom = 8.dp),
     ) {
-        // The sheet opens as far as these: what the reader most likely wants. Measured with the
-        // meanings short, so asking for all of them doesn't move where the sheet opens.
+        // The sheet opens as far as these: a word's definition, or for a passage what waits behind
+        // the more button. Measured with the meanings short, so asking for all of them doesn't move
+        // where the sheet opens.
         Column(
             Modifier.layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
@@ -368,30 +421,55 @@ private fun SheetBody(
                 }
             },
         ) {
-            // The sheet's first thing is where its focus goes: the word looked up, or else the first action.
-            if (content.defines) Definition(content.selection.text, content.lookup, first, meanings, onMeanings)
-            ActionRow(content.plan.actions, onAction, first.takeUnless { content.defines })
+            // The sheet's first thing is where its focus goes.
+            if (content.defines) {
+                Definition(content.selection.text, content.lookup, first, meanings, onMeanings)
+            } else {
+                Waiting(waiting, content.apps.others, first, onAction, onApp)
+            }
         }
-        if (content.apps.others.isNotEmpty()) {
+        if (content.defines && (waiting.isNotEmpty() || content.apps.others.isNotEmpty())) {
             HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
             Column(Modifier.graphicsLayer { alpha = reveal() }) {
-                for (app in content.apps.others) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { onApp(app) }
-                            .heightIn(min = 56.dp)
-                            .padding(horizontal = 24.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        Image(app.icon, contentDescription = null, Modifier.size(TextApps.ICON_SIZE))
-                        Text(app.label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                    }
-                }
+                Waiting(waiting, content.apps.others, null, onAction, onApp)
             }
         }
     }
+}
+
+/** What waits behind the more button: the actions with no room on the bar, then other apps' text actions. */
+@Composable
+private fun Waiting(actions: List<Action>, apps: List<TextApp>, first: FocusRequester?, onAction: (Action) -> Unit, onApp: (TextApp) -> Unit) {
+    for ((i, action) in actions.withIndex()) {
+        WaitingRow(
+            (if (i == 0 && first != null) Modifier.focusRequester(first) else Modifier).testTag("action-${action.name.lowercase()}"),
+            onClick = { onAction(action) },
+        ) {
+            Box(Modifier.size(TextApps.ICON_SIZE), contentAlignment = Alignment.Center) {
+                Icon(painterResource(action.icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(stringResource(action.label), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+    for ((i, app) in apps.withIndex()) {
+        WaitingRow(if (i == 0 && actions.isEmpty() && first != null) Modifier.focusRequester(first) else Modifier, onClick = { onApp(app) }) {
+            Image(app.icon, contentDescription = null, Modifier.size(TextApps.ICON_SIZE))
+            Text(app.label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+@Composable
+private fun WaitingRow(modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) { content() }
 }
 
 /** The definition: the likeliest entry's top senses, the other entries in a line each, and the rest a tap away. */
@@ -497,57 +575,16 @@ private fun OtherEntry(entry: DictionaryEntry) {
     }
 }
 
-@Composable
-private fun ActionRow(actions: List<Action>, onAction: (Action) -> Unit, first: FocusRequester?) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        for ((i, action) in actions.withIndex()) {
-            Column(
-                (if (i == 0 && first != null) Modifier.focusRequester(first) else Modifier)
-                    .weight(1f)
-                    .clip(MaterialTheme.shapes.large)
-                    .clickable(role = Role.Button) { onAction(action) }
-                    .padding(vertical = 8.dp)
-                    .testTag("action-${action.name.lowercase()}"),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(Modifier.size(48.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(action.icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(stringResource(action.label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-            }
-        }
-    }
-}
-
-/** Room under the actions before the line, so they don't sit on the sheet's edge. */
+/** Room under what the sheet opens to before the line, so it doesn't sit on the sheet's edge. */
 private val OPEN_GAP = 4.dp
 
-/** How far past the line the sheet rises before the apps below it are fully in. */
+/** How far past the line the sheet rises before what waits below it is fully in. */
 private val REVEAL_DISTANCE = 48.dp
 
 /** The sheet's top, or null before its anchors are set. */
 @OptIn(ExperimentalMaterial3Api::class)
 private fun SheetState.offsetOrNull(): Float? =
     if (hasPartiallyExpandedState || hasExpandedState) runCatching { requireOffset() }.getOrNull() else null
-
-private val Action.icon: Int
-    @DrawableRes get() = when (this) {
-        Action.TRANSLATE -> R.drawable.ic_translate
-        Action.HIGHLIGHT -> R.drawable.ic_highlight
-        Action.REMOVE_HIGHLIGHT -> R.drawable.ic_remove_highlight
-        Action.COPY -> R.drawable.ic_copy
-        Action.SHARE -> R.drawable.ic_share
-    }
-
-private val Action.label: Int
-    @StringRes get() = when (this) {
-        Action.TRANSLATE -> R.string.action_translate
-        Action.HIGHLIGHT -> R.string.action_highlight
-        Action.REMOVE_HIGHLIGHT -> R.string.action_remove_highlight
-        Action.COPY -> R.string.action_copy
-        Action.SHARE -> R.string.action_share
-    }
 
 private val PartOfSpeech.label: Int
     @StringRes get() = when (this) {
