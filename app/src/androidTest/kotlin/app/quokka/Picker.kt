@@ -31,13 +31,13 @@ object Picker {
         if (ui.hasObject(By.desc("List view"))) act(By.desc("List view")) { it.click() }
         for ((picked, name) in names.withIndex()) {
             var count: UiObject2? = null
-            repeat(3) {
+            for (attempt in 1..3) {
                 retrying {
                     val item = find(name)
                     if (picked == 0) item.longClick() else item.click()
                 }
                 count = ui.wait(Until.findObject(By.res(id("action_bar_title")).textStartsWith("${picked + 1} ")), 2_500)
-                if (count != null) return@repeat
+                if (count != null) break
             }
             assertTrue("$name wasn't picked", count != null)
         }

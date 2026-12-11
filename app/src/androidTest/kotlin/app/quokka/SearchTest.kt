@@ -7,6 +7,7 @@ import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import app.quokka.Device.onMain
@@ -255,7 +256,17 @@ class SearchTest {
     private fun sheetTop(): Float = ui.findObject(By.res(TAG_FIELD)).visibleBounds.top - Device.px(48f)
 
     /** The results on the sheet, top to bottom. */
-    private fun results(): List<UiObject2> = ui.findObjects(By.res(TAG_RESULT)).sortedBy { it.visibleBounds.top }
+    private fun results(): List<UiObject2> {
+        repeat(5) { attempt ->
+            try {
+                return ui.findObjects(By.res(TAG_RESULT)).sortedBy { it.visibleBounds.top }
+            } catch (e: StaleObjectException) {
+                if (attempt == 4) throw e
+                SystemClock.sleep(100)
+            }
+        }
+        error("unreachable")
+    }
 
     /**
      * The keyboard's search key, as it reaches the field: an editor action, not a key press, which
