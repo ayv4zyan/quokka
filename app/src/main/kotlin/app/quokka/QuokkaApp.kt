@@ -8,6 +8,7 @@ import app.quokka.library.Books
 import app.quokka.library.Highlights
 import app.quokka.library.Library
 import app.quokka.library.Shelf
+import app.quokka.reader.selection.TextAppsCache
 import app.quokka.style.Fonts
 import app.quokka.style.ReadingStyle
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +41,9 @@ class QuokkaApp : Application() {
             FileInputStream(file.fileDescriptor).channel.use { Dictionary(it.map(FileChannel.MapMode.READ_ONLY, file.startOffset, file.declaredLength)) }
         }
     }
+
+    /** Other apps' text actions and icons, kept ready so the selection sheet opens without waiting on the package manager. */
+    val textApps by lazy { TextAppsCache(this) }
 
     /** Disk work runs one task at a time, so a position being saved is never read back half-written. */
     val disk = Dispatchers.IO.limitedParallelism(1)

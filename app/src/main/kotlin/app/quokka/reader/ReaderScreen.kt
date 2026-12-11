@@ -72,6 +72,7 @@ import app.quokka.reader.search.SearchState
 import app.quokka.reader.selection.Mark
 import app.quokka.reader.selection.SelectionSheet
 import app.quokka.reader.selection.SelectionState
+import app.quokka.reader.selection.TextApps
 import app.quokka.style.Face
 import app.quokka.style.FaceFonts
 import app.quokka.style.StyleButton
@@ -120,6 +121,9 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     LaunchedEffect(view, placed) { view?.showHighlights(placed.marks()) }
     // Mapping the dictionary and loading its code now makes the reader's first lookup as quick as any other.
     LaunchedEffect(book) { withContext(Dispatchers.IO) { app.dictionary.lookup("reading") } }
+    // Querying other apps' text actions and icons now keeps them off the selection path.
+    val textAppIconSize = with(LocalDensity.current) { TextApps.ICON_SIZE.roundToPx() }
+    LaunchedEffect(textAppIconSize) { app.textApps.warm(textAppIconSize) }
     // Folding the book's text now, once it shows, makes the first search as quick as any other.
     LaunchedEffect(book) { withContext(Dispatchers.Default) { book.search } }
     // Loading every face now lets the typeface sheet open, and each face set the page, without a wait.
@@ -249,7 +253,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     DisposableEffect(book) { onDispose { viewModel.closeHighlights() } }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, view) {
+    DisposableEffect(lifecycle, view, textAppIconSize) {
         // Coming back to the app marks the line where reading stopped, as opening the book does.
         var away = false
         val observer = LifecycleEventObserver { _, event ->
@@ -259,6 +263,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
                 Lifecycle.Event.ON_START -> if (away) {
                     away = false
                     view?.markReadingLine()
+                    app.textApps.refresh(textAppIconSize)
                 }
                 else -> Unit
             }

@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -31,6 +32,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -130,13 +132,19 @@ fun NoteSheet(
     }
     // The last pages stay on the sheet while it slides away.
     var shown by remember { mutableStateOf(notes.pages) }
+    var anchoredPage by remember { mutableStateOf<NotePage?>(null) }
     LaunchedEffect(notes.pages) {
-        if (notes.isOpen) {
+        val page = notes.pages.lastOrNull()
+        if (page != null) {
             shown = notes.pages
-            snapshotFlow { sheet.hasExpandedState }.first { it }
+            // Measured and anchored with this page's height before the sheet starts to rise,
+            // so it doesn't animate toward the empty handle's height and snap mid-flight.
+            snapshotFlow { anchoredPage === page && sheet.hasExpandedState }.first { it }
             sheet.expand()
         } else {
             sheet.hide()
+            shown = emptyList()
+            anchoredPage = null
         }
     }
     // Swiped away or closed: nothing stays open under a hidden sheet.
@@ -149,6 +157,7 @@ fun NoteSheet(
                 up = false
                 notes.close()
                 shown = emptyList()
+                anchoredPage = null
             }
         }
     }
@@ -157,13 +166,23 @@ fun NoteSheet(
     BottomSheetScaffold(
         sheetContent = {
             val page = shown.lastOrNull() ?: return@BottomSheetScaffold
-            AnimatedContent(
-                targetState = page,
-                transitionSpec = { fadeIn(tween(220, delayMillis = 90)) togetherWith fadeOut(tween(90)) using SizeTransform(clip = false) },
-                label = "note",
-                modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("note-sheet"),
-            ) { shownPage ->
-                Page(shownPage, book, textSizeSp, colors, fonts, listener, onView, onViewReleased)
+            Box(
+                Modifier.layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, placeable.height) {
+                        placeable.place(0, 0)
+                        anchoredPage = page
+                    }
+                },
+            ) {
+                AnimatedContent(
+                    targetState = page,
+                    transitionSpec = { fadeIn(tween(220, delayMillis = 90)) togetherWith fadeOut(tween(90)) using SizeTransform(clip = false) },
+                    label = "note",
+                    modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("note-sheet"),
+                ) { shownPage ->
+                    Page(shownPage, book, textSizeSp, colors, fonts, listener, onView, onViewReleased)
+                }
             }
         },
         scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheet),
