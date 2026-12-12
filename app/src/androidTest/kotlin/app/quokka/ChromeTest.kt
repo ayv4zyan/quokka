@@ -203,9 +203,7 @@ class ChromeTest {
         val word = checkNotNull(onMain { view.positionAt(x, y.toFloat()) })
         Device.longPress(x, y.toFloat())
         val sheet = Selecting.sheet()
-        // The text follows the sheet up, which a slow device draws in steps the sheet's wait can take for still.
-        val moved = runCatching { Device.waitFor(5_000) { settled(view).position.takeIf { it != before.position } } }
-        assertTrue("The text didn't move for the sheet", moved.isSuccess)
+        assertTrue("The text didn't move for the sheet", settled(view).position != before.position)
         // The actions ride up with the word and stay just under it, clear of the sheet.
         val bar = Selecting.bar()
         Selecting.assertUnderTheFinger(view, bar)
