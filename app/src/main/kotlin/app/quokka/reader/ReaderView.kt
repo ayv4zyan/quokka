@@ -633,7 +633,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
                 drawBlocks(this, session, pinchStartY - pinchY / pinchScale, pinchStartY + (height - pinchY) / pinchScale)
             }
         } else {
-            drawBlocks(canvas, session, 0f, height.toFloat())
+            selection.drawText(canvas) { drawBlocks(it, session, 0f, height.toFloat()) }
             selection.drawHandles(canvas)
         }
         drawEdges(canvas)

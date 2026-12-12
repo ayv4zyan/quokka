@@ -32,6 +32,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
@@ -165,6 +166,7 @@ fun NoteSheet(
     }
     BackHandler(enabled = notes.isOpen && !selecting, onBack = notes::back)
 
+    val sheetColor = BottomSheetDefaults.ContainerColor
     BottomSheetScaffold(
         sheetContent = {
             val page = shown.lastOrNull() ?: return@BottomSheetScaffold
@@ -183,12 +185,13 @@ fun NoteSheet(
                     label = "note",
                     modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("note-sheet"),
                 ) { shownPage ->
-                    Page(shownPage, book, textSizeSp, colors, fonts, listener, onView, onViewReleased)
+                    Page(shownPage, book, textSizeSp, colors, fonts, sheetColor.toArgb(), listener, onView, onViewReleased)
                 }
             }
         },
         scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheet),
         sheetPeekHeight = 0.dp,
+        sheetContainerColor = sheetColor,
         sheetShadowElevation = 8.dp,
         sheetDragHandle = { BottomSheetDefaults.DragHandle() },
         containerColor = Color.Transparent,
@@ -204,6 +207,7 @@ private fun Page(
     textSizeSp: Float,
     colors: Typography.Colors,
     fonts: FaceFonts,
+    backdrop: Int,
     listener: PassageView.Listener,
     onView: (PassageView) -> Unit,
     onViewReleased: (PassageView) -> Unit,
@@ -234,7 +238,10 @@ private fun Page(
                 }
             },
             // A note open while the theme follows the phone into the night goes with it.
-            update = { it.restyle(fonts, colors) },
+            update = {
+                it.restyle(fonts, colors)
+                it.backdrop = backdrop
+            },
             onRelease = { released ->
                 released.close()
                 onViewReleased(released)

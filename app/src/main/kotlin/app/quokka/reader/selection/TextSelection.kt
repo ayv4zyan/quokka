@@ -10,7 +10,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewTreeObserver
-import android.widget.Magnifier
 import androidx.core.graphics.withSave
 import app.quokka.engine.position.Passage
 import app.quokka.reader.layout.BlockLayout
@@ -52,6 +51,9 @@ internal interface SelectionSurface {
     val passage: Passage
 
     val colors: Typography.Colors
+
+    /** What shows behind the text, which the magnifier fills behind what it shows. */
+    val backdrop: Int get() = colors.page
 
     /** Rows of the screen the system bars cover, at the top and at the bottom. */
     val insetTop: Int
@@ -136,12 +138,7 @@ internal class TextSelection(
     private var pointer = MotionEvent.INVALID_POINTER_ID
 
     private val words = HashMap<Int, Words>()
-    private val magnifier = Magnifier.Builder(view).build()
-    private var magnifierShown = false
-    private var magnifierDirty = false
-    private val refreshMagnifier = Runnable {
-        if (magnifierShown) magnifier.update()
-    }
+    private val magnifier = Magnifier(view)
 
     private val density = view.resources.displayMetrics.density
     private val dragSlop = ViewConfiguration.get(view.context).scaledTouchSlop / 2f
@@ -327,7 +324,7 @@ internal class TextSelection(
         return true
     }
 
-    private fun follow(drag: Drag, scrolled: Boolean = false) {
+    private fun follow(drag: Drag) {
         val targetX = drag.x + drag.dx
         val targetY = clampedY(drag.y + drag.dy)
         val hit = surface.hit(targetY.roundToInt())
@@ -360,25 +357,16 @@ internal class TextSelection(
             val left = piece.lineLeft(line)
             val right = piece.lineRight(line)
             val lineY = surface.topOf(hit.index) + piece.y + (piece.layout.getLineTop(line) + piece.layout.getLineBottom(line)) / 2f
-            targetX.coerceIn(minOf(left, right), maxOf(left, right)) to clampedY(lineY)
+            // While the text scrolls under a still finger, the lens holds still and the lines flow
+            // through it, instead of catching each line and dropping back to the next.
+            targetX.coerceIn(minOf(left, right), maxOf(left, right)) to if (autoScrolling) targetY else clampedY(lineY)
         } else {
             val moving = if (drag.movesEnd) selected.end else selected.start
             val caret = surface.layout(moving.index).pieces.caret(moving.offset, end = drag.movesEnd) ?: return
             val top = surface.topOf(moving.index)
             caret.x to clampedY(top + (caret.top + caret.bottom) / 2f)
         }
-        showMagnifier(mx, my, dirty = changed || scrolled)
-    }
-
-    private fun showMagnifier(x: Float, y: Float, dirty: Boolean) {
-        val first = !magnifierShown
-        magnifierShown = true
-        magnifier.show(x, y)
-        if (dirty || first) {
-            magnifierDirty = true
-            view.removeCallbacks(refreshMagnifier)
-            view.postOnAnimation(refreshMagnifier)
-        }
+        magnifier.show(mx, my, surface.backdrop)
     }
 
     /** Clamps [y] inside the visible reading band so dragging near an edge never samples hidden text. */
@@ -411,9 +399,6 @@ internal class TextSelection(
 
     private fun endDrag() {
         drag = null
-        magnifierShown = false
-        magnifierDirty = false
-        view.removeCallbacks(refreshMagnifier)
         magnifier.dismiss()
         view.removeCallbacks(autoScroll)
         autoScrolling = false
@@ -436,11 +421,13 @@ internal class TextSelection(
         val moved = if (drag == null || dy == 0) 0 else surface.scroll(dy)
         if (drag == null || moved == 0) {
             autoScrolling = false
+            // The lens settles back onto the line under the finger.
+            drag?.let(::follow)
             return
         }
         // The finger stayed where it was on screen, so over a view that moved it is further along.
         if (surface.scrollMovesView) drag.y += moved
-        follow(drag, scrolled = true)
+        follow(drag)
         view.postOnAnimation(autoScroll)
     }
 
@@ -475,13 +462,14 @@ internal class TextSelection(
         revealed = 0
     }
 
-    /** Call once a frame is drawn: refreshes the magnifier if the frame changed, and tells [onAnchor] where the selection now is. */
+    /**
+     * Draws the text of a frame with [draw]: highlights, the selection and the glyphs, without the
+     * handles. While a handle moves, the magnifier shows this same drawing.
+     */
+    fun drawText(canvas: Canvas, draw: (Canvas) -> Unit) = magnifier.drawContent(canvas, draw)
+
+    /** Call once a frame is drawn: tells [onAnchor] where the selection now is. */
     fun endFrame() {
-        if (magnifierShown && magnifierDirty) {
-            magnifierDirty = false
-            view.removeCallbacks(refreshMagnifier)
-            view.postOnAnimation(refreshMagnifier)
-        }
         place()
     }
 
