@@ -4,7 +4,8 @@ import kotlin.math.roundToInt
 
 /**
  * Where a settled selection's actions anchor in the window, given its [start] and [end] carets
- * (each null when its block isn't on screen) inside the visible band [top]..[bottom]. A caret stays
+ * (each null when its block isn't on screen) inside the visible band [top]..[bottom], with
+ * [handleHeight]-pixel handles hanging under them, [handles] of which are in sight. A caret stays
  * active as long as any row of its line overlaps the band, so scrolling a selection off the top or
  * bottom moves the actions smoothly with it instead of jumping to the screen's top edge.
  */
@@ -16,6 +17,7 @@ internal fun anchorFor(
     bottom: Int,
     viewWidth: Int,
     handleHeight: Int,
+    handles: List<HandleSpot>,
     windowX: Int,
     windowY: Int,
 ): SelectionAnchor {
@@ -31,22 +33,25 @@ internal fun anchorFor(
     }
     return SelectionAnchor(
         top = by?.let { windowY + it.top },
-        bottom = by?.let { windowY + it.bottom + handleHeight },
+        // The handle's lower half overlaps the actions' top edge, so they sit close to the text.
+        bottom = by?.let { windowY + it.bottom + handleHeight / 2 },
         x = windowX + x.roundToInt(),
+        handles = handles,
     )
 }
 
 /**
- * The row where the selection's action bar goes, [height] pixels tall and [gap] pixels from the
- * text, in a window whose free rows run from [areaTop] to [areaBottom], the sheet's top while one
- * is up. Just below the handle where the finger let go comes first: the thumb lifts away from
- * there, and it is the shortest move back, however long the selection is. Above that line comes
- * next, when there is no room below. A selection the sheet covers gets the bar just above the
- * sheet, nearest to it, and one that fills the screen gets it at the top, over it.
+ * The row where the selection's action bar goes, [height] pixels tall, in a window whose free rows
+ * run from [areaTop] to [areaBottom], the sheet's top while one is up. Just below the text where the
+ * finger let go comes first, with the lower half of that handle over the bar's top edge: the thumb
+ * lifts away from there, and it is the shortest move back, however long the selection is. [gap]
+ * pixels above that line comes next, when there is no room below. A selection the sheet covers gets
+ * the bar just above the sheet, nearest to it, and one that fills the screen gets it at the top,
+ * over it.
  */
 fun barTop(anchor: SelectionAnchor, height: Int, gap: Int, areaTop: Int, areaBottom: Int): Int {
     val lowest = areaBottom - height
-    val below = anchor.bottom?.let { it + gap }
+    val below = anchor.bottom
     if (below != null && below in areaTop..lowest) return below
     val above = anchor.top?.let { it - gap - height }
     if (above != null && above in areaTop..lowest) return above

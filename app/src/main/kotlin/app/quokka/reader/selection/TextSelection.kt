@@ -5,7 +5,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
-import android.graphics.drawable.Drawable
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -36,11 +35,12 @@ sealed interface SelectionState {
 
 /**
  * Where a settled selection is in the window, so its actions can float beside it: [bottom] is the
- * bottom of the handle the finger let go of, the end it moved last, and [top] the top of that
- * handle's line, each null while out of sight. [x] is where the actions center: on a one-line
- * selection, its middle; on a longer one, where the finger let go.
+ * middle of the handle the finger let go of, the end it moved last, where the actions' top edge
+ * may reach so the handle overlaps it, and [top] the top of that handle's line, each null while out
+ * of sight. [x] is where the actions center: on a one-line selection, its middle; on a longer one,
+ * where the finger let go. [handles] are the handles in sight, which the actions draw over themselves.
  */
-data class SelectionAnchor(val top: Int?, val bottom: Int?, val x: Int)
+data class SelectionAnchor(val top: Int?, val bottom: Int?, val x: Int, val handles: List<HandleSpot> = emptyList())
 
 /** A highlight, placed in the reading stream. */
 data class Mark(val id: String, val range: TextRange)
@@ -128,9 +128,7 @@ internal class TextSelection(
     private val edgeZone = 56 * density
     private val edgeSpeed = 18 * density
 
-    private val handles: Array<Drawable> = view.context.obtainStyledAttributes(
-        intArrayOf(android.R.attr.textSelectHandleLeft, android.R.attr.textSelectHandleRight),
-    ).use { attributes -> Array(2) { checkNotNull(attributes.getDrawable(it)).mutate() } }
+    private val handles = SelectionHandles(view.context)
 
     private val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -365,8 +363,8 @@ internal class TextSelection(
 
     /**
      * Moves the text up so the settled selection ends above row [limit] of the screen, where the
-     * sheet's top is, with [below] pixels under the handle the finger let go of for the actions
-     * there, as far as its start stays below the status bar. Called as the sheet moves, so the text
+     * sheet's top is, with [below] pixels under the middle of the handle the finger let go of for the
+     * actions there, as far as its start stays below the status bar. Called as the sheet moves, so the text
      * rises with it.
      */
     fun keepAbove(limit: Int, below: Int) {
@@ -374,9 +372,10 @@ internal class TextSelection(
         val end = endCaret ?: return
         val start = startCaret ?: return
         val by = if (movedStart) start else end
-        val handle = handles[1].intrinsicHeight
-        // The carets are where the last frame drew them, before any scroll made since.
-        val overlap = maxOf(end.bottom + handle + clearance, by.bottom + handle + below) - limit - revealed
+        val handle = handles.height
+        // The carets are where the last frame drew them, before any scroll made since. The actions'
+        // top edge reaches up to the middle of the handle.
+        val overlap = maxOf(end.bottom + handle + clearance, by.bottom + handle / 2 + below) - limit - revealed
         val room = start.top - surface.insetTop - revealed
         val dy = minOf(overlap, room)
         if (dy > 0) revealed += surface.scroll(dy)
@@ -445,16 +444,10 @@ internal class TextSelection(
         endCaret?.let { drawHandle(canvas, it, start = false) }
     }
 
-    private fun drawHandle(canvas: Canvas, caret: Caret, start: Boolean) {
-        val handle = handles[if (start) 0 else 1]
-        handle.setTint(surface.colors.accent)
-        val left = (caret.x - hotspot(handle, start)).roundToInt()
-        handle.setBounds(left, caret.bottom, left + handle.intrinsicWidth, caret.bottom + handle.intrinsicHeight)
-        handle.draw(canvas)
-    }
+    private fun drawHandle(canvas: Canvas, caret: Caret, start: Boolean) = handles.draw(canvas, spot(caret, start))
 
-    /** Where a handle meets its caret: the system's handles point up from three quarters across (start) or one quarter (end). */
-    private fun hotspot(handle: Drawable, start: Boolean) = if (start) handle.intrinsicWidth * 3 / 4f else handle.intrinsicWidth / 4f
+    /** The handle hanging from [caret], in this view. */
+    private fun spot(caret: Caret, start: Boolean) = handles.spot(caret.x, caret.bottom, start, surface.colors.accent)
 
     /** The middle of each handle's touch target, as the last frame drew them; null for a handle off screen. */
     fun handleCenters(): Pair<PointF?, PointF?> {
@@ -465,9 +458,8 @@ internal class TextSelection(
 
     /** A handle's touch target: the handle, grown to a finger's size. */
     private fun handleBounds(caret: Caret, start: Boolean): RectF {
-        val handle = handles[if (start) 0 else 1]
-        val left = caret.x - hotspot(handle, start)
-        val bounds = RectF(left, caret.bottom.toFloat(), left + handle.intrinsicWidth, (caret.bottom + handle.intrinsicHeight).toFloat())
+        val spot = spot(caret, start)
+        val bounds = RectF(spot.left.toFloat(), spot.top.toFloat(), spot.right.toFloat(), spot.bottom.toFloat())
         bounds.inset(-max(0f, (handleTouch - bounds.width()) / 2), -max(0f, (handleTouch - bounds.height()) / 2))
         return bounds
     }
@@ -527,6 +519,10 @@ internal class TextSelection(
             i++
         }
         if (!inSight) return null
+        // The handles in sight, in the window.
+        val spots = listOfNotNull(start?.let { spot(it, start = true) }, end?.let { spot(it, start = false) })
+            .filter { it.bottom > top && it.top < bottom }
+            .map { it.copy(left = it.left + windowX, top = it.top + windowY, right = it.right + windowX, bottom = it.bottom + windowY) }
         return anchorFor(
             start = start,
             end = end,
@@ -534,7 +530,8 @@ internal class TextSelection(
             top = top,
             bottom = bottom,
             viewWidth = view.width,
-            handleHeight = handles[1].intrinsicHeight,
+            handleHeight = handles.height,
+            handles = spots,
             windowX = windowX,
             windowY = windowY,
         )
