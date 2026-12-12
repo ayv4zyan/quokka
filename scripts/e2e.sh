@@ -158,8 +158,10 @@ fi
 # Clean app state and configure the device in a single shell round-trip.
 # Disable system window/activity transitions (which delay launches and can obscure immediate
 # assertions) while keeping animator_duration_scale=1 so in-app springs and animations stay real.
+# Another app's crash or hang on a slow emulator would put a dialog over Quokka; it shows none.
 "$adb" shell "
   pm clear $package >/dev/null
+  settings put global hide_error_dialogs 1
   settings put secure immersive_mode_confirmations confirmed
   settings put global window_animation_scale 0
   settings put global transition_animation_scale 0
@@ -230,10 +232,11 @@ fi
 
 # Common AndroidJUnitRunner arguments.
 runner_args=()
+# A failed test leaves what was on screen in build/e2e/failures/.
 if [[ $screenshots -eq 1 ]]; then
-  runner_args+=(-e screenshots true -e listener app.quokka.FlushScreenshotsListener)
+  runner_args+=(-e screenshots true -e listener app.quokka.FailureListener,app.quokka.FlushScreenshotsListener)
 else
-  runner_args+=(-e screenshots false)
+  runner_args+=(-e screenshots false -e listener app.quokka.FailureListener)
 fi
 if [[ $full -eq 0 ]]; then
   runner_args+=(-e notAnnotation app.quokka.VisualReview)
