@@ -32,12 +32,13 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Shared visual depth for every layer over the reading page and the library: bottom sheets, the
- * reader's bottom bar, the floating selection bar and the scrubber bubble.
+ * floating selection bar and the scrubber bubble.
  *
  * The reading page is pure white in light mode and warm near-black (#1A1815) in dark mode.
  * Material's default sheet surface (surfaceContainerLow) nearly matches both, and hardware
  * shadows cast downward off a bottom sheet and disappear on dark ground. Every elevated layer
- * here combines a clear tonal step, a crisp edge rim, and a layered shadow in the right direction.
+ * here steps up in tone and casts a layered shadow in the right direction; in dark mode, where
+ * shadows are lost, a hairline edge keeps its shape.
  */
 
 val SheetCornerRadius = 28.dp
@@ -58,29 +59,20 @@ fun sheetControlSurfaceColor(): Color {
     return if (isSystemInDarkTheme()) scheme.surfaceContainerHighest else scheme.surfaceContainerLowest
 }
 
-/** Surface color for floating controls (the selection action bar) above both the page and any open note sheet. */
+/** Surface color for floating controls (the selection action bar), a step above both the page and an open note sheet. */
 @Composable
-fun floatingSurfaceColor(): Color {
-    val scheme = MaterialTheme.colorScheme
-    return if (isSystemInDarkTheme()) scheme.surfaceContainerHighest else scheme.surfaceContainerHigh
-}
-
-/** Surface color for the reader's bottom chrome bar: opaque and clearly distinct from the reading page. */
-@Composable
-fun chromeBarColor(): Color {
-    val scheme = MaterialTheme.colorScheme
-    return if (isSystemInDarkTheme()) scheme.surfaceContainerHigh else scheme.surfaceContainer
-}
-
-/** Hairline edge color along the top of sheets and bars, catching light in dark mode and defining the seam in light mode. */
-@Composable
-fun surfaceEdgeColor(): Color {
-    val dark = isSystemInDarkTheme()
-    return MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (dark) 0.90f else 0.85f)
-}
+fun floatingSurfaceColor(): Color = MaterialTheme.colorScheme.surfaceContainerHighest
 
 /**
- * A bottom sheet's drag handle with a crisp 1dp top rim hugging the 28dp rounded top corners.
+ * The hairline around an elevated surface. Dark mode only, where shadows vanish into the page;
+ * in light mode the tone step and the shadow already separate it, so the edge is transparent.
+ */
+@Composable
+fun surfaceEdgeColor(): Color =
+    if (isSystemInDarkTheme()) MaterialTheme.colorScheme.outlineVariant else Color.Transparent
+
+/**
+ * A bottom sheet's drag handle with the [surfaceEdgeColor] rim hugging the 28dp rounded top corners.
  * Shares the exact height of [BottomSheetDefaults.DragHandle] so peek measurements stay unchanged.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -175,16 +167,13 @@ fun Modifier.modalSheetShadow(sheet: SheetState): Modifier {
 }
 
 /**
- * Layered elevation shadow, fill, and perimeter hairline for pills floating directly over text
- * (the selection action bar and the scrubber's chapter bubble).
+ * Layered elevation shadow, fill, and [surfaceEdgeColor] hairline for pills floating directly over
+ * text (the selection action bar and the scrubber's chapter bubble).
  */
 @Composable
-fun Modifier.floatingPillSurface(
-    shape: Shape,
-    color: Color,
-    borderColor: Color = surfaceEdgeColor(),
-): Modifier {
+fun Modifier.floatingPillSurface(shape: Shape, color: Color): Modifier {
     val dark = isSystemInDarkTheme()
+    val edge = surfaceEdgeColor()
     return this
         .dropShadow(
             shape,
@@ -205,7 +194,7 @@ fun Modifier.floatingPillSurface(
             ),
         )
         .background(color, shape)
-        .border(SheetEdgeWidth, borderColor, shape)
+        .then(if (edge.alpha > 0f) Modifier.border(SheetEdgeWidth, edge, shape) else Modifier)
 }
 
 /** The sheet's top pixel offset, or null before its anchors are laid out. */
@@ -215,7 +204,7 @@ internal fun SheetState.offsetOrNull(): Float? =
 
 /** Strokes only the top rounded edge of a bottom sheet so vertical screen edges stay clean. */
 private fun DrawScope.drawSheetTopRim(color: Color, cornerRadius: Float, strokeWidth: Float) {
-    if (size.width <= 0f || size.height <= 0f) return
+    if (color.alpha == 0f || size.width <= 0f || size.height <= 0f) return
     val half = strokeWidth / 2f
     val r = (cornerRadius - half).coerceIn(0f, minOf(size.width / 2f - half, size.height - half).coerceAtLeast(0f))
     val path = Path().apply {

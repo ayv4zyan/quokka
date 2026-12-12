@@ -126,12 +126,12 @@ fun QuokkaScreen(viewModel: ReaderViewModel) {
                             .drawWithContent {
                                 drawContent()
                                 val held = (away.value / PEEK).coerceAtMost(1f)
-                                if (held > 0f) {
+                                if (held > 0f && cardEdge.alpha > 0f) {
                                     val stroke = 1.dp.toPx()
                                     val half = stroke / 2f
                                     val r = (CORNER.toPx() * held - half).coerceAtLeast(0f)
                                     drawRoundRect(
-                                        color = cardEdge.copy(alpha = 0.7f * held),
+                                        color = cardEdge.copy(alpha = cardEdge.alpha * held),
                                         topLeft = Offset(half, half),
                                         size = Size(size.width - stroke, size.height - stroke),
                                         cornerRadius = CornerRadius(r, r),

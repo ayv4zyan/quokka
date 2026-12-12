@@ -1,7 +1,6 @@
 package app.quokka.reader.search
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -68,7 +67,6 @@ import app.quokka.style.SheetShape
 import app.quokka.style.modalSheetShadow
 import app.quokka.style.sheetContainerColor
 import app.quokka.style.sheetControlSurfaceColor
-import app.quokka.style.surfaceEdgeColor
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -89,7 +87,6 @@ fun SearchSheet(search: SearchState, onResult: (Destination) -> Unit) {
     // Titles stay at the top of the list, over the results scrolling under them, in the sheet's own color.
     val container = sheetContainerColor()
     val fieldContainer = sheetControlSurfaceColor()
-    val fieldBorder = surfaceEdgeColor().copy(alpha = 0.7f)
     ModalBottomSheet(
         onDismissRequest = search::close,
         sheetState = sheet,
@@ -141,12 +138,7 @@ fun SearchSheet(search: SearchState, onResult: (Destination) -> Unit) {
         ) {
             TextField(
                 state = search.query,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .border(1.dp, fieldBorder, CircleShape)
-                    .focusRequester(focus)
-                    .testTag(TAG_FIELD),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(focus).testTag(TAG_FIELD),
                 placeholder = { Text(stringResource(R.string.search_placeholder)) },
                 leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
                 trailingIcon = if (search.query.text.isEmpty()) {

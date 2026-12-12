@@ -113,11 +113,8 @@ private fun Swatch(face: Face, fonts: FaceFonts, selected: Boolean, onClick: () 
     val family = remember(fonts) { FontFamily(fonts.family) }
     val shape = RoundedCornerShape(16.dp)
     val scheme = MaterialTheme.colorScheme
-    val unselected = sheetControlSurfaceColor()
-    val unselectedBorder = surfaceEdgeColor().copy(alpha = 0.7f)
-    val container by animateColorAsState(if (selected) scheme.secondaryContainer else unselected, label = "swatch")
-    val border by animateColorAsState(if (selected) scheme.primary else unselectedBorder, label = "swatch border")
-    val borderWidth = if (selected) 2.dp else 1.dp
+    val container by animateColorAsState(if (selected) scheme.secondaryContainer else sheetControlSurfaceColor(), label = "swatch")
+    val border by animateColorAsState(if (selected) scheme.primary else Color.Transparent, label = "swatch border")
     val content = if (selected) scheme.onSecondaryContainer else scheme.onSurface
     // Each line sits on a baseline at the same height in every swatch, whatever the face's own spacing.
     Box(
@@ -125,7 +122,7 @@ private fun Swatch(face: Face, fonts: FaceFonts, selected: Boolean, onClick: () 
             .height(SWATCH_HEIGHT)
             .clip(shape)
             .background(container)
-            .border(borderWidth, border, shape)
+            .border(2.dp, border, shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 4.dp)
             .testTag(tagOf(face)),

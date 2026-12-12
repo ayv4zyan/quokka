@@ -24,11 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import app.quokka.style.SheetBackdropShadow
-import app.quokka.style.SheetDragHandle
-import app.quokka.style.SheetShape
-import app.quokka.style.offsetOrNull
-import app.quokka.style.sheetContainerColor
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -80,6 +75,11 @@ import app.quokka.dictionary.PartOfSpeech
 import app.quokka.dictionary.Sense
 import app.quokka.library.OpenBook
 import app.quokka.reader.access.touchExplorationEnabled
+import app.quokka.style.SheetBackdropShadow
+import app.quokka.style.SheetDragHandle
+import app.quokka.style.SheetShape
+import app.quokka.style.offsetOrNull
+import app.quokka.style.sheetContainerColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope

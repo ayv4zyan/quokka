@@ -363,7 +363,7 @@ if [[ $run_acceptance -eq 1 ]]; then
     "$acceptance#f17_booksQuokkaCantReadAreExplainedKindly"
     "$acceptance#f18_talkBackReadsTheBookText"
     "$acceptance#f19_predictiveBackShowsTheLibraryAsTheGestureGoes"
-    "$acceptance#f20_materialYouColorsOnTheChrome"
+    "$acceptance#f20_quokkasOwnColorsOnTheChrome"
   )
   if [[ $acceptance_part -eq 0 || $acceptance_part -eq 1 ]]; then
     # Leave halves run separately so f15 (which empties the library) runs before f02; return halves
@@ -418,7 +418,7 @@ features = [
     "Unsupported or broken books get a kind explanation",
     "TalkBack reads the book text",
     "Predictive back gesture",
-    "Material You colors on app chrome",
+    "Quokka's own colors on app chrome, the same whatever the wallpaper",
 ]
 
 outcomes, why = {}, {}

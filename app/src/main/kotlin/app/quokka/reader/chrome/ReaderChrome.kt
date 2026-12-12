@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -30,9 +29,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -72,9 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quokka.R
 import app.quokka.readingTime
-import app.quokka.style.chromeBarColor
 import app.quokka.style.floatingPillSurface
-import app.quokka.style.surfaceEdgeColor
 import kotlin.math.roundToInt
 
 /**
@@ -87,6 +82,7 @@ import kotlin.math.roundToInt
 @Composable
 fun ReaderChrome(
     state: ChromeState,
+    page: Color,
     onLibrary: () -> Unit,
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
@@ -104,7 +100,7 @@ fun ReaderChrome(
                     .onSizeChanged { state.barMeasured(it.height) }
                     .graphicsLayer { translationY = ((1f - state.revealed) + state.backProgress * BACK_SHIFT) * size.height },
             ) {
-                BottomBar(state, onLibrary, actions)
+                BottomBar(state, page, onLibrary, actions)
             }
         }
         if (onScreen || scrubbing) {
@@ -126,16 +122,14 @@ fun ReaderChrome(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BottomBar(state: ChromeState, onLibrary: () -> Unit, actions: @Composable RowScope.() -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val shadow = Color.Black.copy(alpha = if (dark) BAR_SHADOW_DARK else BAR_SHADOW_LIGHT)
+private fun BottomBar(state: ChromeState, page: Color, onLibrary: () -> Unit, actions: @Composable RowScope.() -> Unit) {
+    val bar = page.copy(alpha = BAR_ALPHA)
     Column(Modifier.fillMaxWidth()) {
-        // Soft upward cast shadow so the bar clearly sits one layer above the scrolling text.
-        Box(Modifier.fillMaxWidth().height(BAR_SHADOW_HEIGHT).background(Brush.verticalGradient(listOf(Color.Transparent, shadow))))
-        HorizontalDivider(thickness = 1.dp, color = surfaceEdgeColor())
+        // The text dissolves into the bar instead of meeting an edge.
+        Box(Modifier.fillMaxWidth().height(BAR_FADE).background(Brush.verticalGradient(listOf(bar.copy(alpha = 0f), bar))))
         // Every button on the bar, the features' too, takes its icon color from here.
         Surface(
-            color = chromeBarColor(),
+            color = bar,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag(TAG_BAR).onGloballyPositioned { state.barPlaced(it.positionInWindow().y.roundToInt()) },
         ) {
@@ -221,12 +215,10 @@ private fun Scrubber(state: ChromeState) {
                 // Keeps the last title while it fades out.
                 val title = remember { mutableStateOf("") }
                 if (dragging) title.value = state.sections[state.scrubbing].label
-                val bubbleShape = RoundedCornerShape(percent = 50)
-                val bubbleBorder = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = if (isSystemInDarkTheme()) 0.24f else 0.14f)
                 Box(
                     Modifier
                         .widthIn(max = BUBBLE_WIDTH)
-                        .floatingPillSurface(bubbleShape, MaterialTheme.colorScheme.primaryContainer, borderColor = bubbleBorder),
+                        .floatingPillSurface(RoundedCornerShape(percent = 50), MaterialTheme.colorScheme.primaryContainer),
                 ) {
                     Text(
                         title.value,
@@ -303,10 +295,9 @@ private val SCRUBBER_SHIFT = 24.dp
 private const val BACK_SHIFT = 0.35f
 private const val BACK_FADE = 0.6f
 
-private const val BAR_SHADOW_LIGHT = 0.08f
-private const val BAR_SHADOW_DARK = 0.36f
+private const val BAR_ALPHA = 0.96f
 private val BAR_HEIGHT = 64.dp
-private val BAR_SHADOW_HEIGHT = 12.dp
+private val BAR_FADE = 20.dp
 private val TRACK_GAP = 12.dp
 private val TARGET_WIDTH = 40.dp
 private val TARGET_HEIGHT = 64.dp
