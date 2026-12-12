@@ -279,8 +279,8 @@ object Device {
 
     /**
      * A quick flick up the screen, which flings the book forward. Its touches carry their own times,
-     * a few milliseconds apart and already past, so the fling is as fast however late a busy device
-     * delivers them.
+     * a few milliseconds apart and already past, and go out together without waiting on the app
+     * between down and move, so a busy main thread can't turn the flick into a drag or long press.
      */
     fun flingForward() {
         val x = ui.displayWidth / 2f
@@ -288,9 +288,9 @@ object Device {
         val to = ui.displayHeight / 4f
         val steps = 8
         val down = SystemClock.uptimeMillis() - steps * FLICK_STEP_MS
-        touch(down, MotionEvent.ACTION_DOWN, x, from, at = down)
-        for (step in 1..steps) touch(down, MotionEvent.ACTION_MOVE, x, from + (to - from) * step / steps, at = down + step * FLICK_STEP_MS)
-        touch(down, MotionEvent.ACTION_UP, x, to, at = down + steps * FLICK_STEP_MS)
+        touch(down, MotionEvent.ACTION_DOWN, x, from, at = down, sync = false)
+        for (step in 1..steps) touch(down, MotionEvent.ACTION_MOVE, x, from + (to - from) * step / steps, at = down + step * FLICK_STEP_MS, sync = false)
+        touch(down, MotionEvent.ACTION_UP, x, to, at = down + steps * FLICK_STEP_MS, sync = true)
     }
 
     private const val FLICK_STEP_MS = 5L

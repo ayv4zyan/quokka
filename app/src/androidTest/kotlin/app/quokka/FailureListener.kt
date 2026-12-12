@@ -11,16 +11,29 @@ import java.io.ByteArrayOutputStream
  */
 class FailureListener : RunListener() {
     override fun testFailure(failure: Failure) {
-        val name = "failures/${failure.description.testClass.simpleName}.${failure.description.methodName}"
-        Device.shell("mkdir -p ${Device.OUTPUT}/failures")
-        Device.shell("screencap -p ${Device.OUTPUT}/$name.png")
+        val className = failure.description.className.substringAfterLast('.')
+        val methodName = failure.description.methodName ?: "class"
+        val name = "failures/$className.$methodName"
+        runCatching { Device.shell("mkdir -p ${Device.OUTPUT}/failures") }
+        runCatching { Device.shell("screencap -p ${Device.OUTPUT}/$name.png") }
         runCatching {
             val views = ByteArrayOutputStream().also { Device.ui.dumpWindowHierarchy(it) }
             Device.writeShared("$name.views.xml", views.toString(Charsets.UTF_8.name()))
         }
-        val windows = Device.shell("dumpsys window").lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it || "Window #" in it }
-        val keyboard = Device.shell("dumpsys input_method").lines().filter { "mInputShown" in it || "mWindowVisible" in it }
-        Device.writeShared("$name.system.txt", (listOf(failure.trace) + windows + keyboard).joinToString("\n", postfix = "\n"))
-        Device.shell("logcat -d -t 3000 -f ${Device.OUTPUT}/$name.log")
+        runCatching {
+            val dump = Device.shell("dumpsys window windows").lines()
+            val windows = dump.filter { "mCurrentFocus" in it || "mFocusedApp" in it || "Window #" in it }
+            val imeStart = dump.indexOfFirst { it.startsWith("  Window #") && " InputMethod}:" in it }
+            val ime = if (imeStart >= 0) {
+                val imeEnd = ((imeStart + 1) until dump.size).firstOrNull { dump[it].startsWith("  Window #") } ?: dump.size
+                dump.subList(imeStart, imeEnd).filter {
+                    "mViewVisibility" in it || "mHasSurface" in it || "mDrawState" in it || "isOnScreen" in it || "isVisible" in it
+                }
+            } else {
+                emptyList()
+            }
+            Device.writeShared("$name.system.txt", (listOf(failure.trace) + windows + ime).joinToString("\n", postfix = "\n"))
+        }
+        runCatching { Device.shell("logcat -d -t 3000 -f ${Device.OUTPUT}/$name.log") }
     }
 }
