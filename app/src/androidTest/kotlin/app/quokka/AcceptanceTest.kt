@@ -23,6 +23,7 @@ import app.quokka.Device.reader
 import app.quokka.Device.settled
 import app.quokka.Device.ui
 import app.quokka.Device.waitFor
+import app.quokka.R
 import app.quokka.Selecting.actions
 import app.quokka.Selecting.selectedText
 import app.quokka.engine.model.Image
@@ -710,28 +711,29 @@ class AcceptanceTest {
     }
 
     @Test
-    fun f20_materialYouColorsOnTheChrome() {
+    fun f20_quokkasOwnColorsOnTheChrome() {
         resetReader()
         openFromAnotherApp(Books.FRANKENSTEIN)
         settled(reader(Books.FRANKENSTEIN_TITLE))
         hideChrome()
         ui.pressBack()
         library()
-        val wallpaper = addButtonColor()
-        assertClose(systemColor(android.R.color.system_primary_container_light), wallpaper)
+        val own = Device.activity().getColor(R.color.theme_primary_container)
+        assertClose(own, addButtonColor())
         shot("f20")
         try {
-            // The phone's colors change to red: the app's follow.
+            // The phone's colors change to red: Quokka's stay its own.
             // No shell parses this command: the value goes as it is, so it has no spaces and no quotes around it.
             Device.shell("settings put secure $PALETTE $RED_PALETTE")
-            val red = waitFor(15_000) { addButtonColor().takeIf { hueDistance(hue(it), hue(wallpaper)) > 60 } }
-            assertClose(systemColor(android.R.color.system_primary_container_light), red)
-            assertTrue("%06x isn't red".format(red and 0xFFFFFF), hueDistance(hue(red), 4f) < 30)
+            waitFor(15_000) { systemColor(android.R.color.system_primary_container_light).takeIf { hueDistance(hue(it), 4f) < 30 } }
+            // The activity may be recreated for the overlay; give it the time a palette change takes to land.
+            SystemClock.sleep(2_000)
+            library()
+            assertClose(own, addButtonColor())
             shot("f20-red")
         } finally {
             Device.shell("settings delete secure $PALETTE")
         }
-        waitFor(15_000) { addButtonColor().takeIf { hueDistance(hue(it), hue(wallpaper)) < 10 } }
     }
 
     // Helpers
@@ -1002,7 +1004,7 @@ class AcceptanceTest {
         const val F02_PLACE = "acceptance-f02-place.txt"
         const val F15_PLACE = "acceptance-f15-highlight.txt"
 
-        /** The secure setting that holds the phone's Material You colors, and red ones for it. */
+        /** The secure setting that holds the phone's wallpaper colors, and red ones for it. */
         const val PALETTE = "theme_customization_overlay_packages"
         const val RED_PALETTE = """{"android.theme.customization.system_palette":"B3261E","android.theme.customization.accent_color":"B3261E",""" +
             """"android.theme.customization.color_source":"preset","android.theme.customization.theme_style":"TONAL_SPOT"}"""

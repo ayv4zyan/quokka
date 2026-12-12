@@ -113,7 +113,10 @@ its job.
 - Android's own scroll physics: fling and overscroll stretch.
 - Text is edge-to-edge. The status bar hides as you scroll down and comes back as
   you scroll up. The navigation handle stays, so leaving a book is always one swipe.
-- Predictive back gesture. Material You colors for app controls.
+- Predictive back gesture. Material components and motion, in Quokka's own colors.
+- Colors are designed, never taken from the wallpaper. The page and everything
+  around it are one palette, the same on every phone, so every color a reader sees
+  is one we chose and checked.
 - A fast scrubber like Google Photos, showing chapter names instead of dates.
   That's the table of contents.
 

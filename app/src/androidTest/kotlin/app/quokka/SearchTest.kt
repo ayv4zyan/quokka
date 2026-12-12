@@ -42,7 +42,7 @@ import org.junit.runner.RunWith
 /** Search inside the book: find as you type, go to a match, and come back. */
 @RunWith(AndroidJUnit4::class)
 class SearchTest {
-    private val accent get() = Device.instrumentation.targetContext.getColor(android.R.color.system_accent1_600)
+    private val accent get() = Device.instrumentation.targetContext.getColor(app.quokka.R.color.reading_accent)
 
     @Test
     fun aWordIsFoundAsItIsTypedATapGoesThereAndBackReturns() {

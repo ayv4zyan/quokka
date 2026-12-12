@@ -9,14 +9,14 @@
     <color name="reading_rule">#DDD8D0</color>
     <!-- Behind highlighted text: soft and opaque, drawn under the glyphs. -->
     <color name="reading_highlight">#FAE8A6</color>
-    <!-- Links, the selection and its handles, the re-entry mark: the system's own accent. -->
-    <color name="reading_accent">@android:color/system_accent1_600</color>
+    <!-- Links, the selection and its handles, the re-entry mark: Quokka's accent, the primary of theme_colors.xml. -->
+    <color name="reading_accent">@color/theme_primary</color>
     <!-- How strongly the accent shows behind selected text, behind search matches on screen,
          and behind the match search went to: opacity from 0 to 255. -->
     <integer name="reading_selection_alpha">85</integer>
     <integer name="reading_match_alpha">48</integer>
     <integer name="reading_landed_match_alpha">112</integer>
-    <!-- The finish card's tonal button: Material's secondary container and the color on it. -->
-    <color name="reading_button">@android:color/system_accent2_100</color>
-    <color name="reading_on_button">@android:color/system_accent2_900</color>
+    <!-- The finish card's tonal button: the secondary container of theme_colors.xml and the color on it. -->
+    <color name="reading_button">@color/theme_secondary_container</color>
+    <color name="reading_on_button">@color/theme_on_secondary_container</color>
 </resources>

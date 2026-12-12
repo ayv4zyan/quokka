@@ -8,10 +8,10 @@
     <color name="reading_muted">#8F887E</color>
     <color name="reading_rule">#36322D</color>
     <color name="reading_highlight">#4A3F1E</color>
-    <color name="reading_accent">@android:color/system_accent1_200</color>
+    <color name="reading_accent">@color/theme_primary</color>
     <integer name="reading_selection_alpha">85</integer>
     <integer name="reading_match_alpha">48</integer>
     <integer name="reading_landed_match_alpha">112</integer>
-    <color name="reading_button">@android:color/system_accent2_700</color>
-    <color name="reading_on_button">@android:color/system_accent2_100</color>
+    <color name="reading_button">@color/theme_secondary_container</color>
+    <color name="reading_on_button">@color/theme_on_secondary_container</color>
 </resources>

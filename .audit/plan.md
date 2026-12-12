@@ -36,7 +36,7 @@ PRINCIPLES.md describes, with cross-device sync as the only thing left out.
 | F17 | Unsupported or broken books get a kind explanation | scope |
 | F18 | TalkBack reads the book text | 11 |
 | F19 | Predictive back gesture | 8 |
-| F20 | Material You colors on app chrome | 8 |
+| F20 | Quokka's own colors on app chrome, the same whatever the wallpaper | 8 |
 
 ## Units, riskiest first
 
