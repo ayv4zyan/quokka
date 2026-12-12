@@ -14,21 +14,30 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.sqrt
 
 /**
  * Shared visual depth for every layer over the reading page and the library: bottom sheets, the
@@ -93,20 +102,21 @@ fun SheetDragHandle(modifier: Modifier = Modifier) {
 }
 
 /**
- * Soft upward shadow behind a standard bottom sheet ([androidx.compose.material3.BottomSheetScaffold]),
- * following [sheet]'s offset in the graphics layer without recomposing during drags or animations.
+ * Soft upward shadow behind a bottom sheet ([androidx.compose.material3.BottomSheetScaffold] or
+ * [androidx.compose.material3.BottomSheet]), following [sheet]'s offset in the graphics layer
+ * without recomposing or running CPU blurs during drags or animations.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SheetBackdropShadow(sheet: SheetState, modifier: Modifier = Modifier) {
     val dark = isSystemInDarkTheme()
-    val liftAlpha = if (dark) SHEET_LIFT_DARK else SHEET_LIFT_LIGHT
-    val contactAlpha = if (dark) SHEET_CONTACT_DARK else SHEET_CONTACT_LIGHT
+    val windowWidth = LocalWindowInfo.current.containerSize.width.toFloat()
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(
             Modifier
                 .widthIn(max = BottomSheetDefaults.SheetMaxWidth)
                 .fillMaxSize()
+                .preferredFrameRate(FrameRateCategory.High)
                 .graphicsLayer {
                     val top = sheet.offsetOrNull()
                     if (top == null || top >= size.height) {
@@ -117,14 +127,18 @@ fun SheetBackdropShadow(sheet: SheetState, modifier: Modifier = Modifier) {
                         alpha = ((size.height - top) / fade).coerceIn(0f, 1f)
                     }
                 }
-                .dropShadow(
-                    SheetShape,
-                    Shadow(radius = SHEET_LIFT_RADIUS, color = Color.Black, offset = DpOffset(0.dp, -SHEET_LIFT_OFFSET), alpha = liftAlpha),
-                )
-                .dropShadow(
-                    SheetShape,
-                    Shadow(radius = SHEET_CONTACT_RADIUS, color = Color.Black, offset = DpOffset(0.dp, -SHEET_CONTACT_OFFSET), alpha = contactAlpha),
-                ),
+                .drawWithCache {
+                    val shadow = SheetShadowBrushes.of(
+                        width = size.width,
+                        cornerRadius = SheetCornerRadius.toPx(),
+                        spread = SHEET_SHADOW_SPREAD.toPx(),
+                        dark = dark,
+                    )
+                    val drawSides = windowWidth > size.width + 1f
+                    onDrawBehind {
+                        shadow.draw(this, alpha = 1f, sideHeight = size.height, drawSides = drawSides)
+                    }
+                },
         )
     }
 }
@@ -132,36 +146,36 @@ fun SheetBackdropShadow(sheet: SheetState, modifier: Modifier = Modifier) {
 /**
  * Soft upward shadow behind a [androidx.compose.material3.ModalBottomSheet]. Applied to the
  * sheet's modifier, which sits outside its drag-offset node, so the shadow tracks [sheet]'s offset
- * in the draw phase without recomposing.
+ * in the draw phase without recomposing. Uses cached GPU gradients instead of Compose's
+ * `dropShadow` block modifier, which allocates full-sheet software bitmaps and blurs them on the
+ * CPU whenever alpha changes.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Modifier.modalSheetShadow(sheet: SheetState): Modifier {
     val dark = isSystemInDarkTheme()
-    val windowHeight = LocalWindowInfo.current.containerSize.height.toFloat()
-    val liftAlpha = if (dark) SHEET_LIFT_DARK else SHEET_LIFT_LIGHT
-    val contactAlpha = if (dark) SHEET_CONTACT_DARK else SHEET_CONTACT_LIGHT
+    val container = LocalWindowInfo.current.containerSize
+    val windowWidth = container.width.toFloat()
+    val windowHeight = container.height.toFloat()
     return this
-        .dropShadow(SheetShape) {
-            val top = sheet.offsetOrNull()
-            if (top == null || top >= windowHeight) {
-                alpha = 0f
-            } else {
-                radius = SHEET_LIFT_RADIUS.toPx()
-                color = Color.Black
-                offset = Offset(0f, top - SHEET_LIFT_OFFSET.toPx())
-                alpha = liftAlpha * ((windowHeight - top) / SheetCornerRadius.toPx()).coerceIn(0f, 1f)
-            }
-        }
-        .dropShadow(SheetShape) {
-            val top = sheet.offsetOrNull()
-            if (top == null || top >= windowHeight) {
-                alpha = 0f
-            } else {
-                radius = SHEET_CONTACT_RADIUS.toPx()
-                color = Color.Black
-                offset = Offset(0f, top - SHEET_CONTACT_OFFSET.toPx())
-                alpha = contactAlpha * ((windowHeight - top) / SheetCornerRadius.toPx()).coerceIn(0f, 1f)
+        .preferredFrameRate(FrameRateCategory.High)
+        .drawWithCache {
+            val cornerPx = SheetCornerRadius.toPx()
+            val shadow = SheetShadowBrushes.of(
+                width = size.width,
+                cornerRadius = cornerPx,
+                spread = SHEET_SHADOW_SPREAD.toPx(),
+                dark = dark,
+            )
+            val drawSides = windowWidth > size.width + 1f
+            onDrawBehind {
+                val top = sheet.offsetOrNull() ?: return@onDrawBehind
+                if (top >= windowHeight) return@onDrawBehind
+                val fade = ((windowHeight - top) / cornerPx).coerceIn(0f, 1f)
+                if (fade <= 0f) return@onDrawBehind
+                translate(top = top) {
+                    shadow.draw(this, alpha = fade, sideHeight = (windowHeight - top).coerceAtLeast(0f), drawSides = drawSides)
+                }
             }
         }
 }
@@ -226,10 +240,126 @@ private fun DrawScope.drawSheetTopRim(color: Color, cornerRadius: Float, strokeW
     drawPath(path, color = color, style = Stroke(width = strokeWidth))
 }
 
-private val SHEET_LIFT_RADIUS = 20.dp
-private val SHEET_LIFT_OFFSET = 5.dp
-private val SHEET_CONTACT_RADIUS = 5.dp
-private val SHEET_CONTACT_OFFSET = 1.dp
+/**
+ * Pre-built GPU linear and radial gradient brushes for a bottom sheet's layered upward shadow,
+ * cached per (width, density, theme) in `drawWithCache` so animation frames allocate nothing.
+ */
+private class SheetShadowBrushes(
+    private val width: Float,
+    private val r: Float,
+    private val spread: Float,
+    private val top: Brush,
+    private val topLeft: Brush,
+    private val topRight: Brush,
+    private val left: Brush,
+    private val right: Brush,
+) {
+    fun draw(scope: DrawScope, alpha: Float, sideHeight: Float, drawSides: Boolean) {
+        if (width <= 0f || spread <= 0f || alpha <= 0f) return
+        val straight = (width - 2f * r).coerceAtLeast(0f)
+        if (straight > 0f) {
+            scope.drawRect(
+                brush = top,
+                topLeft = Offset(r, -spread),
+                size = Size(straight, spread),
+                alpha = alpha,
+            )
+        }
+        val cornerSize = Size(r + spread, r + spread)
+        scope.drawRect(
+            brush = topLeft,
+            topLeft = Offset(-spread, -spread),
+            size = cornerSize,
+            alpha = alpha,
+        )
+        scope.drawRect(
+            brush = topRight,
+            topLeft = Offset(width - r, -spread),
+            size = cornerSize,
+            alpha = alpha,
+        )
+        if (drawSides && sideHeight > r) {
+            val sideSize = Size(spread, sideHeight - r)
+            scope.drawRect(brush = left, topLeft = Offset(-spread, r), size = sideSize, alpha = alpha)
+            scope.drawRect(brush = right, topLeft = Offset(width, r), size = sideSize, alpha = alpha)
+        }
+    }
+
+    companion object {
+        fun of(width: Float, cornerRadius: Float, spread: Float, dark: Boolean): SheetShadowBrushes {
+            val r = cornerRadius.coerceIn(0f, (width / 2f).coerceAtLeast(0f))
+            val s = spread.coerceAtLeast(1f)
+            // Ascending stops from outer edge (-s, transparent) to sheet edge (0, edgeAlpha).
+            val toEdgeStops = SHEET_SHADOW_SAMPLES_DP.reversed().map { d ->
+                (1f - d / SHEET_SHADOW_SPREAD_DP) to Color.Black.copy(alpha = sheetShadowAlpha(d, dark))
+            }.toTypedArray()
+            // Descending stops from sheet edge (width, edgeAlpha) to outer edge (width + s, transparent).
+            val fromEdgeStops = SHEET_SHADOW_SAMPLES_DP.map { d ->
+                (d / SHEET_SHADOW_SPREAD_DP) to Color.Black.copy(alpha = sheetShadowAlpha(d, dark))
+            }.toTypedArray()
+            val outer = r + s
+            val edgeColor = Color.Black.copy(alpha = sheetShadowAlpha(0f, dark))
+            val cornerStops = buildList(SHEET_SHADOW_SAMPLES_DP.size + 1) {
+                add(0f to edgeColor)
+                for (d in SHEET_SHADOW_SAMPLES_DP) {
+                    val stop = ((r + s * (d / SHEET_SHADOW_SPREAD_DP)) / outer).coerceIn(0f, 1f)
+                    add(stop to Color.Black.copy(alpha = sheetShadowAlpha(d, dark)))
+                }
+            }.toTypedArray()
+            return SheetShadowBrushes(
+                width = width,
+                r = r,
+                spread = s,
+                top = Brush.verticalGradient(colorStops = toEdgeStops, startY = -s, endY = 0f),
+                topLeft = Brush.radialGradient(colorStops = cornerStops, center = Offset(r, r), radius = outer),
+                topRight = Brush.radialGradient(colorStops = cornerStops, center = Offset(width - r, r), radius = outer),
+                left = Brush.horizontalGradient(colorStops = toEdgeStops, startX = -s, endX = 0f),
+                right = Brush.horizontalGradient(colorStops = fromEdgeStops, startX = width, endX = width + s),
+            )
+        }
+    }
+}
+
+/**
+ * Combined alpha of the sheet's upward lift + contact Gaussian shadows at [distanceDp] outward
+ * from the sheet's top edge, smoothly reaching 0 at [SHEET_SHADOW_SPREAD_DP].
+ */
+internal fun sheetShadowAlpha(distanceDp: Float, dark: Boolean): Float {
+    val d = distanceDp.coerceAtLeast(0f)
+    if (d >= SHEET_SHADOW_SPREAD_DP) return 0f
+    val liftAlpha = if (dark) SHEET_LIFT_DARK else SHEET_LIFT_LIGHT
+    val contactAlpha = if (dark) SHEET_CONTACT_DARK else SHEET_CONTACT_LIGHT
+    val lift = liftAlpha * gaussianHalfPlane(d, SHEET_LIFT_RADIUS_DP, SHEET_LIFT_OFFSET_DP)
+    val contact = contactAlpha * gaussianHalfPlane(d, SHEET_CONTACT_RADIUS_DP, SHEET_CONTACT_OFFSET_DP)
+    val taper = ((SHEET_SHADOW_SPREAD_DP - d) / SHEET_SHADOW_TAPER_DP).coerceIn(0f, 1f)
+    return (1f - (1f - lift) * (1f - contact)) * taper
+}
+
+/** 1D Gaussian blur of a half-plane shifted upward by [offsetDp] with Skia blur radius [radiusDp]. */
+private fun gaussianHalfPlane(distanceDp: Float, radiusDp: Float, offsetDp: Float): Float {
+    val sigma = radiusDp * SKIA_BLUR_SIGMA_SCALE
+    return 0.5f * erfc((distanceDp - offsetDp) / (sigma * SQRT2))
+}
+
+/** Complementary error function (Abramowitz & Stegun 7.1.26, max error < 1.5e-7). */
+private fun erfc(x: Float): Float {
+    val a = abs(x.toDouble())
+    val t = 1.0 / (1.0 + 0.3275911 * a)
+    val poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))))
+    val tail = poly * exp(-a * a)
+    return (if (x >= 0f) tail else 2.0 - tail).toFloat()
+}
+
+private const val SHEET_LIFT_RADIUS_DP = 20f
+private const val SHEET_LIFT_OFFSET_DP = 5f
+private const val SHEET_CONTACT_RADIUS_DP = 5f
+private const val SHEET_CONTACT_OFFSET_DP = 1f
+private const val SHEET_SHADOW_SPREAD_DP = 30f
+private const val SHEET_SHADOW_TAPER_DP = 4f
+private val SHEET_SHADOW_SPREAD = SHEET_SHADOW_SPREAD_DP.dp
+private val SHEET_SHADOW_SAMPLES_DP = floatArrayOf(0f, 1f, 2f, 4f, 6f, 9f, 13f, 18f, 24f, SHEET_SHADOW_SPREAD_DP)
+private const val SKIA_BLUR_SIGMA_SCALE = 0.57735f
+private val SQRT2 = sqrt(2f)
 private const val SHEET_LIFT_LIGHT = 0.14f
 private const val SHEET_CONTACT_LIGHT = 0.10f
 private const val SHEET_LIFT_DARK = 0.50f

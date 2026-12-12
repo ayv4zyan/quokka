@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -84,36 +85,40 @@ fun LibraryScreen(shelf: Shelf, grid: LazyGridState, onOpen: (Shelved) -> Unit, 
     val context = LocalContext.current
 
     // Tags double as resource ids, so UI Automator finds the library the way it finds views.
-    Surface(modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.testTag(TAG_SHELF), color = MaterialTheme.colorScheme.surface) {
-        val books = state.books ?: return@Surface
-        if (books.isEmpty() && state.adding.isEmpty()) {
-            EmptyLibrary(onAdd = onAdd)
-        } else {
-            Box(Modifier.fillMaxSize()) {
-                Shelves(state, books, grid, onOpen, onHold = { held = it })
-                val expanded by remember(grid) { derivedStateOf { grid.firstVisibleItemIndex == 0 } }
-                ExtendedFloatingActionButton(
-                    onClick = onAdd,
-                    expanded = expanded,
-                    icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
-                    text = { Text(stringResource(R.string.add_books)) },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .windowInsetsPadding(libraryInsets)
-                        .padding(16.dp)
-                        .testTag(TAG_ADD),
+    Box(modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
+        Surface(Modifier.fillMaxSize().testTag(TAG_SHELF), color = MaterialTheme.colorScheme.surface) {
+            val books = state.books ?: return@Surface
+            if (books.isEmpty() && state.adding.isEmpty()) {
+                EmptyLibrary(onAdd = onAdd)
+            } else {
+                Box(Modifier.fillMaxSize()) {
+                    Shelves(state, books, grid, onOpen, onHold = { held = it })
+                    val expanded by remember(grid) { derivedStateOf { grid.firstVisibleItemIndex == 0 } }
+                    ExtendedFloatingActionButton(
+                        onClick = onAdd,
+                        expanded = expanded,
+                        icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+                        text = { Text(stringResource(R.string.add_books)) },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .windowInsetsPadding(libraryInsets)
+                            .padding(16.dp)
+                            .testTag(TAG_ADD),
+                    )
+                }
+            }
+        }
+
+        held?.let { book ->
+            key(book.id) {
+                BookSheet(
+                    book = book,
+                    onShare = { shareBook(context, book) },
+                    onRemove = { shelf.remove(book.id) },
+                    onDismiss = { held = null },
                 )
             }
         }
-    }
-
-    held?.let { book ->
-        BookSheet(
-            book = book,
-            onShare = { shareBook(context, book) },
-            onRemove = { shelf.remove(book.id) },
-            onDismiss = { held = null },
-        )
     }
 }
 
