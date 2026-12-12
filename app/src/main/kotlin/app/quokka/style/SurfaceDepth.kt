@@ -298,13 +298,11 @@ private class SheetShadowBrushes(
                 (d / SHEET_SHADOW_SPREAD_DP) to Color.Black.copy(alpha = sheetShadowAlpha(d, dark))
             }.toTypedArray()
             val outer = r + s
-            val edgeColor = Color.Black.copy(alpha = sheetShadowAlpha(0f, dark))
-            val cornerStops = buildList(SHEET_SHADOW_SAMPLES_DP.size + 1) {
-                add(0f to edgeColor)
-                for (d in SHEET_SHADOW_SAMPLES_DP) {
-                    val stop = ((r + s * (d / SHEET_SHADOW_SPREAD_DP)) / outer).coerceIn(0f, 1f)
-                    add(stop to Color.Black.copy(alpha = sheetShadowAlpha(d, dark)))
-                }
+            // TileMode.Clamp holds the first stop's color inside [0, r], keeping cornerStops at 4
+            // entries so Skia stays on its inline ALU dual-interval gradient shader (no LUT texture).
+            val cornerStops = SHEET_SHADOW_SAMPLES_DP.map { d ->
+                val stop = ((r + s * (d / SHEET_SHADOW_SPREAD_DP)) / outer).coerceIn(0f, 1f)
+                stop to Color.Black.copy(alpha = sheetShadowAlpha(d, dark))
             }.toTypedArray()
             return SheetShadowBrushes(
                 width = width,
@@ -357,7 +355,7 @@ private const val SHEET_CONTACT_OFFSET_DP = 1f
 private const val SHEET_SHADOW_SPREAD_DP = 30f
 private const val SHEET_SHADOW_TAPER_DP = 4f
 private val SHEET_SHADOW_SPREAD = SHEET_SHADOW_SPREAD_DP.dp
-private val SHEET_SHADOW_SAMPLES_DP = floatArrayOf(0f, 1f, 2f, 4f, 6f, 9f, 13f, 18f, 24f, SHEET_SHADOW_SPREAD_DP)
+private val SHEET_SHADOW_SAMPLES_DP = floatArrayOf(0f, 4f, 12f, SHEET_SHADOW_SPREAD_DP)
 private const val SKIA_BLUR_SIGMA_SCALE = 0.57735f
 private val SQRT2 = sqrt(2f)
 private const val SHEET_LIFT_LIGHT = 0.14f
