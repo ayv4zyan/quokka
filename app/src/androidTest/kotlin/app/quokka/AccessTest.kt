@@ -181,7 +181,7 @@ class AccessTest {
         val stream = ReadingStream(view.book!!)
         val chapter = (0 until stream.size).first { (stream.block(it) as? Heading)?.text?.text == "CHAPTER III" }
         show(view, stream, chapter)
-        if (!ui.hasObject(By.res(TAG_BAR))) ui.click(ui.displayWidth / 2, ui.displayHeight / 2)
+        if (!ui.hasObject(By.res(TAG_BAR))) Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
         val scrubber = waitFor {
             automation.clearCache()
             find(automation.rootInActiveWindow, "scrubber")

@@ -227,7 +227,7 @@ class StyleTest {
         bar.findObject(By.res("action-highlight")).click()
         Selecting.barGone()
         screenshot("dark-highlight")
-        if (!ui.hasObject(By.res(TAG_BAR))) ui.click(ui.displayWidth / 2, ui.displayHeight / 2)
+        if (!ui.hasObject(By.res(TAG_BAR))) Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
         ui.wait(Until.findObject(By.res(TAG_BAR)), 5_000).findObject(By.desc("Highlights")).click()
         assertNotNull(ui.wait(Until.findObject(By.res("highlights-sheet")), 5_000))
         SystemClock.sleep(600)
@@ -262,12 +262,12 @@ class StyleTest {
         Device.flingForward()
         Device.waitFor { onMain { poem.endShown }.takeIf { it } }
         settled(poem)
-        if (!ui.hasObject(By.res(TAG_BAR))) ui.click(ui.displayWidth / 2, ui.displayHeight / 4)
+        if (!ui.hasObject(By.res(TAG_BAR))) Device.tap(ui.displayWidth / 2, ui.displayHeight / 4)
         assertEquals("Book finished", ui.wait(Until.findObject(By.res(TAG_TIME_LEFT)), 5_000).text)
         screenshot("dark-finish-card")
 
         val button = checkNotNull(onMain { poem.finishButton() }) { "The card's button isn't on screen" }
-        ui.click(button.centerX(), button.centerY())
+        Device.tap(button.centerX(), button.centerY())
         Device.library()
         SystemClock.sleep(800)
         screenshot("dark-library")
@@ -287,7 +287,7 @@ class StyleTest {
             view.restore(Locators.locate(view.book!!, at))
         }
         settled(view)
-        if (!ui.wait(Until.hasObject(By.res(TAG_BAR)), 2_000)) ui.click(ui.displayWidth / 2, ui.displayHeight / 2)
+        if (!ui.wait(Until.hasObject(By.res(TAG_BAR)), 2_000)) Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
         assertNotNull("The chrome isn't up", ui.wait(Until.findObject(By.res(TAG_BAR)), 5_000))
         return view
     }

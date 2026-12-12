@@ -91,7 +91,7 @@ class HighlightTest {
 
         // A tap on it selects it, and the bar offers to remove it first, right above it.
         val middle = checkNotNull(onMain { view.centerOf(start.copy(offset = start.offset + 1)) })
-        ui.click(middle.x.toInt(), middle.y.toInt())
+        Device.tap(middle.x.toInt(), middle.y.toInt())
         val bar = Selecting.bar()
         assertEquals("remove_highlight", actions(bar).first())
         Selecting.assertUnderTheFinger(view, bar)

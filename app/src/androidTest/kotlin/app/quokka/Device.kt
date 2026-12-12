@@ -353,11 +353,24 @@ object Device {
         ui.swipe(x, y, x, y + pixels, 40)
     }
 
-    /** One finger's [action] at ([x], [y]) [at] a time, through the system's input pipeline, in the gesture that went down at [downTime]. */
-    fun touch(downTime: Long, action: Int, x: Float, y: Float, at: Long = SystemClock.uptimeMillis()) {
+    /**
+     * A quick tap at ([x], [y]). Both touches go out before the app has read the first, so a main
+     * thread busy at that moment still reads a tap, not a finger held down long enough to select.
+     */
+    fun tap(x: Int, y: Int) {
+        val down = SystemClock.uptimeMillis()
+        touch(down, MotionEvent.ACTION_DOWN, x.toFloat(), y.toFloat(), at = down, sync = false)
+        touch(down, MotionEvent.ACTION_UP, x.toFloat(), y.toFloat(), at = down, sync = false)
+    }
+
+    /**
+     * One finger's [action] at ([x], [y]) [at] a time, through the system's input pipeline, in the
+     * gesture that went down at [downTime]. [sync] waits for the app to have handled it.
+     */
+    fun touch(downTime: Long, action: Int, x: Float, y: Float, at: Long = SystemClock.uptimeMillis(), sync: Boolean = true) {
         val event = MotionEvent.obtain(downTime, at, action, x, y, 0)
         event.source = InputDevice.SOURCE_TOUCHSCREEN
-        check(instrumentation.uiAutomation.injectInputEvent(event, true)) { "The system refused a touch at ($x, $y)" }
+        check(instrumentation.uiAutomation.injectInputEvent(event, sync)) { "The system refused a touch at ($x, $y)" }
         event.recycle()
     }
 

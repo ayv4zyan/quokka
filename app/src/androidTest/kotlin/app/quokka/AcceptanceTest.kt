@@ -360,7 +360,7 @@ class AcceptanceTest {
         onMain { view.jumpTo(at) }
         settled(view)
         val inText = checkNotNull(onMain { view.lineTopOf(at) })
-        ui.click(ui.displayWidth / 2, inText + ui.displayHeight / 6)
+        Device.tap(ui.displayWidth / 2, inText + ui.displayHeight / 6)
 
         // Fullscreen on black, as wide as the screen.
         val viewer = Viewing.viewer()
@@ -617,13 +617,13 @@ class AcceptanceTest {
         settled(view)
         val button = checkNotNull(onMain { view.finishButton() }) { "The card's button isn't on screen" }
         assertTrue("No quokka on the card", colorsIn(Rect(0, max(0, button.top - ui.displayHeight / 3), ui.displayWidth, button.top)) > 8)
-        if (!ui.hasObject(By.res(TAG_BAR))) ui.click(ui.displayWidth / 2, ui.displayHeight / 4)
+        if (!ui.hasObject(By.res(TAG_BAR))) Device.tap(ui.displayWidth / 2, ui.displayHeight / 4)
         assertEquals("Book finished", ui.wait(Until.findObject(By.res(TAG_TIME_LEFT)), 5_000).text)
         shot("f16")
 
         // The card leads back to the library, where the book is finished; nothing nags.
         val again = checkNotNull(onMain { view.finishButton() })
-        ui.click(again.centerX(), again.centerY())
+        Device.tap(again.centerX(), again.centerY())
         library()
         assertTrue("The tile doesn't say Finished", hasText(tile(Books.WASTELAND_TITLE), "Finished"))
         assertFalse(ui.hasObject(By.res(TAG_CONTINUE)))

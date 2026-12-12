@@ -87,9 +87,9 @@ class ChromeTest {
     @Test
     fun aTapOnTheTextTogglesTheChrome() {
         openAt(Position(8, 2))
-        ui.click(ui.displayWidth / 2, ui.displayHeight / 2)
+        Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
         assertChrome(shown = false)
-        ui.click(ui.displayWidth / 2, ui.displayHeight / 2)
+        Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
         assertChrome(shown = true)
     }
 
@@ -102,7 +102,7 @@ class ChromeTest {
         // About a screen and a half, some 450 words: more than the 230 words a minute stands for.
         repeat(3) { Device.readOn(ui.displayHeight / 2) }
         settled(view)
-        ui.click(ui.displayWidth / 2, ui.displayHeight / 2)
+        Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
         assertChrome(shown = true)
         val after = minutesLeft()
         screenshot("time-left")

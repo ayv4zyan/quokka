@@ -100,7 +100,7 @@ class PictureTest {
         onMain { view.jumpTo(initial) }
         settled(view)
         val center = checkNotNull(onMain { view.centerOf(initial) })
-        ui.click(center.x.toInt(), center.y.toInt())
+        Device.tap(center.x.toInt(), center.y.toInt())
         viewer()
         val fitted = still()
         assertTrue("Not fitted: $fitted", fitted.width() > ui.displayWidth * 0.95f || fitted.height() > ui.displayHeight * 0.85f)
@@ -163,7 +163,7 @@ class PictureTest {
             assertTrue("$light of the picture is light", light > 0.6f)
 
             // Opened, it lifts off with the white it stands on.
-            ui.click(ui.displayWidth / 2, band.centerY())
+            Device.tap(ui.displayWidth / 2, band.centerY())
             viewer()
             val shown = still()
             screenshot("picture-see-through-open")
@@ -198,7 +198,7 @@ class PictureTest {
         val (at, _) = illustration(view)
         Noting.showWithChrome(view, at)
         val top = checkNotNull(onMain { view.lineTopOf(at) })
-        ui.click(ui.displayWidth / 2, top + ui.displayHeight / 6)
+        Device.tap(ui.displayWidth / 2, top + ui.displayHeight / 6)
         viewer()
         still()
 
@@ -225,7 +225,7 @@ class PictureTest {
         // A table drawn smaller than its words has no text to aim at: a tap near its top.
         val center = onMain { view.centerOf(Position(at.chapter, at.block, offset + 1)) }
             ?: PointF(ui.displayWidth / 2f, checkNotNull(onMain { view.lineTopOf(at) }) + Device.px(16f))
-        ui.click(center.x.toInt(), center.y.toInt())
+        Device.tap(center.x.toInt(), center.y.toInt())
     }
 
     /** "Reading Jane's Letters", the illustration facing the title page, and its description. */
@@ -240,7 +240,7 @@ class PictureTest {
         onMain { view.jumpTo(at) }
         settled(view)
         val top = checkNotNull(onMain { view.lineTopOf(at) })
-        ui.click(ui.displayWidth / 2, top + ui.displayHeight / 6)
+        Device.tap(ui.displayWidth / 2, top + ui.displayHeight / 6)
         return top
     }
 
