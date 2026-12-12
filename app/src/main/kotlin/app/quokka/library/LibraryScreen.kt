@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quokka.R
 import app.quokka.readingTime
+import app.quokka.style.surfaceEdgeColor
 
 /**
  * The reader's books: the one they are reading, large, then every book as a cover, the most
@@ -151,6 +153,7 @@ private fun ContinueReading(book: Shelved, onOpen: () -> Unit, onHold: () -> Uni
     Surface(
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, surfaceEdgeColor().copy(alpha = 0.55f)),
         modifier = modifier.fillMaxWidth().clip(shape).combinedClickable(onClick = onOpen, onLongClick = onHold).testTag(TAG_CONTINUE),
     ) {
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {

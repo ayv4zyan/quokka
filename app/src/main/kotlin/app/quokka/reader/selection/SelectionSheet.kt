@@ -24,7 +24,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
+import app.quokka.style.SheetBackdropShadow
+import app.quokka.style.SheetDragHandle
+import app.quokka.style.SheetShape
+import app.quokka.style.offsetOrNull
+import app.quokka.style.sheetContainerColor
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -112,6 +116,7 @@ fun SelectionSheet(
     selection: SelectionState,
     anchor: () -> SelectionAnchor?,
     book: OpenBook,
+    stacked: Boolean = false,
     onHighlight: ((TextRange) -> Unit)?,
     onRemoveHighlight: (String) -> Unit,
     onDone: () -> Unit,
@@ -153,6 +158,7 @@ fun SelectionSheet(
         content = content,
         barActions = barActions,
         adjusting = selection == SelectionState.Adjusting,
+        stacked = stacked,
         anchor = anchor,
         onAction = { bar, action ->
             val text = bar.selection.text
@@ -199,6 +205,7 @@ private fun SheetScaffold(
     content: SheetContent?,
     barActions: BarActions?,
     adjusting: Boolean,
+    stacked: Boolean,
     anchor: () -> SelectionAnchor?,
     onAction: (BarActions, Action) -> Unit,
     onApp: (SheetContent, TextApp) -> Unit,
@@ -383,13 +390,16 @@ private fun SheetScaffold(
         },
         scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheet),
         sheetPeekHeight = opens,
-        sheetShadowElevation = 8.dp,
-        sheetDragHandle = { Box(Modifier.onSizeChanged { handle = it.height }) { BottomSheetDefaults.DragHandle() } },
+        sheetShape = SheetShape,
+        sheetContainerColor = sheetContainerColor(stacked = stacked),
+        sheetShadowElevation = 0.dp,
+        sheetDragHandle = { SheetDragHandle(Modifier.onSizeChanged { handle = it.height }) },
         modifier = Modifier.onSizeChanged { screen = it.height },
         containerColor = Color.Transparent,
         content = {
             Box {
                 body()
+                SheetBackdropShadow(sheet)
                 FloatingActions(
                     actions = barActions,
                     adjusting = adjusting,
@@ -615,11 +625,6 @@ private val OPEN_GAP = 4.dp
 
 /** How far past the line the sheet rises before what waits below it is fully in. */
 private val REVEAL_DISTANCE = 48.dp
-
-/** The sheet's top, or null before its anchors are set. */
-@OptIn(ExperimentalMaterial3Api::class)
-private fun SheetState.offsetOrNull(): Float? =
-    if (hasPartiallyExpandedState || hasExpandedState) runCatching { requireOffset() }.getOrNull() else null
 
 private val PartOfSpeech.label: Int
     @StringRes get() = when (this) {

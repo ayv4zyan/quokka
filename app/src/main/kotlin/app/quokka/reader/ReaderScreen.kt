@@ -140,6 +140,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
         selection = if (inNote) noteSelection else selection,
         anchor = selectionAnchor,
         book = book,
+        stacked = inNote,
         // The view gets the new highlights in the same frame the selection clears, so the text never flashes.
         onHighlight = if (inNote) {
             null
@@ -215,7 +216,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
                     onLibrary = onLibrary,
                 )
                 // Over the text, under the sheets.
-                ReaderChrome(chrome, page = Color(colors.page), onLibrary = onLibrary) {
+                ReaderChrome(chrome, onLibrary = onLibrary) {
                     SearchButton(onClick = {
                         view?.clearSelection()
                         search.open()

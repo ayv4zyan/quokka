@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -85,11 +86,15 @@ private fun PictureCover(file: File, book: Shelved) {
     }
 }
 
-/** A cover's edge: rounded a little and lifted off the page. */
+/** A cover's edge: rounded a little, lifted off the page, with a hairline so light or dark covers keep their shape. */
 @Composable
 private fun Bound(modifier: Modifier, content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(COVER_CORNER)
-    Box(modifier.shadow(1.dp, shape).clip(shape)) { content() }
+    val rim = if (isSystemInDarkTheme()) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f)
+    Box(modifier.shadow(2.dp, shape).clip(shape)) {
+        content()
+        Box(Modifier.matchParentSize().border(0.5.dp, rim, shape))
+    }
 }
 
 private sealed interface Picture {
