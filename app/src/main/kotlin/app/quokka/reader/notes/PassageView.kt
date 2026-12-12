@@ -106,6 +106,7 @@ class PassageView(
         object : SelectionSurface {
             override val passage get() = excerpt
             override val colors get() = this@PassageView.colors
+            override val backdrop get() = this@PassageView.backdrop
             override val insetTop get() = scroll?.shownTop ?: 0
             override val insetBottom get() = max(0, height - (scroll?.shownBottom ?: height))
             override fun hit(y: Int) = blockAt(y).let { Viewport.Hit(it, y - tops[it]) }
@@ -164,6 +165,9 @@ class PassageView(
 
     /** Where block [index] starts, in pixels from the passage's top. */
     fun topOf(index: Int): Int = tops[index.coerceIn(0, tops.size - 1)]
+
+    /** The color of the sheet behind the passage. */
+    var backdrop = 0
 
     /** Sets the passage in [fonts] on a page of [colors]: the reader's new face or theme. */
     fun restyle(fonts: FaceFonts, colors: Typography.Colors) {
@@ -267,11 +271,13 @@ class PassageView(
     override fun onDraw(canvas: Canvas) {
         if (typography == null) return
         selection.beginFrame()
-        for (i in blocks.indices) {
-            val top = tops[i].toFloat()
-            selection.paintBehind(canvas, i, blocks[i], top)
-            found.paintBehind(canvas, i, blocks[i], top, colors)
-            blocks[i].draw(canvas, top)
+        selection.drawText(canvas) { text ->
+            for (i in blocks.indices) {
+                val top = tops[i].toFloat()
+                selection.paintBehind(text, i, blocks[i], top)
+                found.paintBehind(text, i, blocks[i], top, colors)
+                blocks[i].draw(text, top)
+            }
         }
         selection.drawHandles(canvas)
         selection.endFrame()

@@ -132,7 +132,7 @@ internal fun FloatingActions(
         },
         label = "actions",
     )
-    // While dragging a handle, drop the bar immediately so it never covers the handle or shows in the magnifier.
+    // While dragging a handle, drop the bar immediately so it never covers the handle.
     val mounted by remember(shownState, alphaState, adjusting) {
         derivedStateOf { !adjusting && (shownState.value || alphaState.value > 0f) }
     }
