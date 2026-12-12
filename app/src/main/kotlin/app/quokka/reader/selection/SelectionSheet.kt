@@ -152,6 +152,7 @@ fun SelectionSheet(
     SheetScaffold(
         content = content,
         barActions = barActions,
+        adjusting = selection == SelectionState.Adjusting,
         anchor = anchor,
         onAction = { bar, action ->
             val text = bar.selection.text
@@ -197,6 +198,7 @@ private fun source(resources: Resources, book: OpenBook): String {
 private fun SheetScaffold(
     content: SheetContent?,
     barActions: BarActions?,
+    adjusting: Boolean,
     anchor: () -> SelectionAnchor?,
     onAction: (BarActions, Action) -> Unit,
     onApp: (SheetContent, TextApp) -> Unit,
@@ -390,6 +392,7 @@ private fun SheetScaffold(
                 body()
                 FloatingActions(
                     actions = barActions,
+                    adjusting = adjusting,
                     anchor = anchor,
                     sheetTop = { keptSheetTop },
                     exploring = exploring,

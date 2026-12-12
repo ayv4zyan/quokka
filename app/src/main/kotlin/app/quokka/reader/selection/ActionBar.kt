@@ -5,9 +5,12 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -27,6 +30,7 @@ import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -67,6 +71,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -97,6 +102,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun FloatingActions(
     actions: BarActions?,
+    adjusting: Boolean,
     anchor: () -> SelectionAnchor?,
     sheetTop: () -> Int?,
     exploring: Boolean,
@@ -116,17 +122,24 @@ internal fun FloatingActions(
     val shown = shownState.value
     val alphaState = animateFloatAsState(
         targetValue = if (shown) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = if (shown) SHOW_MILLIS else HIDE_MILLIS,
-            easing = if (shown) LinearOutSlowInEasing else FastOutLinearInEasing,
-        ),
+        animationSpec = if (adjusting && !shown) {
+            snap()
+        } else {
+            tween(
+                durationMillis = if (shown) SHOW_MILLIS else HIDE_MILLIS,
+                easing = if (shown) LinearOutSlowInEasing else FastOutLinearInEasing,
+            )
+        },
         label = "actions",
     )
-    val mounted by remember(shownState, alphaState) { derivedStateOf { shownState.value || alphaState.value > 0f } }
+    // While dragging a handle, drop the bar immediately so it never covers the handle or shows in the magnifier.
+    val mounted by remember(shownState, alphaState, adjusting) {
+        derivedStateOf { !adjusting && (shownState.value || alphaState.value > 0f) }
+    }
 
     val focus = remember { FocusRequester() }
-    LaunchedEffect(actions, defines, exploring) {
-        if (exploring && actions != null && defines == false) {
+    LaunchedEffect(actions, defines, exploring, shown) {
+        if (exploring && shown && actions != null && defines == false) {
             withFrameNanos { }
             focus.requestFocus()
         }
@@ -208,8 +221,14 @@ internal fun FloatingActions(
                                 hasPosition[0] = true
                                 val left = origin.value.x.roundToInt() + position.x
                                 val top = origin.value.y.roundToInt() + position.y
-                                notches.value = at.handles.map {
-                                    Rect((it.left - left).toFloat(), (it.top - top).toFloat(), (it.right - left).toFloat(), (it.bottom - top).toFloat())
+                                val minWidth = NOTCH_WIDTH.toPx()
+                                val belowExtra = NOTCH_BELOW.toPx()
+                                val handleTouch = HANDLE_TOUCH.toPx()
+                                val maxDepth = placeable.height / 2f - ICON_CENTER_CLEARANCE.toPx()
+                                notches.value = at.handles.map { spot ->
+                                    handleNotch(spot, left, top, minWidth, belowExtra, handleTouch, maxDepth).let {
+                                        Rect(it.left, it.top, it.right, it.bottom)
+                                    }
                                 }
                             }
                         } else {
@@ -234,8 +253,8 @@ internal fun FloatingActions(
 
 /**
  * The bar: as many actions as fit, the likeliest first, and the more button when anything waits
- * behind it. A press on one of the [notches], where a handle reaches into the bar, goes past the bar
- * to the handle under it.
+ * behind it. Visuals draw whole while the interactive layer cuts [notches] around each handle so
+ * presses there pass through to the handle without clipping icons or ripples.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -250,34 +269,63 @@ private fun Bar(
     onMore: () -> Unit,
     modifier: Modifier,
 ) {
-    Layout(
-        content = {
-            for ((i, action) in actions.withIndex()) {
-                ActionButton(
-                    action.icon,
-                    stringResource(action.label),
-                    enabled,
-                    (if (i == 0) Modifier.focusRequester(focus) else Modifier).testTag("action-${action.name.lowercase()}"),
-                ) { onAction(action) }
-            }
-            ActionButton(R.drawable.ic_more, stringResource(R.string.action_more), enabled, Modifier.testTag("action-more"), onMore)
-        },
-        modifier = modifier
+    val interactions = remember(actions, more) { List(actions.size + 1) { MutableInteractionSource() } }
+    Box(
+        modifier
             .semantics {
                 isTraversalGroup = true
                 testTagsAsResourceId = true
             }
             .testTag("selection-actions")
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
-            // Presses only land on the bar outside the handles' notches.
-            .graphicsLayer {
-                shape = NotchedPill(notches())
-                clip = true
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+    ) {
+        BarRow(
+            more = more,
+            onFit = onFit,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+        ) {
+            for ((i, action) in actions.withIndex()) {
+                ActionIcon(action.icon, interactions[i])
             }
-            // Anywhere else on the bar, a press stays with it and never reaches the text under it.
-            .pointerInput(Unit) {}
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-    ) { measurables, constraints ->
+            ActionIcon(R.drawable.ic_more, interactions.last())
+        }
+        // Unmounted while fading out so a disappearing bar never steals touches from the text.
+        if (enabled) {
+            BarRow(
+                more = more,
+                onFit = {},
+                modifier = Modifier
+                    .matchParentSize()
+                    // Presses only land on the bar outside the handles' notches.
+                    .graphicsLayer {
+                        shape = NotchedPill(notches())
+                        clip = true
+                    }
+                    // Anywhere else on the bar, a press stays with it and never reaches the text under it.
+                    .pointerInput(Unit) {}
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+            ) {
+                for ((i, action) in actions.withIndex()) {
+                    ActionTarget(
+                        stringResource(action.label),
+                        interactions[i],
+                        (if (i == 0) Modifier.focusRequester(focus) else Modifier).testTag("action-${action.name.lowercase()}"),
+                    ) { onAction(action) }
+                }
+                ActionTarget(stringResource(R.string.action_more), interactions.last(), Modifier.testTag("action-more"), onMore)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BarRow(
+    more: Boolean,
+    onFit: (Int) -> Unit,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val placeables = measurables.map { it.measure(loose) }
         val buttons = placeables.dropLast(1)
@@ -296,28 +344,40 @@ private fun Bar(
     }
 }
 
+/** One action's icon and press ripple, drawn whole regardless of handle notches. */
+@Composable
+private fun ActionIcon(@DrawableRes icon: Int, interaction: MutableInteractionSource) {
+    Box(
+        Modifier
+            .size(52.dp)
+            .clip(CircleShape)
+            .indication(interaction, ripple()),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
 /**
- * One action, as its icon. A long-press names it in a tooltip above the finger, for a reader who
- * doesn't know an icon yet, and TalkBack says its name.
+ * One action's touch target and tooltip. A long-press names it in a tooltip above the finger, for a
+ * reader who doesn't know an icon yet, and TalkBack says its name.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ActionButton(@DrawableRes icon: Int, label: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun ActionTarget(label: String, interaction: MutableInteractionSource, modifier: Modifier, onClick: () -> Unit) {
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
         tooltip = { PlainTooltip { Text(label) } },
         state = rememberTooltipState(),
-        enableUserInput = enabled,
+        enableUserInput = true,
     ) {
         Box(
             modifier
                 .size(52.dp)
                 .clip(CircleShape)
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(painterResource(icon), contentDescription = label, tint = MaterialTheme.colorScheme.onSurface)
-        }
+                .semantics { contentDescription = label }
+                .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
+        )
     }
 }
 
@@ -340,14 +400,19 @@ internal val Action.label: Int
     }
 
 /**
- * The bar's pill, with an oval cut where each handle in [notches] reaches into it, so a press there
- * passes through the bar to the handle.
+ * The bar's pill, with a capsule cut where each handle in [notches] reaches into it, so a press
+ * there passes through the bar to the handle.
  */
 private data class NotchedPill(val notches: List<Rect>) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val pill = RoundRect(size.toRect(), CornerRadius(size.minDimension / 2))
         if (notches.none { it.overlaps(size.toRect()) }) return Outline.Rounded(pill)
-        val holes = Path().apply { notches.forEach { addOval(it) } }
+        val holes = Path().apply {
+            for (notch in notches) {
+                val radius = minOf(notch.width, notch.height) / 2f
+                addRoundRect(RoundRect(notch, CornerRadius(radius)))
+            }
+        }
         return Outline.Generic(Path.combine(PathOperation.Difference, Path().apply { addRoundRect(pill) }, holes))
     }
 }
@@ -356,6 +421,10 @@ private data class NotchedPill(val notches: List<Rect>) : Shape {
 private val GAP = 8.dp
 private val MARGIN = 8.dp
 private val ELEVATION = 6.dp
+private val NOTCH_WIDTH = 44.dp
+private val NOTCH_BELOW = 10.dp
+private val HANDLE_TOUCH = 48.dp
+private val ICON_CENTER_CLEARANCE = 6.dp
 
 private const val SHOW_MILLIS = 120
 private const val HIDE_MILLIS = 100

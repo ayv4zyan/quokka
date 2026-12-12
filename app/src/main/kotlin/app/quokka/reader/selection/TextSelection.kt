@@ -8,6 +8,7 @@ import android.graphics.RectF
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewTreeObserver
 import android.widget.Magnifier
 import androidx.core.graphics.withSave
@@ -16,8 +17,8 @@ import app.quokka.reader.layout.BlockLayout
 import app.quokka.reader.layout.Typography
 import app.quokka.reader.viewport.Viewport
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -104,8 +105,23 @@ internal class TextSelection(
     /** True while a finger is moving an end of the selection; it then owns the touch stream. */
     val dragging get() = drag != null
 
-    /** A finger moving one end of the selection while [anchor] stays selected; it touches the text [dx], [dy] from the caret it moves. */
-    private class Drag(val anchor: TextRange, val dx: Float, val dy: Float, var x: Float, var y: Float)
+    /**
+     * A finger moving one end of the selection while [anchor] stays selected; it touches the text
+     * [dx], [dy] from the caret it moves. A [longPress] drag waits until the finger moves before
+     * opening the magnifier, so lifting off a long-pressed word never flashes one.
+     */
+    private class Drag(
+        val anchor: TextRange,
+        val dx: Float,
+        val dy: Float,
+        val startX: Float,
+        val startY: Float,
+        val longPress: Boolean,
+        var movesEnd: Boolean,
+        var x: Float,
+        var y: Float,
+        var previewing: Boolean = false,
+    )
 
     private var drag: Drag? = null
 
@@ -121,8 +137,14 @@ internal class TextSelection(
 
     private val words = HashMap<Int, Words>()
     private val magnifier = Magnifier.Builder(view).build()
+    private var magnifierShown = false
+    private var magnifierDirty = false
+    private val refreshMagnifier = Runnable {
+        if (magnifierShown) magnifier.update()
+    }
 
     private val density = view.resources.displayMetrics.density
+    private val dragSlop = ViewConfiguration.get(view.context).scaledTouchSlop / 2f
     private val handleTouch = 48 * density
     private val clearance = (8 * density).roundToInt()
     private val edgeZone = 56 * density
@@ -212,14 +234,15 @@ internal class TextSelection(
     fun selectWordAt(x: Float, y: Float, slop: Int): Boolean {
         val hit = surface.hit(y.roundToInt())
         val piece = surface.layout(hit.index).pieces.nearest(x, hit.y)?.takeIf { it.holds(x, hit.y, slop) } ?: return false
+        val line = piece.lineAt(hit.y)
         val offset = piece.offsetAt(x, hit.y)
-        val line = piece.lineAround(offset)
+        val onLine = piece.lineRange(line)
         words.clear()
-        val word = words(hit.index).at(offset, line.first, line.last) ?: return false
+        val word = words(hit.index).at(offset, onLine.first, onLine.last) ?: return false
         val selected = TextRange(TextPoint(hit.index, word.start), TextPoint(hit.index, word.end))
         range = selected
         movedStart = false
-        drag = Drag(selected, 0f, 0f, x, y)
+        drag = Drag(selected, dx = 0f, dy = 0f, startX = x, startY = y, longPress = true, movesEnd = true, x = x, y = y)
         // The finger stays down, and moving it extends the selection.
         view.parent?.requestDisallowInterceptTouchEvent(true)
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -232,10 +255,10 @@ internal class TextSelection(
     /** Starts dragging a handle when ([x], [y]) is on one. Returns whether it was. */
     private fun grab(x: Float, y: Float): Boolean {
         val range = range ?: return false
-        val start = startCaret?.takeIf { handleBounds(it, start = true).contains(x, y) }
-        val end = endCaret?.takeIf { handleBounds(it, start = false).contains(x, y) }
+        val start = (startCaret ?: liveCaret(range.start, end = false))?.takeIf { handleBounds(it, start = true).contains(x, y) }
+        val end = (endCaret ?: liveCaret(range.end, end = true))?.takeIf { handleBounds(it, start = false).contains(x, y) }
         val movesEnd = when {
-            start != null && end != null -> abs(x - end.x) <= abs(x - start.x)
+            start != null && end != null -> handleDistanceSq(end, start = false, x, y) <= handleDistanceSq(start, start = true, x, y)
             end != null -> true
             start != null -> false
             else -> return false
@@ -244,10 +267,35 @@ internal class TextSelection(
         val fixed = if (movesEnd) range.start else range.end
         words.clear()
         movedStart = !movesEnd
-        drag = Drag(TextRange(fixed, fixed), caret.x - x, (caret.top + caret.bottom) / 2f - y, x, y)
+        drag = Drag(
+            anchor = TextRange(fixed, fixed),
+            dx = caret.x - x,
+            dy = (caret.top + caret.bottom) / 2f - y,
+            startX = x,
+            startY = y,
+            longPress = false,
+            movesEnd = movesEnd,
+            x = x,
+            y = y,
+        )
         place()
         onChange(SelectionState.Adjusting)
         return true
+    }
+
+    private fun handleDistanceSq(caret: Caret, start: Boolean, x: Float, y: Float): Float {
+        val spot = spot(caret, start)
+        val dx = x - (spot.left + spot.right) / 2f
+        val dy = y - (spot.top + spot.bottom) / 2f
+        return dx * dx + dy * dy
+    }
+
+    private fun liveCaret(point: TextPoint, end: Boolean): Caret? {
+        if (view.height == 0) return null
+        if (point.index !in surface.hit(0).index..surface.hit(view.height - 1).index) return null
+        val block = surface.layout(point.index)
+        val caret = block.pieces.caret(point.offset, end = end) ?: return null
+        return caret.onScreen(surface.topOf(point.index).toFloat())
     }
 
     /** Follows the finger at ([x], [y]) while dragging. */
@@ -279,33 +327,65 @@ internal class TextSelection(
         return true
     }
 
-    private fun follow(drag: Drag) {
-        val point = pointAt(drag.x + drag.dx, drag.y + drag.dy)
+    private fun follow(drag: Drag, scrolled: Boolean = false) {
+        val targetX = drag.x + drag.dx
+        val targetY = clampedY(drag.y + drag.dy)
+        val hit = surface.hit(targetY.roundToInt())
+        val piece = surface.layout(hit.index).pieces.nearest(targetX, hit.y)
+        // Over a picture, the start of that block, which tidying moves to text.
+        val point = TextPoint(hit.index, piece?.offsetAt(targetX, hit.y) ?: 0)
         val anchor = drag.anchor
         val next = when {
             point > anchor.end -> TextRange(anchor.start, snapEnd(point))
             point < anchor.start -> TextRange(snapStart(point), anchor.end)
             else -> anchor
         }.let(surface.passage::tidy)
-        if (!next.isEmpty && next != range) {
+        val changed = !next.isEmpty && next != range
+        if (changed) {
             range = next
+            if (point > anchor.end) drag.movesEnd = true
+            else if (point < anchor.start) drag.movesEnd = false
+            movedStart = !drag.movesEnd
             view.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
             view.invalidate()
         }
         val selected = range ?: return
-        val movesEnd = point >= anchor.start
-        movedStart = !movesEnd
-        val moving = if (movesEnd) selected.end else selected.start
-        val caret = surface.layout(moving.index).pieces.caret(moving.offset, end = movesEnd) ?: return
-        val top = surface.topOf(moving.index)
-        magnifier.show(caret.x, top + (caret.top + caret.bottom) / 2f)
+        if (!drag.previewing) {
+            val movedEnough = !drag.longPress || changed || hypot(drag.x - drag.startX, drag.y - drag.startY) >= dragSlop
+            if (!movedEnough) return
+            drag.previewing = true
+        }
+        val (mx, my) = if (piece != null) {
+            val line = piece.lineAt(hit.y)
+            val left = piece.lineLeft(line)
+            val right = piece.lineRight(line)
+            val lineY = surface.topOf(hit.index) + piece.y + (piece.layout.getLineTop(line) + piece.layout.getLineBottom(line)) / 2f
+            targetX.coerceIn(minOf(left, right), maxOf(left, right)) to clampedY(lineY)
+        } else {
+            val moving = if (drag.movesEnd) selected.end else selected.start
+            val caret = surface.layout(moving.index).pieces.caret(moving.offset, end = drag.movesEnd) ?: return
+            val top = surface.topOf(moving.index)
+            caret.x to clampedY(top + (caret.top + caret.bottom) / 2f)
+        }
+        showMagnifier(mx, my, dirty = changed || scrolled)
     }
 
-    /** The place between two characters nearest to ([x], [y]) on screen. Over a picture, the start of that block, which tidying moves to text. */
-    private fun pointAt(x: Float, y: Float): TextPoint {
-        val hit = surface.hit(y.roundToInt())
-        val piece = surface.layout(hit.index).pieces.nearest(x, hit.y) ?: return TextPoint(hit.index, 0)
-        return TextPoint(hit.index, piece.offsetAt(x, hit.y))
+    private fun showMagnifier(x: Float, y: Float, dirty: Boolean) {
+        val first = !magnifierShown
+        magnifierShown = true
+        magnifier.show(x, y)
+        if (dirty || first) {
+            magnifierDirty = true
+            view.removeCallbacks(refreshMagnifier)
+            view.postOnAnimation(refreshMagnifier)
+        }
+    }
+
+    /** Clamps [y] inside the visible reading band so dragging near an edge never samples hidden text. */
+    private fun clampedY(y: Float): Float {
+        val top = surface.insetTop.toFloat()
+        val bottom = (view.height - surface.insetBottom - 1).toFloat()
+        return if (bottom > top) y.coerceIn(top, bottom) else y
     }
 
     private fun snapStart(point: TextPoint) = TextPoint(point.index, words(point.index).snapStart(point.offset))
@@ -331,6 +411,9 @@ internal class TextSelection(
 
     private fun endDrag() {
         drag = null
+        magnifierShown = false
+        magnifierDirty = false
+        view.removeCallbacks(refreshMagnifier)
         magnifier.dismiss()
         view.removeCallbacks(autoScroll)
         autoScrolling = false
@@ -357,7 +440,7 @@ internal class TextSelection(
         }
         // The finger stayed where it was on screen, so over a view that moved it is further along.
         if (surface.scrollMovesView) drag.y += moved
-        follow(drag)
+        follow(drag, scrolled = true)
         view.postOnAnimation(autoScroll)
     }
 
@@ -392,8 +475,15 @@ internal class TextSelection(
         revealed = 0
     }
 
-    /** Call once a frame is drawn: tells [onAnchor] where the selection now is. */
-    fun endFrame() = place()
+    /** Call once a frame is drawn: refreshes the magnifier if the frame changed, and tells [onAnchor] where the selection now is. */
+    fun endFrame() {
+        if (magnifierShown && magnifierDirty) {
+            magnifierDirty = false
+            view.removeCallbacks(refreshMagnifier)
+            view.postOnAnimation(refreshMagnifier)
+        }
+        place()
+    }
 
     /**
      * Call when the text moved, pinched or laid out again, before the frame draws, so the actions

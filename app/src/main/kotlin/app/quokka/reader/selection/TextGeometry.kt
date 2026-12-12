@@ -3,6 +3,8 @@ package app.quokka.reader.selection
 import android.graphics.Path
 import app.quokka.reader.layout.TextPiece
 import app.quokka.reader.layout.drawnHorizontal
+import app.quokka.reader.layout.drawnLineLeft
+import app.quokka.reader.layout.drawnLineRight
 import app.quokka.reader.layout.drawnOffsetForHorizontal
 import app.quokka.reader.layout.drawnSelectionPath
 import kotlin.math.max
@@ -25,18 +27,21 @@ internal fun TextPiece.lineAt(y: Int) = layout.getLineForVertical((y - this.y).c
 /** The place between two characters nearest to ([x], [y]), as an offset in the block's plain text. */
 internal fun TextPiece.offsetAt(x: Float, y: Int) = start + layout.drawnOffsetForHorizontal(lineAt(y), x - this.x, justified)
 
+/** Where the drawn text of [line] starts horizontally, in the block's pixels. */
+internal fun TextPiece.lineLeft(line: Int) = x + layout.drawnLineLeft(line, justified)
+
+/** Where the drawn text of [line] ends horizontally, in the block's pixels. */
+internal fun TextPiece.lineRight(line: Int) = x + layout.drawnLineRight(line, justified)
+
 /** Whether ([x], [y]) is on this piece's text, give or take [slop] pixels: on a line, not beside a short one. */
 internal fun TextPiece.holds(x: Float, y: Int, slop: Int): Boolean {
     if (y < this.y - slop || y > this.y + layout.height + slop) return false
     val line = lineAt(y)
-    return x >= this.x + layout.getLineLeft(line) - slop && x <= this.x + layout.getLineRight(line) + slop
+    return x >= lineLeft(line) - slop && x <= lineRight(line) + slop
 }
 
-/** The line holding [offset], as offsets in the block's plain text. */
-internal fun TextPiece.lineAround(offset: Int): IntRange {
-    val line = layout.getLineForOffset((offset - start).coerceIn(0, layout.text.length))
-    return start + layout.getLineStart(line)..start + layout.getLineEnd(line)
-}
+/** The character offsets of [line], in the block's plain text. */
+internal fun TextPiece.lineRange(line: Int): IntRange = start + layout.getLineStart(line)..start + layout.getLineEnd(line)
 
 /**
  * Where a selection that starts at [offset] (or ends there, when [end]) is drawn. An end at the

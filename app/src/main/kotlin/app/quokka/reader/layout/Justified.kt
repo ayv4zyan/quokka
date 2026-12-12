@@ -43,6 +43,18 @@ fun Layout.drawnOffsetForHorizontal(line: Int, x: Float, justified: Boolean): In
     return low
 }
 
+/** Where the drawn text of [line] starts horizontally, in pixels from the layout's left. */
+fun Layout.drawnLineLeft(line: Int, justified: Boolean): Float {
+    if (addedPerSpace(line, justified) == 0f) return getLineLeft(line)
+    return min(drawnHorizontal(getLineStart(line), justified, line), drawnHorizontal(visibleEnd(line), justified, line))
+}
+
+/** Where the drawn text of [line] ends horizontally, in pixels from the layout's left. */
+fun Layout.drawnLineRight(line: Int, justified: Boolean): Float {
+    if (addedPerSpace(line, justified) == 0f) return getLineRight(line)
+    return max(drawnHorizontal(getLineStart(line), justified, line), drawnHorizontal(visibleEnd(line), justified, line))
+}
+
 /** The outline of the characters from [start] up to [end] as they are drawn, one rectangle per line. */
 fun Layout.drawnSelectionPath(start: Int, end: Int, justified: Boolean, path: Path) {
     path.reset()

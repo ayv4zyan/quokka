@@ -58,6 +58,10 @@ class WordsTest {
         val words = words(text)
         assertNull(words.at(4, lineStart = 4, lineEnd = 4))
         assertEquals(Word(0, 3), words.at(4, lineStart = 0, lineEnd = 4))
+        // Touching the end of a wrapped line never grabs the first word of the next line.
+        val wrapped = "hello world"
+        assertNull(words(wrapped).at(6, lineStart = 0, lineEnd = 6))
+        assertEquals(Word(0, 5), words("hello\nworld").at(5, lineStart = 0, lineEnd = 5))
     }
 
     @Test

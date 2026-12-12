@@ -15,6 +15,7 @@ import app.quokka.Device.ui
 import app.quokka.Selecting.actions
 import app.quokka.Selecting.selectedText
 import app.quokka.engine.model.Paragraph
+import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -107,10 +108,11 @@ class SelectionTest {
         }
         bar = Selecting.bar()
 
-        // The end handle's lower half lies over the bar, in front of it. A press there moves the
-        // handle instead of pressing the action under it: dragging it back to the word selects the word.
+        // The end handle's lower half lies over the bar, in front of it. A press around the bulb
+        // — even slightly below and beside it on the bar — moves the handle instead of pressing the
+        // action under it: dragging it back to the word selects the word.
         val handle = checkNotNull(onMain { view.selectionHandles().second })
-        val onBar = PointF(handle.x, bar.visibleBounds.top + Device.px(5f))
+        val onBar = PointF(handle.x + Device.px(10f), bar.visibleBounds.top + Device.px(14f))
         assertTrue("The handle at $handle doesn't reach into the bar (${bar.visibleBounds})", bar.visibleBounds.contains(onBar.x.toInt(), onBar.y.toInt()))
         val wordEnd = checkNotNull(onMain { view.centerOf(saw.at(saw.end - 1)) })
         val sentenceEnd = checkNotNull(onMain { view.centerOf(saw.at(saw.stop - 1)) })
@@ -120,6 +122,28 @@ class SelectionTest {
         Selecting.assertUnderTheFinger(view, Selecting.bar())
 
         // Back clears the selection, and its actions go with it.
+        ui.pressBack()
+        Selecting.barGone()
+        assertNull(onMain { view.selected })
+
+        // Long-pressing the last word at the right edge of a justified line selects it.
+        val nextBlock = saw.block + 1
+        val paragraph = (view.book!!.chapters[saw.chapter].blocks[nextBlock] as Paragraph).text.text
+        val rightEdge = checkNotNull(
+            onMain {
+                Regex("\\p{L}{3,}").findAll(paragraph)
+                    .mapNotNull { match ->
+                        val pos = Position(saw.chapter, nextBlock, (match.range.first + match.range.last) / 2)
+                        val center = view.centerOf(pos) ?: return@mapNotNull null
+                        if (center.y !in (view.height * 0.22f)..(view.height * 0.8f)) return@mapNotNull null
+                        match.value to center
+                    }
+                    .maxByOrNull { it.second.x }
+            },
+        ) { "No word on screen" }
+        Device.longPress(rightEdge.second.x, rightEdge.second.y)
+        Selecting.bar()
+        assertEquals(rightEdge.first, selectedText(view))
         ui.pressBack()
         Selecting.barGone()
         assertNull(onMain { view.selected })
