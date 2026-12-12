@@ -14,6 +14,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -27,12 +28,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quokka.R
 import app.quokka.library.OpenBook
+import app.quokka.style.SheetDragHandle
+import app.quokka.style.SheetShape
+import app.quokka.style.modalSheetShadow
+import app.quokka.style.sheetContainerColor
 
 /** Every highlight in [book] in reading order, each under its chapter's title. Tapping one goes there. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun HighlightsSheet(book: OpenBook, highlights: List<PlacedHighlight>, onJump: (PlacedHighlight) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("highlights-sheet")) {
+    val sheet = rememberModalBottomSheetState()
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheet,
+        shape = SheetShape,
+        containerColor = sheetContainerColor(),
+        dragHandle = { SheetDragHandle() },
+        modifier = Modifier.modalSheetShadow(sheet).semantics { testTagsAsResourceId = true }.testTag("highlights-sheet"),
+    ) {
         Text(
             stringResource(R.string.highlights),
             style = MaterialTheme.typography.titleLarge,

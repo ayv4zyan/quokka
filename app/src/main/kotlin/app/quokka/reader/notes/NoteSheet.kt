@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetState
@@ -50,6 +49,10 @@ import app.quokka.library.OpenBook
 import app.quokka.reader.layout.Typography
 import app.quokka.reader.selection.TextRange
 import app.quokka.style.FaceFonts
+import app.quokka.style.SheetBackdropShadow
+import app.quokka.style.SheetDragHandle
+import app.quokka.style.SheetShape
+import app.quokka.style.sheetContainerColor
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 
@@ -166,7 +169,7 @@ fun NoteSheet(
     }
     BackHandler(enabled = notes.isOpen && !selecting, onBack = notes::back)
 
-    val sheetColor = BottomSheetDefaults.ContainerColor
+    val sheetColor = sheetContainerColor()
     BottomSheetScaffold(
         sheetContent = {
             val page = shown.lastOrNull() ?: return@BottomSheetScaffold
@@ -191,11 +194,17 @@ fun NoteSheet(
         },
         scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheet),
         sheetPeekHeight = 0.dp,
+        sheetShape = SheetShape,
         sheetContainerColor = sheetColor,
-        sheetShadowElevation = 8.dp,
-        sheetDragHandle = { BottomSheetDefaults.DragHandle() },
+        sheetShadowElevation = 0.dp,
+        sheetDragHandle = { SheetDragHandle() },
         containerColor = Color.Transparent,
-        content = { body() },
+        content = {
+            Box {
+                body()
+                SheetBackdropShadow(sheet)
+            }
+        },
     )
 }
 

@@ -7,7 +7,6 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -81,6 +80,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.quokka.R
+import app.quokka.style.floatingPillSurface
+import app.quokka.style.floatingSurfaceColor
 import kotlin.math.roundToInt
 
 /**
@@ -191,7 +192,7 @@ internal fun FloatingActions(
                     if (at.handles.isEmpty()) return@drawWithContent
                     val position = place(at, size.width.roundToInt(), size.height.roundToInt())
                     val scale = SHOWN_FROM + (1f - SHOWN_FROM) * alphaState.value
-                    val reach = 2 * ELEVATION.toPx()
+                    val reach = SHADOW_REACH.toPx()
                     val width = barSize[0] * scale
                     val height = barSize[1] * scale
                     val left = position.x + (barSize[0] - width) / 2 - reach
@@ -206,7 +207,6 @@ internal fun FloatingActions(
                 }
                 .layout { measurable, constraints ->
                     val margin = MARGIN.roundToPx()
-                    val elevationPx = ELEVATION.toPx()
                     val placeable = measurable.measure(Constraints(maxWidth = (constraints.maxWidth - 2 * margin).coerceAtLeast(0)))
                     barSize[0] = placeable.width
                     barSize[1] = placeable.height
@@ -236,14 +236,12 @@ internal fun FloatingActions(
                             IntOffset(lastPosition[0], lastPosition[1])
                         }
                         if (alpha == 0f) return@layout
-                        // Shadow, shape, scale and alpha share one layer so the shadow fades smoothly instead of clipping.
+                        // Shadow, border, scale and alpha share one layer so the shadow fades smoothly instead of clipping.
                         placeable.placeWithLayer(position.x, position.y) {
                             this.alpha = alpha
                             val scale = SHOWN_FROM + (1f - SHOWN_FROM) * alpha
                             scaleX = scale
                             scaleY = scale
-                            shape = CircleShape
-                            shadowElevation = elevationPx
                         }
                     }
                 },
@@ -277,7 +275,7 @@ private fun Bar(
                 testTagsAsResourceId = true
             }
             .testTag("selection-actions")
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+            .floatingPillSurface(CircleShape, floatingSurfaceColor()),
     ) {
         BarRow(
             more = more,
@@ -420,7 +418,7 @@ private data class NotchedPill(val notches: List<Rect>) : Shape {
 /** Room between the bar and the text above it, and between the bar and the screen's sides. */
 private val GAP = 8.dp
 private val MARGIN = 8.dp
-private val ELEVATION = 6.dp
+private val SHADOW_REACH = 22.dp
 private val NOTCH_WIDTH = 44.dp
 private val NOTCH_BELOW = 10.dp
 private val HANDLE_TOUCH = 48.dp

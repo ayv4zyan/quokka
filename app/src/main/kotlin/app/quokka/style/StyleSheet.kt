@@ -62,11 +62,15 @@ fun StyleSheet(style: ReadingStyle, onDismiss: () -> Unit) {
     val face by style.face.collectAsState()
     val theme by style.theme.collectAsState()
     val fonts = QuokkaApp.of(LocalContext.current).fonts
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheet,
+        shape = SheetShape,
+        containerColor = sheetContainerColor(),
         scrimColor = Color.Transparent,
-        modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag(TAG_SHEET),
+        dragHandle = { SheetDragHandle() },
+        modifier = Modifier.modalSheetShadow(sheet).semantics { testTagsAsResourceId = true }.testTag(TAG_SHEET),
     ) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
@@ -109,8 +113,11 @@ private fun Swatch(face: Face, fonts: FaceFonts, selected: Boolean, onClick: () 
     val family = remember(fonts) { FontFamily(fonts.family) }
     val shape = RoundedCornerShape(16.dp)
     val scheme = MaterialTheme.colorScheme
-    val container by animateColorAsState(if (selected) scheme.secondaryContainer else scheme.surfaceContainerHighest, label = "swatch")
-    val border by animateColorAsState(if (selected) scheme.primary else Color.Transparent, label = "swatch border")
+    val unselected = sheetControlSurfaceColor()
+    val unselectedBorder = surfaceEdgeColor().copy(alpha = 0.7f)
+    val container by animateColorAsState(if (selected) scheme.secondaryContainer else unselected, label = "swatch")
+    val border by animateColorAsState(if (selected) scheme.primary else unselectedBorder, label = "swatch border")
+    val borderWidth = if (selected) 2.dp else 1.dp
     val content = if (selected) scheme.onSecondaryContainer else scheme.onSurface
     // Each line sits on a baseline at the same height in every swatch, whatever the face's own spacing.
     Box(
@@ -118,7 +125,7 @@ private fun Swatch(face: Face, fonts: FaceFonts, selected: Boolean, onClick: () 
             .height(SWATCH_HEIGHT)
             .clip(shape)
             .background(container)
-            .border(2.dp, border, shape)
+            .border(borderWidth, border, shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 4.dp)
             .testTag(tagOf(face)),

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The reading page and everything drawn on it, in the light theme. values-night/ holds the
-         dark twins. The window, the splash screen, the text, the bar behind the chrome and the
-         status-bar fade all take their colors from here, through Typography.Colors. -->
+         dark twins. The window, the splash screen, the text and the status-bar fade all take their
+         colors from here, through Typography.Colors. -->
     <color name="reading_page">#FFFFFF</color>
     <color name="reading_text">#1F1D1A</color>
     <color name="reading_muted">#8C8780</color>

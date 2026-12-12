@@ -1,6 +1,7 @@
 package app.quokka.reader.search
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -62,6 +63,12 @@ import androidx.compose.ui.unit.dp
 import app.quokka.R
 import app.quokka.engine.search.Match
 import app.quokka.engine.search.Place
+import app.quokka.style.SheetDragHandle
+import app.quokka.style.SheetShape
+import app.quokka.style.modalSheetShadow
+import app.quokka.style.sheetContainerColor
+import app.quokka.style.sheetControlSurfaceColor
+import app.quokka.style.surfaceEdgeColor
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -80,15 +87,19 @@ fun SearchSheet(search: SearchState, onResult: (Destination) -> Unit) {
     LaunchedEffect(search) { search.findAsTyped() }
 
     // Titles stay at the top of the list, over the results scrolling under them, in the sheet's own color.
-    val container = MaterialTheme.colorScheme.surfaceContainerLow
+    val container = sheetContainerColor()
+    val fieldContainer = sheetControlSurfaceColor()
+    val fieldBorder = surfaceEdgeColor().copy(alpha = 0.7f)
     ModalBottomSheet(
         onDismissRequest = search::close,
         sheetState = sheet,
+        shape = SheetShape,
         containerColor = container,
+        dragHandle = { SheetDragHandle() },
         // The text above the sheet stays clear, with its matches marked.
         scrimColor = Color.Transparent,
         contentWindowInsets = { WindowInsets(0) },
-        modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag(TAG_SHEET),
+        modifier = Modifier.modalSheetShadow(sheet).semantics { testTagsAsResourceId = true }.testTag(TAG_SHEET),
     ) {
         // The sheet is a window of its own, with its own focus and keyboard.
         val focusManager = LocalFocusManager.current
@@ -130,7 +141,12 @@ fun SearchSheet(search: SearchState, onResult: (Destination) -> Unit) {
         ) {
             TextField(
                 state = search.query,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(focus).testTag(TAG_FIELD),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .border(1.dp, fieldBorder, CircleShape)
+                    .focusRequester(focus)
+                    .testTag(TAG_FIELD),
                 placeholder = { Text(stringResource(R.string.search_placeholder)) },
                 leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
                 trailingIcon = if (search.query.text.isEmpty()) {
@@ -152,8 +168,8 @@ fun SearchSheet(search: SearchState, onResult: (Destination) -> Unit) {
                 colors = TextFieldDefaults.colors(
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    focusedContainerColor = fieldContainer,
+                    unfocusedContainerColor = fieldContainer,
                 ),
             )
             val found = search.results?.results?.takeIf { it.query.isNotBlank() && search.query.text.isNotBlank() }

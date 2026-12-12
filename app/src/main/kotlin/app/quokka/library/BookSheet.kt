@@ -36,6 +36,10 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quokka.R
+import app.quokka.style.SheetDragHandle
+import app.quokka.style.SheetShape
+import app.quokka.style.modalSheetShadow
+import app.quokka.style.sheetContainerColor
 import kotlinx.coroutines.launch
 
 /**
@@ -58,7 +62,10 @@ fun BookSheet(book: Shelved, onShare: () -> Unit, onRemove: () -> Unit, onDismis
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
-        modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag(TAG_SHEET),
+        shape = SheetShape,
+        containerColor = sheetContainerColor(),
+        dragHandle = { SheetDragHandle() },
+        modifier = Modifier.modalSheetShadow(sheet).semantics { testTagsAsResourceId = true }.testTag(TAG_SHEET),
     ) {
         Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState())) {
             Row(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {

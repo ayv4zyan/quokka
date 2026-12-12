@@ -1,9 +1,12 @@
 package app.quokka.reader.selection
 
 import android.animation.ValueAnimator
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Outline
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RenderNode
 import android.graphics.drawable.Drawable
@@ -32,18 +35,33 @@ internal class Magnifier(private val view: View) {
     /** From the middle of the line being magnified up to the middle of the lens, clear of the finger. */
     private val lift = 42 * density
 
+    private val lensRadius = 12 * density
+    private val borderWidth = 1f * density
+    private val shadowOffsetY = 4 * density
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = borderWidth
+    }
+    private val liftShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+        maskFilter = BlurMaskFilter(12 * density, BlurMaskFilter.Blur.NORMAL)
+    }
+    private val contactShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+        maskFilter = BlurMaskFilter(3 * density, BlurMaskFilter.Blur.NORMAL)
+    }
+
     private val content = RenderNode("magnifier content")
     private val lens = RenderNode("magnifier").apply {
         setPosition(0, 0, lensWidth, lensHeight)
         setOutline(
             Outline().apply {
-                setRoundRect(0, 0, lensWidth, lensHeight, 12 * density)
-                // Opaque, so it casts its shadow.
+                setRoundRect(0, 0, lensWidth, lensHeight, lensRadius)
+                // Opaque, so it clips cleanly to the rounded lens shape.
                 alpha = 1f
             },
         )
         setClipToOutline(true)
-        setElevation(4 * density)
         setPivotX(lensWidth / 2f)
         // It grows out of the line it magnifies, below it.
         setPivotY(lensHeight.toFloat())
@@ -202,24 +220,45 @@ internal class Magnifier(private val view: View) {
         lens.setAlpha(visibility)
         lens.setScaleX(scale)
         lens.setScaleY(scale)
+        val luma = (Color.red(background) * 299 + Color.green(background) * 587 + Color.blue(background) * 114) / 1000
+        val dark = luma < 128
         val recording = lens.beginRecording()
         try {
             recording.drawColor(background)
+            recording.save()
             recording.translate(lensWidth / 2f, lensHeight / 2f)
             recording.scale(zoom, zoom)
             recording.translate(-frame.contentX, -frame.contentY)
             recording.drawRenderNode(content)
+            recording.restore()
+            // A crisp rim around the lens so its edge stays clear over both light and dark text.
+            borderPaint.color = if (dark) DARK_BORDER else LIGHT_BORDER
+            val inset = borderWidth / 2f
+            recording.drawRoundRect(inset, inset, lensWidth - inset, lensHeight - inset, lensRadius - inset, lensRadius - inset, borderPaint)
         } finally {
             lens.endRecording()
         }
-        canvas.enableZ()
+        // Soft lift + tight contact shadow behind the lens, matching the floating action bar.
+        canvas.save()
+        canvas.translate(frame.left, frame.top)
+        canvas.scale(scale, scale, lensWidth / 2f, lensHeight.toFloat())
+        liftShadowPaint.alpha = ((if (dark) DARK_LIFT_ALPHA else LIGHT_LIFT_ALPHA) * visibility).roundToInt()
+        canvas.drawRoundRect(0f, shadowOffsetY, lensWidth.toFloat(), lensHeight + shadowOffsetY, lensRadius, lensRadius, liftShadowPaint)
+        contactShadowPaint.alpha = ((if (dark) DARK_CONTACT_ALPHA else LIGHT_CONTACT_ALPHA) * visibility).roundToInt()
+        canvas.drawRoundRect(0f, density, lensWidth.toFloat(), lensHeight + density, lensRadius, lensRadius, contactShadowPaint)
+        canvas.restore()
         canvas.drawRenderNode(lens)
-        canvas.disableZ()
     }
 
     private companion object {
         val emphasizedDecelerate = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
         val emphasizedAccelerate = PathInterpolator(0.3f, 0f, 0.8f, 0.15f)
+        const val LIGHT_BORDER = 0x33000000
+        const val DARK_BORDER = 0x4DFFFFFF
+        const val LIGHT_LIFT_ALPHA = 48
+        const val LIGHT_CONTACT_ALPHA = 32
+        const val DARK_LIFT_ALPHA = 140
+        const val DARK_CONTACT_ALPHA = 110
     }
 }
 
