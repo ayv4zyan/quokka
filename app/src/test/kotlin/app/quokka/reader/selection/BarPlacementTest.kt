@@ -2,21 +2,51 @@ package app.quokka.reader.selection
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class BarPlacementTest {
     private val height = 48
     private val gap = 8
 
     @Test
-    fun `the bar goes just below the handle the finger let go of`() {
+    fun `the bar goes just below the handle the finger let go of, its top edge at the middle of the handle`() {
         val anchor = SelectionAnchor(top = 900, bottom = 1000, x = 540)
-        assertEquals(1000 + gap, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
+        assertEquals(1000, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
+    }
+
+    @Test
+    fun `the lower half of the handle the finger let go of overlaps the bar`() {
+        val start = Caret(x = 200f, top = 400, bottom = 460)
+        val end = Caret(x = 640f, top = 700, bottom = 760)
+        val anchor = anchorFor(start, end, movedStart = false, top = 100, bottom = 2300, viewWidth = 1080, handleHeight = 60, handles = emptyList(), windowX = 0, windowY = 0)
+        val barTop = barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300)
+        assertEquals(760 + 30, barTop)
+        assertTrue(barTop > end.bottom && barTop < end.bottom + 60)
+    }
+
+    @Test
+    fun `the anchor carries the handles in sight, which the bar draws over itself`() {
+        val start = Caret(x = 200f, top = 400, bottom = 460)
+        val end = Caret(x = 640f, top = 400, bottom = 460)
+        val handles = listOf(
+            HandleSpot(start = true, left = 155, top = 520, right = 215, bottom = 580, color = 0x7F00FF00),
+            HandleSpot(start = false, left = 625, top = 520, right = 685, bottom = 580, color = 0x7F00FF00),
+        )
+        val anchor = anchorFor(start, end, movedStart = false, top = 100, bottom = 2300, viewWidth = 1080, handleHeight = 60, handles = handles, windowX = 0, windowY = 60)
+        assertEquals(SelectionAnchor(top = 460, bottom = 550, x = 420, handles = handles), anchor)
+    }
+
+    @Test
+    fun `the bar keeps its gap from a line it goes above`() {
+        // The handles hang below the line, never above it.
+        val anchor = SelectionAnchor(top = 2100, bottom = 2290, x = 540)
+        assertEquals(2100 - gap - height, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
     }
 
     @Test
     fun `with no room below, the bar goes above the finger's line`() {
         // The finger let go near the bottom of the screen.
-        val anchor = SelectionAnchor(top = 2100, bottom = 2250, x = 540)
+        val anchor = SelectionAnchor(top = 2100, bottom = 2270, x = 540)
         assertEquals(2100 - gap - height, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
     }
 
@@ -83,9 +113,9 @@ class BarPlacementTest {
         // Top of the line crossed above insetTop (100), while its bottom and handle are still in sight.
         val start = Caret(x = 200f, top = 70, bottom = 130)
         val end = Caret(x = 400f, top = 70, bottom = 130)
-        val anchor = anchorFor(start, end, movedStart = false, top = 100, bottom = 2300, viewWidth = 1080, handleHeight = 60, windowX = 0, windowY = 0)
-        assertEquals(SelectionAnchor(top = 70, bottom = 190, x = 300), anchor)
-        assertEquals(190 + gap, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
+        val anchor = anchorFor(start, end, movedStart = false, top = 100, bottom = 2300, viewWidth = 1080, handleHeight = 60, handles = emptyList(), windowX = 0, windowY = 0)
+        assertEquals(SelectionAnchor(top = 70, bottom = 160, x = 300), anchor)
+        assertEquals(160, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
     }
 
     @Test
@@ -93,8 +123,8 @@ class BarPlacementTest {
         // Bottom of the line crossed below areaBottom (2300), while its top is still in sight.
         val start = Caret(x = 200f, top = 2260, bottom = 2320)
         val end = Caret(x = 400f, top = 2260, bottom = 2320)
-        val anchor = anchorFor(start, end, movedStart = false, top = 100, bottom = 2300, viewWidth = 1080, handleHeight = 60, windowX = 0, windowY = 0)
-        assertEquals(SelectionAnchor(top = 2260, bottom = 2380, x = 300), anchor)
+        val anchor = anchorFor(start, end, movedStart = false, top = 100, bottom = 2300, viewWidth = 1080, handleHeight = 60, handles = emptyList(), windowX = 0, windowY = 0)
+        assertEquals(SelectionAnchor(top = 2260, bottom = 2350, x = 300), anchor)
         assertEquals(2260 - gap - height, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
     }
 
@@ -103,15 +133,15 @@ class BarPlacementTest {
         // User dragged the start handle, then scrolled until start left the top while end stayed in sight.
         val start = Caret(x = 180f, top = 20, bottom = 80)
         val end = Caret(x = 640f, top = 400, bottom = 460)
-        val anchor = anchorFor(start, end, movedStart = true, top = 100, bottom = 2300, viewWidth = 1080, handleHeight = 60, windowX = 0, windowY = 0)
-        assertEquals(SelectionAnchor(top = 400, bottom = 520, x = 640), anchor)
+        val anchor = anchorFor(start, end, movedStart = true, top = 100, bottom = 2300, viewWidth = 1080, handleHeight = 60, handles = emptyList(), windowX = 0, windowY = 0)
+        assertEquals(SelectionAnchor(top = 400, bottom = 490, x = 640), anchor)
     }
 
     @Test
     fun `a selection spanning past both edges centers over the screen`() {
         val start = Caret(x = 180f, top = 20, bottom = 80)
         val end = Caret(x = 640f, top = 2320, bottom = 2380)
-        val anchor = anchorFor(start, end, movedStart = false, top = 100, bottom = 2300, viewWidth = 1080, handleHeight = 60, windowX = 0, windowY = 0)
+        val anchor = anchorFor(start, end, movedStart = false, top = 100, bottom = 2300, viewWidth = 1080, handleHeight = 60, handles = emptyList(), windowX = 0, windowY = 0)
         assertEquals(SelectionAnchor(top = null, bottom = null, x = 540), anchor)
         assertEquals(100 + gap, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
     }

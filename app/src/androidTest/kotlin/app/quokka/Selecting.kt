@@ -96,12 +96,12 @@ object Selecting {
 
     /**
      * Checks [bar] sits just below the end handle, where the finger let go: across from it, and
-     * close under it, a short move for the thumb.
+     * close under it, a short move for the thumb, with the handle's lower half over its top edge.
      */
     fun assertUnderTheFinger(view: ReaderView, bar: UiObject2) {
         val handle = checkNotNull(onMain { view.selectionHandles().second }) { "No end handle on screen" }
         val bounds = bar.visibleBounds
-        assertTrue("The bar ($bounds) isn't just under the end handle at $handle", bounds.top >= handle.y && bounds.top - handle.y < Device.px(48f))
+        assertTrue("The bar's top ($bounds) isn't at the middle of the end handle at $handle", abs(bounds.top - handle.y) <= Device.px(2f))
         assertTrue("The bar ($bounds) isn't across from the end handle at $handle", handle.x.toInt() in bounds.left..bounds.right)
     }
 

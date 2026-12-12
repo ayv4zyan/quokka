@@ -1,5 +1,6 @@
 package app.quokka
 
+import android.graphics.PointF
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -105,6 +106,18 @@ class SelectionTest {
             finger(downScroll, MotionEvent.ACTION_UP, scrollX, fromY + deltaY)
         }
         bar = Selecting.bar()
+
+        // The end handle's lower half lies over the bar, in front of it. A press there moves the
+        // handle instead of pressing the action under it: dragging it back to the word selects the word.
+        val handle = checkNotNull(onMain { view.selectionHandles().second })
+        val onBar = PointF(handle.x, bar.visibleBounds.top + Device.px(5f))
+        assertTrue("The handle at $handle doesn't reach into the bar (${bar.visibleBounds})", bar.visibleBounds.contains(onBar.x.toInt(), onBar.y.toInt()))
+        val wordEnd = checkNotNull(onMain { view.centerOf(saw.at(saw.end - 1)) })
+        val sentenceEnd = checkNotNull(onMain { view.centerOf(saw.at(saw.stop - 1)) })
+        Device.drag(onBar, PointF(onBar.x + wordEnd.x - sentenceEnd.x, onBar.y + wordEnd.y - sentenceEnd.y))
+        assertEquals("saw", selectedText(view))
+        assertEquals("Highlighted by a press on the handle", kept, app.highlights.inBook(app.library.lastOpened()!!.id).size)
+        Selecting.assertUnderTheFinger(view, Selecting.bar())
 
         // Back clears the selection, and its actions go with it.
         ui.pressBack()
