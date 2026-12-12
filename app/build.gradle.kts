@@ -12,6 +12,11 @@ val dictionaryFile = configurations.resolvable("dictionaryFile") {
     extendsFrom(dictionary.get())
     attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class.java, "quokka-dictionary"))
 }
+// And the license files of the release it is compiled from.
+val dictionaryLicenseFiles = configurations.resolvable("dictionaryLicenseFiles") {
+    extendsFrom(dictionary.get())
+    attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class.java, "quokka-dictionary-licenses"))
+}
 
 android {
     namespace = "app.quokka"
@@ -48,7 +53,7 @@ android {
     }
 
     packaging {
-        resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/LICENSE*", "META-INF/NOTICE*")
+        resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF")
     }
 
     androidResources {
@@ -96,12 +101,16 @@ tasks.withType<Test> {
     useJUnitPlatform()
 }
 
-/** Copies the compiled dictionary into a generated assets directory. */
+/** Copies the compiled dictionary, and its release's licenses under licenses/open_english_wordnet/, into a generated assets directory. */
 @CacheableTask
 abstract class DictionaryAsset : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val dictionary: ConfigurableFileCollection
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val licenses: ConfigurableFileCollection
 
     @get:Input
     abstract val assetName: Property<String>
@@ -114,6 +123,7 @@ abstract class DictionaryAsset : DefaultTask() {
         val directory = assets.get().asFile
         directory.deleteRecursively()
         dictionary.singleFile.copyTo(File(directory, assetName.get()))
+        for (license in licenses) license.copyTo(File(directory, "licenses/open_english_wordnet/${license.name}"))
     }
 }
 
@@ -121,6 +131,7 @@ androidComponents {
     onVariants { variant ->
         val asset = tasks.register<DictionaryAsset>("${variant.name}DictionaryAsset") {
             dictionary.from(dictionaryFile)
+            licenses.from(dictionaryLicenseFiles)
             assetName.set(DICTIONARY_ASSET)
         }
         variant.sources.assets?.addGeneratedSourceDirectory(asset, DictionaryAsset::assets)

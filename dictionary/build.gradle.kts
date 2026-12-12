@@ -67,6 +67,20 @@ val downloadWordNet = tasks.register<DownloadPinned>("downloadWordNet") {
     file.set(File(gradle.gradleUserHomeDir, "caches/quokka/english-wordnet-2025-plus.xml.gz"))
 }
 
+// The release's license files, from the commit its tag names: Open English WordNet's, and the
+// Princeton WordNet license whose notice must appear on all copies of the data. They ship with it.
+val wordNetLicenses = listOf(
+    "LICENSE.md" to "672cc8b5663e8dc74c4b07a9dcf477193853575b119908fd3dc0aeeb60a9dbbb",
+    "WNDB_License.txt" to "df30ec18fbabcdaf031b79ea026d3e6b959010cffe6dd7be9ac137822175b904",
+).map { (name, sha) ->
+    tasks.register<DownloadPinned>("downloadWordNet${name.substringBefore('.').replace("_", "")}") {
+        description = "Downloads the pinned Open English WordNet release's $name."
+        url.set("https://raw.githubusercontent.com/globalwordnet/english-wordnet/dc343f2683279ecbb13fab4e2fd778d7b162d287/$name")
+        sha256.set(sha)
+        file.set(File(gradle.gradleUserHomeDir, "caches/quokka/english-wordnet-2025/$name"))
+    }
+}
+
 val dictionaryFile = layout.buildDirectory.file("dictionary/dictionary.bin")
 
 class CompileDictionaryArgs(
@@ -97,6 +111,14 @@ val dictionaryElements = configurations.consumable("dictionaryElements") {
     attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class.java, "quokka-dictionary"))
 }
 artifacts.add(dictionaryElements.name, dictionaryFile) { builtBy(compileDictionary) }
+
+// And the release's license files, through this one.
+val dictionaryLicenseElements = configurations.consumable("dictionaryLicenseElements") {
+    attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class.java, "quokka-dictionary-licenses"))
+}
+for (download in wordNetLicenses) {
+    artifacts.add(dictionaryLicenseElements.name, download.flatMap { it.file }) { builtBy(download) }
+}
 
 // Tests and tools read the generated file, never a checked-in copy.
 val readsDictionary = DictionaryJvmArg(dictionaryFile)

@@ -97,12 +97,6 @@ fun StyleSheet(style: ReadingStyle, onDismiss: () -> Unit) {
                 Icon(painterResource(R.drawable.ic_pinch), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                 Text(stringResource(R.string.pinch_hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            // Credit where the faces are shown, as the dictionary's is under its definitions.
-            Text(
-                stringResource(R.string.typeface_attribution),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            )
         }
     }
 }
