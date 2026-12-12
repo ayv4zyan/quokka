@@ -104,7 +104,7 @@ class WideTableTour {
                 val cell = onMain { view.centerOf(Position(position.chapter, position.block, secondRow)) }
                     ?: onMain { view.lineTopOf(position) }?.let { PointF(Device.ui.displayWidth / 2f, it + Device.px(12f)) }
                     ?: continue
-                Device.ui.click(cell.x.toInt(), cell.y.toInt())
+                Device.tap(cell.x.toInt(), cell.y.toInt())
                 if (Device.ui.wait(Until.findObject(By.res("picture-viewer")), 1_500) != null) {
                     SystemClock.sleep(800)
                     screenshot("$shot-open")

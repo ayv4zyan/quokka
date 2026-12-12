@@ -45,7 +45,7 @@ object Noting {
         onMain { view.jumpTo(found.at) }
         settled(view)
         val center = checkNotNull(onMain { view.centerOf(found.at) }) { "\"${found.label}\" isn't on screen" }
-        ui.click(center.x.toInt(), center.y.toInt())
+        Device.tap(center.x.toInt(), center.y.toInt())
     }
 
     /** Waits for the note sheet to be up and still, and returns it with the view showing the note. */

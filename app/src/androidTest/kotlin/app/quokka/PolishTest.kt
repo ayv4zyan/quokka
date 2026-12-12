@@ -124,7 +124,7 @@ class PolishTest {
         onMain { view.jumpTo(stream.position(index)) }
         settled(view)
         val top = checkNotNull(onMain { view.lineTopOf(stream.position(index)) })
-        ui.click(ui.displayWidth / 2, top + ui.displayHeight / 6)
+        Device.tap(ui.displayWidth / 2, top + ui.displayHeight / 6)
         assertNotNull(ui.wait(Until.findObject(By.res("picture-viewer")), 5_000))
         SystemClock.sleep(1_000)
         val rest = bright()
@@ -150,7 +150,7 @@ class PolishTest {
             view.jumpTo(stream.position(chapter))
         }
         settled(view)
-        if (!ui.hasObject(By.res(TAG_BAR))) ui.click(ui.displayWidth / 2, ui.displayHeight / 2)
+        if (!ui.hasObject(By.res(TAG_BAR))) Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
         val handle = checkNotNull(ui.wait(Until.findObject(By.res(TAG_SCRUBBER)), 5_000)).visibleCenter
         val down = SystemClock.uptimeMillis()
         touch(MotionEvent.ACTION_DOWN, handle.x.toFloat(), handle.y.toFloat(), down)
@@ -175,7 +175,7 @@ class PolishTest {
         val chapter = (0 until stream.size).first { (stream.block(it) as? Heading)?.text?.text?.trim() == "CHAPTER II." }
         onMain { view.jumpTo(stream.position(chapter)) }
         settled(view)
-        if (!ui.hasObject(By.res(TAG_BAR))) ui.click(ui.displayWidth / 2, ui.displayHeight / 2)
+        if (!ui.hasObject(By.res(TAG_BAR))) Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
         assertEquals("CHAPTER II.", waitFor { ui.findObject(By.res(TAG_TITLE))?.text })
         // The heading's picture and its caption stand above it, as the book's headpiece.
         onMain { view.jumpTo(stream.position(chapter - 2)) }

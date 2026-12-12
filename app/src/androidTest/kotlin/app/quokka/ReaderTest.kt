@@ -108,8 +108,13 @@ class ReaderTest {
                 center.y >= lineTop - lineHeight * 0.3f && center.y <= lineTop + lineHeight * 1.3f,
             )
         }
-        pinch(open = true, name = "pinch-larger")
-        pinch(open = false, name = "pinch-smaller")
+        val initial = app.style.textSizeSp
+        try {
+            pinch(open = true, name = "pinch-larger")
+            pinch(open = false, name = "pinch-smaller")
+        } finally {
+            app.style.textSizeSp = initial
+        }
     }
 
     @Test

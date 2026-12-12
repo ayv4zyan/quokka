@@ -79,14 +79,14 @@ class LibraryTest {
         assertNotNull("No book being added", ui.wait(Until.findObject(By.res(TAG_ADDING)), 5_000))
         screenshot("library-adding")
 
-        // A file that isn't a book is explained under its name, and doesn't stay.
-        assertNotNull("No explanation", ui.wait(Until.findObject(By.res(TAG_CANT_OPEN)), 60_000))
+        // A file that isn't a book is explained under its name, and doesn't stay. It waits its turn behind the two books.
+        assertNotNull("No explanation", ui.wait(Until.findObject(By.res(TAG_CANT_OPEN)), Device.CONVERTING_MS))
         assertNotNull(ui.findObject(By.text(Books.DAMAGED)))
         assertNotNull(ui.findObject(By.textContains("damaged")))
         screenshot("library-cant-open")
         ui.pressBack()
         assertTrue(ui.wait(Until.gone(By.res(TAG_CANT_OPEN)), 5_000))
-        assertTrue(ui.wait(Until.gone(By.res(TAG_ADDING)), 60_000))
+        assertTrue(ui.wait(Until.gone(By.res(TAG_ADDING)), Device.CONVERTING_MS))
 
         val books = app.library.shelf()
         assertEquals(2, books.size)
@@ -269,7 +269,7 @@ class LibraryTest {
         screenshot("finish-card")
         waitFor { app.library.shelf().single { it.id == id }.finished.takeIf { it } }
         // At the end there is no time left: the bar says the book is finished.
-        if (!ui.hasObject(By.res(TAG_BAR))) ui.click(ui.displayWidth / 2, ui.displayHeight / 4)
+        if (!ui.hasObject(By.res(TAG_BAR))) Device.tap(ui.displayWidth / 2, ui.displayHeight / 4)
         assertEquals("Book finished", ui.wait(Until.findObject(By.res(TAG_TIME_LEFT)), 5_000).text)
         screenshot("finish-card-bar")
 
@@ -279,7 +279,7 @@ class LibraryTest {
         settled(view)
 
         val button = checkNotNull(onMain { view.finishButton() }) { "The card's button isn't on screen" }
-        ui.click(button.centerX(), button.centerY())
+        Device.tap(button.centerX(), button.centerY())
         library()
         assertTrue("The tile doesn't say Finished", hasText(tile(Books.WASTELAND_TITLE), "Finished"))
         // A finished book isn't the one to continue.

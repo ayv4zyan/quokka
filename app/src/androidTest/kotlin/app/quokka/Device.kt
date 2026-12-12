@@ -23,7 +23,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Configurator
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -191,6 +193,19 @@ object Device {
         )
     }
 
+    /** Whether a full line of prose has its midline between rows [top] and [bottom] across the middle third of the screen. */
+    fun lineAcross(view: ReaderView, top: Int, bottom: Int): Boolean = onMain {
+        val leftX = view.width / 3f
+        val rightX = view.width * 2 / 3f
+        (top until bottom step 8).any { y ->
+            val left = view.positionAt(leftX, y.toFloat()) ?: return@any false
+            val right = view.positionAt(rightX, y.toFloat()) ?: return@any false
+            if (left.chapter != right.chapter || left.block != right.block || right.offset - left.offset < 5) return@any false
+            val center = view.centerOf(left) ?: return@any false
+            center.y >= top && center.y < bottom
+        }
+    }
+
     /**
      * Time spent on each frame drawn while [action] runs: waiting before the UI thread got to it
      * (the main thread busy elsewhere, such as handling a touch), UI-thread work, and RenderThread
@@ -262,11 +277,23 @@ object Device {
 
     fun px(sp: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, instrumentation.targetContext.resources.displayMetrics)
 
-    /** A quick flick up the screen, which flings the book forward. */
+    /**
+     * A quick flick up the screen, which flings the book forward. Its touches carry their own times,
+     * a few milliseconds apart and already past, and go out together without waiting on the app
+     * between down and move, so a busy main thread can't turn the flick into a drag or long press.
+     */
     fun flingForward() {
-        val x = ui.displayWidth / 2
-        ui.swipe(x, ui.displayHeight * 3 / 4, x, ui.displayHeight / 4, 8)
+        val x = ui.displayWidth / 2f
+        val from = ui.displayHeight * 3 / 4f
+        val to = ui.displayHeight / 4f
+        val steps = 8
+        val down = SystemClock.uptimeMillis() - steps * FLICK_STEP_MS
+        touch(down, MotionEvent.ACTION_DOWN, x, from, at = down, sync = false)
+        for (step in 1..steps) touch(down, MotionEvent.ACTION_MOVE, x, from + (to - from) * step / steps, at = down + step * FLICK_STEP_MS, sync = false)
+        touch(down, MotionEvent.ACTION_UP, x, to, at = down + steps * FLICK_STEP_MS, sync = true)
     }
+
+    private const val FLICK_STEP_MS = 5L
 
     /** The view model of the activity on screen. */
     fun viewModel(): ReaderViewModel {
@@ -339,11 +366,24 @@ object Device {
         ui.swipe(x, y, x, y + pixels, 40)
     }
 
-    /** One finger's [action] at ([x], [y]), through the system's input pipeline, in the gesture that went down at [downTime]. */
-    fun touch(downTime: Long, action: Int, x: Float, y: Float) {
-        val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+    /**
+     * A quick tap at ([x], [y]). Both touches go out before the app has read the first, so a main
+     * thread busy at that moment still reads a tap, not a finger held down long enough to select.
+     */
+    fun tap(x: Int, y: Int) {
+        val down = SystemClock.uptimeMillis()
+        touch(down, MotionEvent.ACTION_DOWN, x.toFloat(), y.toFloat(), at = down, sync = false)
+        touch(down, MotionEvent.ACTION_UP, x.toFloat(), y.toFloat(), at = down, sync = false)
+    }
+
+    /**
+     * One finger's [action] at ([x], [y]) [at] a time, through the system's input pipeline, in the
+     * gesture that went down at [downTime]. [sync] waits for the app to have handled it.
+     */
+    fun touch(downTime: Long, action: Int, x: Float, y: Float, at: Long = SystemClock.uptimeMillis(), sync: Boolean = true) {
+        val event = MotionEvent.obtain(downTime, at, action, x, y, 0)
         event.source = InputDevice.SOURCE_TOUCHSCREEN
-        check(instrumentation.uiAutomation.injectInputEvent(event, true)) { "The system refused a touch at ($x, $y)" }
+        check(instrumentation.uiAutomation.injectInputEvent(event, sync)) { "The system refused a touch at ($x, $y)" }
         event.recycle()
     }
 
@@ -393,6 +433,8 @@ object Device {
      */
     fun emptyLibrary() {
         val app = QuokkaApp.of(instrumentation.targetContext)
+        // A book still being added would arrive, or be explained over the screen, in the next test.
+        waitFor(CONVERTING_MS) { app.shelf.state.value.adding.isEmpty().takeIf { it } }
         closeReader()
         for (id in app.library.ids() + app.books.ids()) app.shelf.remove(id)
         val deadline = SystemClock.uptimeMillis() + 10_000
@@ -400,6 +442,65 @@ object Device {
             check(SystemClock.uptimeMillis() < deadline) { "The library never emptied" }
             SystemClock.sleep(50)
         }
+    }
+
+    /**
+     * How long adding a few books may take: they are converted one at a time, which takes the
+     * emulator in CI, drawing in software on two cores, about a minute for Frankenstein and Linear Algebra.
+     */
+    const val CONVERTING_MS = 180_000L
+
+    /** The InputMethod window's block from WindowManager, or null before any IME window exists. */
+    private fun imeWindow(): String? {
+        val lines = shell("dumpsys window windows").lines()
+        val start = lines.indexOfFirst { it.startsWith("  Window #") && " InputMethod}:" in it }
+        if (start < 0) return null
+        val end = ((start + 1) until lines.size).firstOrNull { lines[it].startsWith("  Window #") } ?: lines.size
+        return lines.subList(start, end).joinToString("\n")
+    }
+
+    /**
+     * Whether the keyboard window is visible or still hiding, read from WindowManager directly.
+     * Calling `dumpsys input_method` asks Gboard to dump its own state and stalls it for seconds.
+     */
+    fun keyboardShown(): Boolean {
+        val ime = imeWindow() ?: return false
+        return "mViewVisibility=0x0" in ime || "isVisible=true" in ime || "isOnScreen=true" in ime
+    }
+
+    /**
+     * Waits until the keyboard has actually drawn on screen. On a fresh emulator Gboard's first
+     * frame takes a few seconds; finishing that show before closing a search sheet stops a queued
+     * show from landing on the reader afterwards and eating its back press.
+     */
+    fun keyboardUp(timeoutMs: Long = 15_000) {
+        waitFor(timeoutMs) {
+            val ime = imeWindow() ?: return@waitFor null
+            ("isOnScreen=true" in ime && "isVisible=true" in ime && "mDrawState=HAS_DRAWN" in ime).takeIf { it }
+        }
+    }
+
+    /** Waits until the keyboard window and its insets are gone, so a back press reaches the app. */
+    fun keyboardGone(timeoutMs: Long = 15_000) {
+        waitFor(timeoutMs) {
+            val insetsGone = resumedActivity()?.let { activity ->
+                onMain { activity.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != true }
+            } ?: true
+            (insetsGone && !keyboardShown()).takeIf { it }
+        }
+    }
+
+    /** What [selector] finds on screen, top to bottom, looking again when a list redraws while it's read. */
+    fun onScreen(selector: BySelector): List<UiObject2> {
+        repeat(5) { attempt ->
+            try {
+                return ui.findObjects(selector).sortedBy { it.visibleBounds.top }
+            } catch (e: StaleObjectException) {
+                if (attempt == 4) throw e
+                SystemClock.sleep(100)
+            }
+        }
+        error("unreachable")
     }
 
     /** Polls [value] until it isn't null, for up to [timeoutMs]. */

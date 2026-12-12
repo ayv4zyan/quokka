@@ -97,17 +97,26 @@ class AcceptanceTest {
         assertTextShown(view)
         shot("f01")
 
-        // A messenger may label the file as any file. Android asks which app opens it, and Quokka,
-        // picked once, opens it by its .epub name, just the same.
+        // A messenger may label the file as any file. Quokka opens it by its .epub name, just the same.
         ui.pressHome()
         assertTrue(ui.wait(Until.gone(By.pkg(PACKAGE)), 5_000))
         openFromAnotherApp(Books.WASTELAND, type = "application/octet-stream")
-        // The first time it lists the apps; once Quokka was picked, it offers Quokka first.
-        assertTrue("Android didn't ask which app", ui.wait(Until.hasObject(By.textStartsWith("Open with")), 10_000))
-        if (!ui.hasObject(By.res("android:id/button_once").enabled(true))) {
-            checkNotNull(ui.wait(Until.findObject(By.text("Quokka")), 5_000)) { "Quokka isn't in \"Open with\"" }.click()
+        // Android asks which app opens it when another app takes any file too, as Google Play
+        // services may, depending on the phone; then Quokka, picked once, opens it.
+        val asked = waitFor {
+            when {
+                ui.hasObject(By.textStartsWith("Open with")) -> true
+                ui.hasObject(By.pkg(PACKAGE)) -> false
+                else -> null
+            }
         }
-        checkNotNull(ui.wait(Until.findObject(By.res("android:id/button_once").enabled(true)), 5_000)) { "No \"Just once\"" }.click()
+        if (asked) {
+            // The first time it lists the apps; once Quokka was picked, it offers Quokka first.
+            if (!ui.hasObject(By.res("android:id/button_once").enabled(true))) {
+                checkNotNull(ui.wait(Until.findObject(By.text("Quokka")), 5_000)) { "Quokka isn't in \"Open with\"" }.click()
+            }
+            checkNotNull(ui.wait(Until.findObject(By.res("android:id/button_once").enabled(true)), 5_000)) { "No \"Just once\"" }.click()
+        }
         val poem = reader(Books.WASTELAND_TITLE)
         assertTextShown(poem)
         shot("f01-messenger")
@@ -351,7 +360,7 @@ class AcceptanceTest {
         onMain { view.jumpTo(at) }
         settled(view)
         val inText = checkNotNull(onMain { view.lineTopOf(at) })
-        ui.click(ui.displayWidth / 2, inText + ui.displayHeight / 6)
+        Device.tap(ui.displayWidth / 2, inText + ui.displayHeight / 6)
 
         // Fullscreen on black, as wide as the screen.
         val viewer = Viewing.viewer()
@@ -453,11 +462,18 @@ class AcceptanceTest {
         assertTrue("The navigation bar hid", insets.isVisible(WindowInsets.Type.navigationBars()))
         val statusBar = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
         val gestureBar = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
+        val line = (Device.px(onMain { view.textSizeSp }) * 1.5f).toInt()
+        val bottomBand = window.height() - max(gestureBar, 2 * line)
+        // If the fling stopped with a paragraph or chapter break at either edge, nudge forward onto prose.
+        repeat(8) {
+            if (Device.lineAcross(view, 0, statusBar) && Device.lineAcross(view, bottomBand, window.height())) return@repeat
+            Device.readOn(statusBar * 2)
+            settled(view)
+        }
         assertTrue("No text under the status bar", textBetween(view, 0, statusBar))
         assertTrue("No text drawn at the top edge", inkShare(Rect(0, 0, window.width(), statusBar)) > 0.01f)
         // Two lines' height up from the bottom edge, across the gesture handle, holds ink.
-        val line = (Device.px(onMain { view.textSizeSp }) * 1.5f).toInt()
-        assertTrue("No text at the bottom edge", inkShare(Rect(0, window.height() - max(gestureBar, 2 * line), window.width(), window.height())) > 0.01f)
+        assertTrue("No text at the bottom edge", inkShare(Rect(0, bottomBand, window.width(), window.height())) > 0.01f)
         shot("f12")
 
         // Looking back up brings them back.
@@ -510,6 +526,7 @@ class AcceptanceTest {
         val before = settled(view)
         ui.findObject(By.res(TAG_BAR)).findObject(By.desc("Search")).click()
         val field = checkNotNull(ui.wait(Until.findObject(By.res(TAG_FIELD)), 5_000)) { "The search sheet didn't open" }
+        Device.keyboardUp()
         field.text = "Clerval"
         // Every place the name appears, counted the reader's way: by reading the book's text.
         val stream = ReadingStream(view.book!!)
@@ -519,8 +536,7 @@ class AcceptanceTest {
         shot("f14")
 
         // A tap on a result goes there and marks it; back returns.
-        val result = ui.findObjects(By.res(TAG_RESULT)).minBy { it.visibleBounds.top }
-        result.click()
+        Device.onScreen(By.res(TAG_RESULT)).first().click()
         // The mark on the match lasts a moment, so it is read as the tap lands, before the sheet's slide away, which a slow device stretches.
         val landed = checkNotNull(waitFor { onMain { view.landedMatch } })
         assertTrue("The sheet stayed up", ui.wait(Until.gone(By.res(SEARCH_SHEET)), 5_000))
@@ -529,8 +545,8 @@ class AcceptanceTest {
         val top = checkNotNull(onMain { view.lineTopOf(stream.position(landed.start.index, landed.start.offset)) })
         assertTrue("The match isn't on screen: its line is at $top", top in Device.readingTop(view) until ui.displayHeight / 2)
         shot("f14-landed")
-        // Wait for the search sheet's keyboard to finish hiding so back reaches the reader, not the IME.
-        waitFor { onMain { view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != true }.takeIf { it } }
+        // The search sheet's keyboard finishes hiding first, so back reaches the reader, not the keyboard.
+        Device.keyboardGone()
         ui.pressBack()
         assertEquals(before, settled(view))
     }
@@ -609,13 +625,13 @@ class AcceptanceTest {
         settled(view)
         val button = checkNotNull(onMain { view.finishButton() }) { "The card's button isn't on screen" }
         assertTrue("No quokka on the card", colorsIn(Rect(0, max(0, button.top - ui.displayHeight / 3), ui.displayWidth, button.top)) > 8)
-        if (!ui.hasObject(By.res(TAG_BAR))) ui.click(ui.displayWidth / 2, ui.displayHeight / 4)
+        if (!ui.hasObject(By.res(TAG_BAR))) Device.tap(ui.displayWidth / 2, ui.displayHeight / 4)
         assertEquals("Book finished", ui.wait(Until.findObject(By.res(TAG_TIME_LEFT)), 5_000).text)
         shot("f16")
 
         // The card leads back to the library, where the book is finished; nothing nags.
         val again = checkNotNull(onMain { view.finishButton() })
-        ui.click(again.centerX(), again.centerY())
+        Device.tap(again.centerX(), again.centerY())
         library()
         assertTrue("The tile doesn't say Finished", hasText(tile(Books.WASTELAND_TITLE), "Finished"))
         assertFalse(ui.hasObject(By.res(TAG_CONTINUE)))

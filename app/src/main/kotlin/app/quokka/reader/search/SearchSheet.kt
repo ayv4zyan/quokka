@@ -112,7 +112,6 @@ fun SearchSheet(search: SearchState, onResult: (Destination) -> Unit) {
             if (search.query.text.isNotEmpty()) return@LaunchedEffect
             snapshotFlow { windowInfo.isWindowFocused }.first { it }
             focus.requestFocus()
-            keyboardController?.show()
         }
         // Part of the screen, or while the keyboard is up, enough above it for the field and the first results.
         // Sized during layout so the keyboard sliding in never recomposes the field or the list.
@@ -176,6 +175,7 @@ fun SearchSheet(search: SearchState, onResult: (Destination) -> Unit) {
                     items(group.matches, contentType = { "result" }) { match ->
                         Result(match) {
                             focusManager.clearFocus()
+                            keyboardController?.hide()
                             search.destinationOf(match)?.let(onResult)
                             scope.launch { sheet.hide() }.invokeOnCompletion { search.close() }
                         }

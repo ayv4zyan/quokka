@@ -67,7 +67,7 @@ class NoteTest {
         val link = Noting.text().indexOf("p. 76")
         assertTrue(link >= 0)
         val target = Noting.centerOf(note, 0, link + 2)
-        ui.click(target.x.toInt(), target.y.toInt())
+        Device.tap(target.x.toInt(), target.y.toInt())
         Noting.sheetGone()
         val there = settled(view)
         assertEquals(19, there.position.chapter)
@@ -112,7 +112,7 @@ class NoteTest {
         // A term in its definition opens over it, at that term.
         val definition = glossary.excerpt.block(focus + 1).plainText()
         val container = Noting.centerOf(glossary, focus + 1, definition.indexOf("EPUB Container") + 3)
-        ui.click(container.x.toInt(), container.y.toInt())
+        Device.tap(container.x.toInt(), container.y.toInt())
         val next = waitForAnotherNote(glossary)
         assertEquals("EPUB Container (or Container)", next.excerpt.block(next.excerpt.focus).plainText())
         assertNearTop(Noting.sheet().first.visibleBounds.top, Noting.centerOf(next, next.excerpt.focus, 0).y)
@@ -164,7 +164,7 @@ class NoteTest {
         val ref = Noting.find(view.book!!) { style, label -> style is NoteRef && style.target.stream == Stream.NOTES && label == "1" }
         Noting.showWithChrome(view, ref.at)
         val center = checkNotNull(onMain { view.centerOf(ref.at) })
-        ui.click(center.x.toInt(), center.y.toInt())
+        Device.tap(center.x.toInt(), center.y.toInt())
         Noting.sheet()
         assertTrue("The note tap toggled the chrome", Noting.chromeShown())
         screenshot("note-over-chrome")
@@ -184,10 +184,10 @@ class NoteTest {
         val ref = Noting.find(view.book!!) { style, label -> style is NoteRef && style.target.stream == Stream.NOTES && label == "1" }
         Noting.showWithChrome(view, ref.at)
         val center = checkNotNull(onMain { view.centerOf(ref.at) })
-        ui.click(center.x.toInt(), center.y.toInt())
+        Device.tap(center.x.toInt(), center.y.toInt())
         Noting.sheet()
         // Plain text, a line below the reference.
-        ui.click(ui.displayWidth / 2, center.y.toInt() + Device.px(18f * 1.5f * 3).toInt())
+        Device.tap(ui.displayWidth / 2, center.y.toInt() + Device.px(18f * 1.5f * 3).toInt())
         Noting.sheetGone()
         assertTrue("The tap that closed the note toggled the chrome", Noting.chromeShown())
     }

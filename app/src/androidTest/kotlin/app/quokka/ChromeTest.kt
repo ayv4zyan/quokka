@@ -40,6 +40,12 @@ class ChromeTest {
         settled(view)
         assertChrome(shown = false)
         val barHeight = statusBarHeight()
+        // If the fling stopped on a paragraph or chapter break, nudge forward until prose sits under the status bar.
+        repeat(8) {
+            if (Device.lineAcross(view, 0, barHeight)) return@repeat
+            Device.readOn(barHeight * 2)
+            settled(view)
+        }
         assertTrue("The top bar's space stayed blank after hiding", topBandInk(barHeight) > 0.01f)
         screenshot("chrome-hidden")
 
@@ -87,9 +93,9 @@ class ChromeTest {
     @Test
     fun aTapOnTheTextTogglesTheChrome() {
         openAt(Position(8, 2))
-        ui.click(ui.displayWidth / 2, ui.displayHeight / 2)
+        Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
         assertChrome(shown = false)
-        ui.click(ui.displayWidth / 2, ui.displayHeight / 2)
+        Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
         assertChrome(shown = true)
     }
 
@@ -102,7 +108,7 @@ class ChromeTest {
         // About a screen and a half, some 450 words: more than the 230 words a minute stands for.
         repeat(3) { Device.readOn(ui.displayHeight / 2) }
         settled(view)
-        ui.click(ui.displayWidth / 2, ui.displayHeight / 2)
+        Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
         assertChrome(shown = true)
         val after = minutesLeft()
         screenshot("time-left")
@@ -192,16 +198,22 @@ class ChromeTest {
     fun aSelectionLeavesTheChromeAsItIs() {
         val view = openAt(Position(8, 2))
         val before = settled(view)
-        // A word low on the screen, where the rising sheet would cover it, so the text moves up to keep it in sight.
+        // A defined word low on the screen, where its rising definition sheet would cover it, so the text moves up to keep it in sight.
+        val dictionary = QuokkaApp.of(Device.instrumentation.targetContext).dictionary
         val book = view.book!!
-        val x = ui.displayWidth / 2f
-        val y = (ui.displayHeight * 17 / 20 downTo ui.displayHeight * 3 / 4 step 20).first { y ->
-            val position = onMain { view.positionAt(x, y.toFloat()) } ?: return@first false
-            val text = book.chapters[position.chapter].blocks[position.block].plainText()
-            position.offset < text.length && text[position.offset].isLetter()
+        val (x, y) = (ui.displayHeight * 17 / 20 downTo ui.displayHeight * 3 / 4 step 20).firstNotNullOf { y ->
+            listOf(ui.displayWidth / 2f, ui.displayWidth / 3f, ui.displayWidth * 2 / 3f).firstNotNullOfOrNull { x ->
+                val position = onMain { view.positionAt(x, y.toFloat()) } ?: return@firstNotNullOfOrNull null
+                val text = book.chapters[position.chapter].blocks[position.block].plainText()
+                if (position.offset >= text.length || !text[position.offset].isLetter()) return@firstNotNullOfOrNull null
+                var start = position.offset
+                while (start > 0 && text[start - 1].isLetter()) start--
+                var end = position.offset
+                while (end < text.length && text[end].isLetter()) end++
+                if (dictionary.lookup(text.substring(start, end)) != null) x to y.toFloat() else null
+            }
         }
-        val word = checkNotNull(onMain { view.positionAt(x, y.toFloat()) })
-        Device.longPress(x, y.toFloat())
+        Device.longPress(x, y)
         val sheet = Selecting.sheet()
         assertTrue("The text didn't move for the sheet", settled(view).position != before.position)
         // The actions ride up with the word and stay just under it, clear of the sheet.
@@ -246,13 +258,12 @@ class ChromeTest {
     private fun openAt(position: Position): ReaderView {
         openFromAnotherApp(Books.FRANKENSTEIN)
         val view = reader(Books.FRANKENSTEIN_TITLE)
+        if (!ui.wait(Until.hasObject(By.res(TAG_BAR)), 1_500)) Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
+        assertChrome(shown = true)
         onMain {
             while (view.goBack()) Unit
             view.restore(Locators.locate(view.book!!, position))
         }
-        settled(view)
-        if (!ui.hasObject(By.res(TAG_BAR))) Device.scrollBack(ui.displayHeight / 4)
-        assertChrome(shown = true)
         settled(view)
         return view
     }
