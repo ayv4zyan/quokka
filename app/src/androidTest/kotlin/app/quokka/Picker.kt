@@ -24,11 +24,10 @@ object Picker {
      */
     fun pickFromDownloads(vararg names: String) {
         assertTrue("The file picker didn't open", ui.wait(Until.hasObject(By.pkg(app)), 10_000))
-        act(By.desc("Show roots")) { it.click() }
-        act(By.res("android:id/title").text("Downloads")) { it.click() }
-        assertTrue("Downloads didn't open", ui.wait(Until.hasObject(By.res(id("dir_list"))), 5_000))
+        openDownloads()
         // The list shows whole names and more of them than the grid.
         if (ui.hasObject(By.desc("List view"))) act(By.desc("List view")) { it.click() }
+        assertTrue("Downloads is empty", ui.wait(Until.hasObject(By.res(id("item_root"))), 5_000))
         for ((picked, name) in names.withIndex()) {
             var count: UiObject2? = null
             for (attempt in 1..3) {
@@ -45,7 +44,54 @@ object Picker {
         assertTrue("The file picker didn't close", ui.wait(Until.gone(By.pkg(app)), 10_000))
     }
 
-    /** The file named [name] in the list, scrolled fully into view. */
+    /** Opens the Downloads root and waits until the navigation drawer is gone and Downloads is showing. */
+    private fun openDownloads() {
+        repeat(ATTEMPTS) {
+            if (!ui.hasObject(By.res(id("drawer_roots")))) {
+                if (inDownloads()) return
+                act(By.desc("Show roots")) { it.click() }
+                ui.wait(Until.hasObject(By.res(id("drawer_roots"))), 5_000)
+            }
+            val downloads = waitForStable(By.res("android:id/title").text("Downloads"))
+            if (downloads != null) {
+                retrying { ui.findObject(By.res("android:id/title").text("Downloads"))?.click() }
+            }
+            if (ui.wait(Until.gone(By.res(id("drawer_roots"))), 3_000) &&
+                ui.wait(Until.hasObject(By.res(id("dir_list"))), 5_000) &&
+                inDownloads()
+            ) {
+                return
+            }
+        }
+        error("Downloads didn't open")
+    }
+
+    private fun inDownloads(): Boolean {
+        if (ui.hasObject(By.res(id("drawer_roots")))) return false
+        return ui.findObject(By.res(id("toolbar")))?.hasObject(By.text("Downloads")) == true ||
+            ui.hasObject(By.res(id("header_title")).textContains("Downloads")) ||
+            ui.hasObject(By.res(id("breadcrumb_text")).text("Downloads"))
+    }
+
+    /** Waits for [selector] to appear and stop moving (e.g. while the roots drawer slides in). */
+    private fun waitForStable(selector: BySelector): UiObject2? {
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        var lastBounds: android.graphics.Rect? = null
+        while (SystemClock.uptimeMillis() < deadline) {
+            val found = ui.findObject(selector)
+            val bounds = try {
+                found?.visibleBounds
+            } catch (_: StaleObjectException) {
+                null
+            }
+            if (found != null && bounds != null && !bounds.isEmpty && bounds == lastBounds) return found
+            lastBounds = bounds
+            SystemClock.sleep(100)
+        }
+        return ui.findObject(selector)
+    }
+
+    /** The file named [name] in the list, scrolled clear of the toolbar and bottom edge. */
     private fun find(name: String): UiObject2 {
         val list = ui.findObject(By.res(id("dir_list")))
         var file = ui.findObject(By.text(name))
@@ -56,9 +102,16 @@ object Picker {
             SystemClock.sleep(150)
             file = ui.findObject(By.text(name)) ?: file
         }
-        // A name at the bottom edge may belong to a file mostly below it.
+        // dir_list runs behind the toolbar/action bar, and a name near either edge may be covered or clipped.
+        val topBar = (ui.findObject(By.res(id("action_mode_bar"))) ?: ui.findObject(By.res(id("toolbar"))))?.visibleBounds?.bottom
+            ?: list.visibleBounds.top
         if (file.visibleBounds.bottom > list.visibleBounds.bottom - EDGE) {
             list.scroll(Direction.DOWN, 0.3f)
+            SystemClock.sleep(150)
+            return ui.findObject(By.text(name)) ?: file
+        }
+        if (file.visibleBounds.top < topBar + EDGE) {
+            list.scroll(Direction.UP, 0.3f)
             SystemClock.sleep(150)
             return ui.findObject(By.text(name)) ?: file
         }

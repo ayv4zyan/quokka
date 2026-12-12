@@ -52,7 +52,7 @@ class SearchTest {
 
         val field = openSearch()
         assertTrue("The field isn't focused", field.isFocused)
-        assertTrue("The keyboard isn't up", waitFor { Device.keyboardShown().takeIf { it } } == true)
+        Device.keyboardUp()
         screenshot("search-open")
 
         field.text = "Clerval"
@@ -113,13 +113,16 @@ class SearchTest {
     fun aQueryWithoutAccentsFindsWordsWithThem() {
         val view = open(Books.FRANKENSTEIN, Books.FRANKENSTEIN_TITLE)
         Noting.showWithChrome(view, ReadingStream(view.book!!).position(READING))
-        openSearch().text = "saleve"
+        val field = openSearch()
+        Device.keyboardUp()
+        field.text = "saleve"
         assertEquals("4 matches", waitForCount("4 matches"))
         screenshot("search-accents")
         results().first().click()
         val landed = checkNotNull(waitFor { onMain { view.landedMatch } })
         assertTrue(ui.wait(Until.gone(By.res(TAG_SHEET)), 5_000))
         assertEquals("Salêve", text(view, landed))
+        Device.keyboardGone()
         ui.pressBack()
     }
 
@@ -127,11 +130,14 @@ class SearchTest {
     fun aQueryWithNothingToFindSaysSo() {
         val view = open(Books.FRANKENSTEIN, Books.FRANKENSTEIN_TITLE)
         Noting.showWithChrome(view, ReadingStream(view.book!!).position(READING))
-        openSearch().text = "quokka"
+        val field = openSearch()
+        Device.keyboardUp()
+        field.text = "quokka"
         assertEquals("“quokka” isn’t in this book.", waitForCount("“quokka” isn’t in this book."))
         assertTrue(results().isEmpty())
         screenshot("search-nothing")
         ui.pressBack()
+        Device.keyboardGone()
         ui.pressBack()
         assertTrue(ui.wait(Until.gone(By.res(TAG_SHEET)), 5_000))
     }
@@ -145,7 +151,9 @@ class SearchTest {
         Noting.showWithChrome(view, range.start.position(view).copy(offset = 0))
         assertTrue("Marked before searching", tint(view, Device.pixels(), range) < 0.1f)
 
-        openSearch().text = "Elizabeth"
+        val field = openSearch()
+        Device.keyboardUp()
+        field.text = "Elizabeth"
         waitForCount(null)
         SystemClock.sleep(500)
         screenshot("search-marks")
@@ -156,6 +164,7 @@ class SearchTest {
 
         // Closing the sheet takes the marks away.
         ui.pressBack()
+        Device.keyboardGone()
         if (ui.hasObject(By.res(TAG_SHEET))) ui.pressBack()
         assertTrue(ui.wait(Until.gone(By.res(TAG_SHEET)), 5_000))
         SystemClock.sleep(300)
@@ -168,7 +177,9 @@ class SearchTest {
         val ref = Noting.find(view.book!!) { style, label -> style is NoteRef && style.target.stream == Stream.NOTES && label == "1" }
         Noting.showWithChrome(view, ReadingStream(view.book!!).position(0))
         val before = settled(view)
-        openSearch().text = "Chattooga"
+        val field = openSearch()
+        Device.keyboardUp()
+        field.text = "Chattooga"
         waitForCount(null)
         val note = ui.wait(Until.findObject(By.text("Note")), 5_000)
         assertNotNull("No result is marked as a note", note)

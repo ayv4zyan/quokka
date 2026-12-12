@@ -519,6 +519,7 @@ class AcceptanceTest {
         val before = settled(view)
         ui.findObject(By.res(TAG_BAR)).findObject(By.desc("Search")).click()
         val field = checkNotNull(ui.wait(Until.findObject(By.res(TAG_FIELD)), 5_000)) { "The search sheet didn't open" }
+        Device.keyboardUp()
         field.text = "Clerval"
         // Every place the name appears, counted the reader's way: by reading the book's text.
         val stream = ReadingStream(view.book!!)

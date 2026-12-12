@@ -437,16 +437,44 @@ object Device {
      */
     const val CONVERTING_MS = 180_000L
 
-    /**
-     * Whether the keyboard is on screen, as the input method itself has it: shown, or its window not
-     * hidden yet. An app window's insets say it's gone as soon as it starts to go, while it still
-     * takes a back press meant for the app.
-     */
-    fun keyboardShown(): Boolean = shell("dumpsys input_method").let { "mInputShown=true" in it || "mWindowVisible=true" in it }
+    /** The InputMethod window's block from WindowManager, or null before any IME window exists. */
+    private fun imeWindow(): String? {
+        val lines = shell("dumpsys window windows").lines()
+        val start = lines.indexOfFirst { it.startsWith("  Window #") && " InputMethod}:" in it }
+        if (start < 0) return null
+        val end = ((start + 1) until lines.size).firstOrNull { lines[it].startsWith("  Window #") } ?: lines.size
+        return lines.subList(start, end).joinToString("\n")
+    }
 
-    /** Waits until the keyboard has gone, so a back press reaches the app. */
-    fun keyboardGone() {
-        waitFor { (!keyboardShown()).takeIf { it } }
+    /**
+     * Whether the keyboard window is visible or still hiding, read from WindowManager directly.
+     * Calling `dumpsys input_method` asks Gboard to dump its own state and stalls it for seconds.
+     */
+    fun keyboardShown(): Boolean {
+        val ime = imeWindow() ?: return false
+        return "mViewVisibility=0x0" in ime || "isVisible=true" in ime || "isOnScreen=true" in ime
+    }
+
+    /**
+     * Waits until the keyboard has actually drawn on screen. On a fresh emulator Gboard's first
+     * frame takes a few seconds; finishing that show before closing a search sheet stops a queued
+     * show from landing on the reader afterwards and eating its back press.
+     */
+    fun keyboardUp(timeoutMs: Long = 15_000) {
+        waitFor(timeoutMs) {
+            val ime = imeWindow() ?: return@waitFor null
+            ("isOnScreen=true" in ime && "isVisible=true" in ime && "mDrawState=HAS_DRAWN" in ime).takeIf { it }
+        }
+    }
+
+    /** Waits until the keyboard window and its insets are gone, so a back press reaches the app. */
+    fun keyboardGone(timeoutMs: Long = 15_000) {
+        waitFor(timeoutMs) {
+            val insetsGone = resumedActivity()?.let { activity ->
+                onMain { activity.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != true }
+            } ?: true
+            (insetsGone && !keyboardShown()).takeIf { it }
+        }
     }
 
     /** What [selector] finds on screen, top to bottom, looking again when a list redraws while it's read. */
