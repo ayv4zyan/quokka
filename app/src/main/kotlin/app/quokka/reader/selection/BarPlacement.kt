@@ -63,6 +63,36 @@ fun barTop(anchor: SelectionAnchor, height: Int, gap: Int, areaTop: Int, areaBot
 fun barLeft(x: Int, width: Int, areaLeft: Int, areaRight: Int): Int =
     (x - width / 2).coerceAtMost(areaRight - width).coerceAtLeast(areaLeft)
 
+/** A handle's touch pass-through box in the action bar's local pixels. */
+internal data class HandleNotch(val left: Float, val top: Float, val right: Float, val bottom: Float)
+
+/**
+ * The pass-through area cut in the action bar's touch layer for [spot], in the bar's pixels: wider
+ * and deeper than the visual handle bulb so a thumb press around the handle reaches it reliably,
+ * while never reaching past [handleTouch] (the handle's own touch target) or past [maxDepth] into
+ * the bar's icons below.
+ */
+internal fun handleNotch(
+    spot: HandleSpot,
+    barLeft: Int,
+    barTop: Int,
+    minWidth: Float,
+    belowExtra: Float,
+    handleTouch: Float,
+    maxDepth: Float,
+): HandleNotch {
+    val spotLeft = (spot.left - barLeft).toFloat()
+    val spotTop = (spot.top - barTop).toFloat()
+    val spotRight = (spot.right - barLeft).toFloat()
+    val spotBottom = (spot.bottom - barTop).toFloat()
+    val centerX = (spotLeft + spotRight) / 2f
+    val centerY = (spotTop + spotBottom) / 2f
+    val halfWidth = maxOf(spotRight - spotLeft, minOf(minWidth, handleTouch)) / 2f
+    val touchBottom = centerY + maxOf(spotBottom - spotTop, handleTouch) / 2f
+    val bottom = maxOf(spotBottom, minOf(spotBottom + belowExtra, touchBottom, maxDepth))
+    return HandleNotch(centerX - halfWidth, spotTop, centerX + halfWidth, bottom)
+}
+
 /**
  * How many of the actions, [widths] pixels wide in order, fit on a bar [available] pixels wide.
  * The ones that don't wait in the sheet behind the more button, [moreWidth] wide, which the bar

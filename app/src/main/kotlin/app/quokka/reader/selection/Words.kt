@@ -19,8 +19,8 @@ class Words(private val text: String, locale: Locale) {
      * [lineStart] to [lineEnd] and never crosses a space, so a press on an empty margin selects nothing.
      */
     fun at(offset: Int, lineStart: Int = 0, lineEnd: Int = text.length): Word? {
-        segment(offset)?.takeIf(::isWord)?.let { return it }
-        segment(offset - 1)?.takeIf(::isWord)?.let { return it }
+        if (offset < lineEnd) segment(offset)?.takeIf(::isWord)?.let { return it }
+        if (offset > lineStart) segment(offset - 1)?.takeIf(::isWord)?.let { return it }
         val before = nearest(offset, lineStart, lineEnd, forward = false)
         val after = nearest(offset, lineStart, lineEnd, forward = true)
         return when {

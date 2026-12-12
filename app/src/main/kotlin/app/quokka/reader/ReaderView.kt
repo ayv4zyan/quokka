@@ -303,7 +303,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
             }
 
             override fun onLongPress(e: MotionEvent) {
-                if (gestureStoppedFling || gestureScaled || dragging || pinching) return
+                if (gestureScaled || dragging || pinching) return
                 selection.selectWordAt(e.x, e.y, tapSlop)
             }
         },

@@ -145,4 +145,58 @@ class BarPlacementTest {
         assertEquals(SelectionAnchor(top = null, bottom = null, x = 540), anchor)
         assertEquals(100 + gap, barTop(anchor, height, gap, areaTop = 100, areaBottom = 2300))
     }
+
+    @Test
+    fun `a handle notch gives room around the bulb without reaching into the icons or past the handle touch target`() {
+        // 66 px (22 dp at 3x) handle centered vertically on the bar's top edge (y = 500).
+        val spot = HandleSpot(start = false, left = 300, top = 467, right = 366, bottom = 533, color = 0)
+        val notch = handleNotch(
+            spot = spot,
+            barLeft = 200,
+            barTop = 500,
+            minWidth = 132f, // 44 dp
+            belowExtra = 30f, // 10 dp
+            handleTouch = 144f, // 48 dp
+            maxDepth = 72f, // barHeight/2 (90) - 6dp (18)
+        )
+        // Center is at x = 133, y = 0 in bar pixels. Width grows from 66 to 132 (inside 144 handleTouch).
+        assertEquals(133f - 66f, notch.left)
+        assertEquals(133f + 66f, notch.right)
+        assertEquals(-33f, notch.top)
+        // Extends 30 px below the bulb's bottom (33 -> 63), strictly inside handleTouch (72) and maxDepth (72).
+        assertEquals(63f, notch.bottom)
+    }
+
+    @Test
+    fun `a handle notch stays inside the handle touch target and keeps room for icons below`() {
+        val spot = HandleSpot(start = false, left = 300, top = 467, right = 366, bottom = 533, color = 0)
+        val notch = handleNotch(
+            spot = spot,
+            barLeft = 200,
+            barTop = 500,
+            minWidth = 180f, // capped at handleTouch (144)
+            belowExtra = 60f, // capped at maxDepth (66)
+            handleTouch = 144f,
+            maxDepth = 66f,
+        )
+        assertEquals(133f - 72f, notch.left)
+        assertEquals(133f + 72f, notch.right)
+        assertEquals(66f, notch.bottom)
+    }
+
+    @Test
+    fun `a handle deeper inside the bar still keeps its whole bulb pass-through`() {
+        // Bar placed over the handle near the top of the screen: the bulb's bottom sits past maxDepth.
+        val spot = HandleSpot(start = true, left = 300, top = 540, right = 366, bottom = 606, color = 0)
+        val notch = handleNotch(
+            spot = spot,
+            barLeft = 200,
+            barTop = 500,
+            minWidth = 132f,
+            belowExtra = 30f,
+            handleTouch = 144f,
+            maxDepth = 72f,
+        )
+        assertEquals(106f, notch.bottom)
+    }
 }
