@@ -64,7 +64,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.fromHtml
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quokka.QuokkaApp
@@ -543,7 +548,10 @@ private fun Definition(query: String, lookup: Lookup?, first: FocusRequester, ex
                 Senses(entry, examples = true)
             }
             Text(
-                stringResource(R.string.dictionary_attribution),
+                AnnotatedString.fromHtml(
+                    stringResource(R.string.dictionary_credit),
+                    linkStyles = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)),
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 12.dp),
