@@ -1,5 +1,7 @@
 package app.quokka.style
 
+import android.graphics.Bitmap
+import android.util.LruCache
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -21,22 +23,27 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -128,10 +135,10 @@ fun SheetBackdropShadow(sheet: SheetState, modifier: Modifier = Modifier) {
                     }
                 }
                 .drawWithCache {
-                    val shadow = SheetShadowBrushes.of(
-                        width = size.width,
-                        cornerRadius = SheetCornerRadius.toPx(),
-                        spread = SHEET_SHADOW_SPREAD.toPx(),
+                    val shadow = SheetShadowTextures.of(
+                        cornerPx = SheetCornerRadius.toPx().roundToInt().coerceAtMost((size.width / 2f).roundToInt()),
+                        spreadPx = SHEET_SHADOW_SPREAD.toPx().roundToInt(),
+                        density = density,
                         dark = dark,
                     )
                     val drawSides = windowWidth > size.width + 1f
@@ -146,9 +153,9 @@ fun SheetBackdropShadow(sheet: SheetState, modifier: Modifier = Modifier) {
 /**
  * Soft upward shadow behind a [androidx.compose.material3.ModalBottomSheet]. Applied to the
  * sheet's modifier, which sits outside its drag-offset node, so the shadow tracks [sheet]'s offset
- * in the draw phase without recomposing. Uses cached GPU gradients instead of Compose's
- * `dropShadow` block modifier, which allocates full-sheet software bitmaps and blurs them on the
- * CPU whenever alpha changes.
+ * in the draw phase without recomposing. Uses tiny process-cached shadow textures instead of
+ * Compose's `dropShadow` block modifier, which allocates full-sheet software bitmaps and blurs
+ * them on the CPU whenever alpha changes.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -161,10 +168,10 @@ fun Modifier.modalSheetShadow(sheet: SheetState): Modifier {
         .preferredFrameRate(FrameRateCategory.High)
         .drawWithCache {
             val cornerPx = SheetCornerRadius.toPx()
-            val shadow = SheetShadowBrushes.of(
-                width = size.width,
-                cornerRadius = cornerPx,
-                spread = SHEET_SHADOW_SPREAD.toPx(),
+            val shadow = SheetShadowTextures.of(
+                cornerPx = cornerPx.roundToInt().coerceAtMost((size.width / 2f).roundToInt()),
+                spreadPx = SHEET_SHADOW_SPREAD.toPx().roundToInt(),
+                density = density,
                 dark = dark,
             )
             val drawSides = windowWidth > size.width + 1f
@@ -241,80 +248,99 @@ private fun DrawScope.drawSheetTopRim(color: Color, cornerRadius: Float, strokeW
 }
 
 /**
- * Pre-built GPU linear and radial gradient brushes for a bottom sheet's layered upward shadow,
- * cached per (width, density, theme) in `drawWithCache` so animation frames allocate nothing.
+ * Process-cached tiny shadow textures (one 1px strip + one rounded-corner tile, ~90 KB total)
+ * computed once analytically from [sheetShadowAlpha]. Drawn as plain textured quads so sheet
+ * animations allocate nothing, run no CPU blurs, and never compile multi-stop gradient shaders.
  */
-private class SheetShadowBrushes(
-    private val width: Float,
-    private val r: Float,
-    private val spread: Float,
-    private val top: Brush,
-    private val topLeft: Brush,
-    private val topRight: Brush,
-    private val left: Brush,
-    private val right: Brush,
+private class SheetShadowTextures(
+    private val cornerPx: Int,
+    private val spreadPx: Int,
+    private val topStrip: ImageBitmap,
+    private val leftStrip: ImageBitmap,
+    private val corner: ImageBitmap,
 ) {
     fun draw(scope: DrawScope, alpha: Float, sideHeight: Float, drawSides: Boolean) {
-        if (width <= 0f || spread <= 0f || alpha <= 0f) return
-        val straight = (width - 2f * r).coerceAtLeast(0f)
-        if (straight > 0f) {
-            scope.drawRect(
-                brush = top,
-                topLeft = Offset(r, -spread),
-                size = Size(straight, spread),
+        val width = scope.size.width.roundToInt()
+        if (width <= 0 || spreadPx <= 0 || alpha <= 0f) return
+        val r = cornerPx.coerceIn(0, width / 2)
+        val outer = r + spreadPx
+        val straight = (width - 2 * r).coerceAtLeast(0)
+        if (straight > 0) {
+            scope.drawImage(
+                image = topStrip,
+                dstOffset = IntOffset(r, -spreadPx),
+                dstSize = IntSize(straight, spreadPx),
                 alpha = alpha,
             )
         }
-        val cornerSize = Size(r + spread, r + spread)
-        scope.drawRect(
-            brush = topLeft,
-            topLeft = Offset(-spread, -spread),
-            size = cornerSize,
+        val cornerSize = IntSize(outer, outer)
+        scope.drawImage(
+            image = corner,
+            dstOffset = IntOffset(-spreadPx, -spreadPx),
+            dstSize = cornerSize,
             alpha = alpha,
         )
-        scope.drawRect(
-            brush = topRight,
-            topLeft = Offset(width - r, -spread),
-            size = cornerSize,
-            alpha = alpha,
-        )
-        if (drawSides && sideHeight > r) {
-            val sideSize = Size(spread, sideHeight - r)
-            scope.drawRect(brush = left, topLeft = Offset(-spread, r), size = sideSize, alpha = alpha)
-            scope.drawRect(brush = right, topLeft = Offset(width, r), size = sideSize, alpha = alpha)
+        scope.scale(scaleX = -1f, scaleY = 1f, pivot = Offset(width / 2f, 0f)) {
+            drawImage(
+                image = corner,
+                dstOffset = IntOffset(-spreadPx, -spreadPx),
+                dstSize = cornerSize,
+                alpha = alpha,
+            )
+        }
+        val sideH = (sideHeight.roundToInt() - r).coerceAtLeast(0)
+        if (drawSides && sideH > 0) {
+            val sideSize = IntSize(spreadPx, sideH)
+            scope.drawImage(image = leftStrip, dstOffset = IntOffset(-spreadPx, r), dstSize = sideSize, alpha = alpha)
+            scope.scale(scaleX = -1f, scaleY = 1f, pivot = Offset(width / 2f, 0f)) {
+                drawImage(image = leftStrip, dstOffset = IntOffset(-spreadPx, r), dstSize = sideSize, alpha = alpha)
+            }
         }
     }
 
+    private data class Key(val cornerPx: Int, val spreadPx: Int, val dark: Boolean)
+
     companion object {
-        fun of(width: Float, cornerRadius: Float, spread: Float, dark: Boolean): SheetShadowBrushes {
-            val r = cornerRadius.coerceIn(0f, (width / 2f).coerceAtLeast(0f))
-            val s = spread.coerceAtLeast(1f)
-            // Ascending stops from outer edge (-s, transparent) to sheet edge (0, edgeAlpha).
-            val toEdgeStops = SHEET_SHADOW_SAMPLES_DP.reversed().map { d ->
-                (1f - d / SHEET_SHADOW_SPREAD_DP) to Color.Black.copy(alpha = sheetShadowAlpha(d, dark))
-            }.toTypedArray()
-            // Descending stops from sheet edge (width, edgeAlpha) to outer edge (width + s, transparent).
-            val fromEdgeStops = SHEET_SHADOW_SAMPLES_DP.map { d ->
-                (d / SHEET_SHADOW_SPREAD_DP) to Color.Black.copy(alpha = sheetShadowAlpha(d, dark))
-            }.toTypedArray()
-            val outer = r + s
-            // TileMode.Clamp holds the first stop's color inside [0, r], keeping cornerStops at 4
-            // entries so Skia stays on its inline ALU dual-interval gradient shader (no LUT texture).
-            val cornerStops = SHEET_SHADOW_SAMPLES_DP.map { d ->
-                val stop = ((r + s * (d / SHEET_SHADOW_SPREAD_DP)) / outer).coerceIn(0f, 1f)
-                stop to Color.Black.copy(alpha = sheetShadowAlpha(d, dark))
-            }.toTypedArray()
-            return SheetShadowBrushes(
-                width = width,
-                r = r,
-                spread = s,
-                top = Brush.verticalGradient(colorStops = toEdgeStops, startY = -s, endY = 0f),
-                topLeft = Brush.radialGradient(colorStops = cornerStops, center = Offset(r, r), radius = outer),
-                topRight = Brush.radialGradient(colorStops = cornerStops, center = Offset(width - r, r), radius = outer),
-                left = Brush.horizontalGradient(colorStops = toEdgeStops, startX = -s, endX = 0f),
-                right = Brush.horizontalGradient(colorStops = fromEdgeStops, startX = width, endX = width + s),
-            )
+        private val cache = LruCache<Key, SheetShadowTextures>(4)
+
+        fun of(cornerPx: Int, spreadPx: Int, density: Float, dark: Boolean): SheetShadowTextures {
+            val r = cornerPx.coerceAtLeast(0)
+            val s = spreadPx.coerceAtLeast(1)
+            val key = Key(r, s, dark)
+            cache.get(key)?.let { return it }
+            val built = build(r, s, density.coerceAtLeast(0.5f), dark)
+            cache.put(key, built)
+            return built
         }
+
+        private fun build(r: Int, s: Int, density: Float, dark: Boolean): SheetShadowTextures {
+            val topPixels = IntArray(s) { y ->
+                val dDp = (s - y - 0.5f) / density
+                blackAlphaPixel(sheetShadowAlpha(dDp, dark))
+            }
+            val topStrip = Bitmap.createBitmap(topPixels, 1, s, Bitmap.Config.ARGB_8888).asImageBitmap()
+            val leftStrip = Bitmap.createBitmap(topPixels, s, 1, Bitmap.Config.ARGB_8888).asImageBitmap()
+
+            val outer = r + s
+            val cornerPixels = IntArray(outer * outer)
+            val center = outer.toFloat()
+            val rf = r.toFloat()
+            for (y in 0 until outer) {
+                val dy = center - (y + 0.5f)
+                val row = y * outer
+                for (x in 0 until outer) {
+                    val dx = center - (x + 0.5f)
+                    val dDp = (hypot(dx, dy) - rf).coerceAtLeast(0f) / density
+                    cornerPixels[row + x] = blackAlphaPixel(sheetShadowAlpha(dDp, dark))
+                }
+            }
+            val corner = Bitmap.createBitmap(cornerPixels, outer, outer, Bitmap.Config.ARGB_8888).asImageBitmap()
+            return SheetShadowTextures(r, s, topStrip, leftStrip, corner)
+        }
+
+        /** Premultiplied black pixel with [alpha] in 0..1: RGB are 0, so only the alpha byte is non-zero. */
+        private fun blackAlphaPixel(alpha: Float): Int =
+            (alpha.coerceIn(0f, 1f) * 255f).roundToInt() shl 24
     }
 }
 
@@ -355,7 +381,6 @@ private const val SHEET_CONTACT_OFFSET_DP = 1f
 private const val SHEET_SHADOW_SPREAD_DP = 30f
 private const val SHEET_SHADOW_TAPER_DP = 4f
 private val SHEET_SHADOW_SPREAD = SHEET_SHADOW_SPREAD_DP.dp
-private val SHEET_SHADOW_SAMPLES_DP = floatArrayOf(0f, 4f, 12f, SHEET_SHADOW_SPREAD_DP)
 private const val SKIA_BLUR_SIGMA_SCALE = 0.57735f
 private val SQRT2 = sqrt(2f)
 private const val SHEET_LIFT_LIGHT = 0.14f
