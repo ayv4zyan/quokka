@@ -40,6 +40,12 @@ class ChromeTest {
         settled(view)
         assertChrome(shown = false)
         val barHeight = statusBarHeight()
+        // If the fling stopped on a paragraph or chapter break, nudge forward until prose sits under the status bar.
+        repeat(8) {
+            if (Device.lineAcross(view, 0, barHeight)) return@repeat
+            Device.readOn(barHeight * 2)
+            settled(view)
+        }
         assertTrue("The top bar's space stayed blank after hiding", topBandInk(barHeight) > 0.01f)
         screenshot("chrome-hidden")
 

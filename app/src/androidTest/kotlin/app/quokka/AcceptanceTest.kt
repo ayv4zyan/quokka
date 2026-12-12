@@ -462,11 +462,18 @@ class AcceptanceTest {
         assertTrue("The navigation bar hid", insets.isVisible(WindowInsets.Type.navigationBars()))
         val statusBar = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
         val gestureBar = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
+        val line = (Device.px(onMain { view.textSizeSp }) * 1.5f).toInt()
+        val bottomBand = window.height() - max(gestureBar, 2 * line)
+        // If the fling stopped with a paragraph or chapter break at either edge, nudge forward onto prose.
+        repeat(8) {
+            if (Device.lineAcross(view, 0, statusBar) && Device.lineAcross(view, bottomBand, window.height())) return@repeat
+            Device.readOn(statusBar * 2)
+            settled(view)
+        }
         assertTrue("No text under the status bar", textBetween(view, 0, statusBar))
         assertTrue("No text drawn at the top edge", inkShare(Rect(0, 0, window.width(), statusBar)) > 0.01f)
         // Two lines' height up from the bottom edge, across the gesture handle, holds ink.
-        val line = (Device.px(onMain { view.textSizeSp }) * 1.5f).toInt()
-        assertTrue("No text at the bottom edge", inkShare(Rect(0, window.height() - max(gestureBar, 2 * line), window.width(), window.height())) > 0.01f)
+        assertTrue("No text at the bottom edge", inkShare(Rect(0, bottomBand, window.width(), window.height())) > 0.01f)
         shot("f12")
 
         // Looking back up brings them back.

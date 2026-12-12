@@ -193,6 +193,19 @@ object Device {
         )
     }
 
+    /** Whether a full line of prose has its midline between rows [top] and [bottom] across the middle third of the screen. */
+    fun lineAcross(view: ReaderView, top: Int, bottom: Int): Boolean = onMain {
+        val leftX = view.width / 3f
+        val rightX = view.width * 2 / 3f
+        (top until bottom step 8).any { y ->
+            val left = view.positionAt(leftX, y.toFloat()) ?: return@any false
+            val right = view.positionAt(rightX, y.toFloat()) ?: return@any false
+            if (left.chapter != right.chapter || left.block != right.block || right.offset - left.offset < 5) return@any false
+            val center = view.centerOf(left) ?: return@any false
+            center.y >= top && center.y < bottom
+        }
+    }
+
     /**
      * Time spent on each frame drawn while [action] runs: waiting before the UI thread got to it
      * (the main thread busy elsewhere, such as handling a touch), UI-thread work, and RenderThread
