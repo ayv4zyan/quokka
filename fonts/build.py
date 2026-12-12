@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Builds the reading typefaces Quokka bundles: pinned upstream fonts -> app/src/main/res/font/.
+"""Builds the reading typefaces Quokka bundles: pinned upstream fonts -> app/src/main/res/font/,
+and each family's license -> app/src/main/assets/licenses/ofl_<face>.txt.
 
     mise exec -- python3 fonts/build.py
 
@@ -12,6 +13,10 @@ differ in 0.02% of the page's pixels by more than 30% of their value.
 
 A face whose license reserves its name (Andika) is copied exactly as published, because the
 SIL Open Font License lets only the unmodified font keep a reserved name.
+
+The license wants its full text to travel with the fonts, so each family's OFL.txt, from the same
+commit and checked the same way, is copied byte for byte into the app's assets. Assets ship
+whether or not code reads them, unlike resources, so release shrinking never drops a license.
 
 It fails unless every face covers Latin and Cyrillic, Greek too when its source has it, and has
 small capitals for Latin and Cyrillic. The script needs fontTools; it installs the pinned
@@ -28,6 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "app/src/main/res/font"
+LICENSES = ROOT / "app/src/main/assets/licenses"
 CACHE = ROOT / "build/fonts-src"
 VENV = ROOT / "build/fonts-venv"
 FONTTOOLS = "fonttools==4.69.1"
@@ -38,13 +44,14 @@ COMMIT = "0e6dc32c88ce651753b8b22e253376c7576c01bf"
 STYLES = ("regular", "italic", "bold", "bold_italic")
 WEIGHTS = {"regular": 400, "italic": 400, "bold": 700, "bold_italic": 700}
 
-# Each face: its google/fonts directory, and either a variable "upright" and "italic" file with
-# the axes to pin besides weight, or one "static" file per style in STYLES order. Files map to
-# their SHA-256.
+# Each face: its google/fonts directory, its "license" file there, and either a variable
+# "upright" and "italic" file with the axes to pin besides weight, or one "static" file per style
+# in STYLES order. Files map to their SHA-256.
 FACES = {
     # A warm book serif, made for reading on screens (Google Play Books). The default.
     "literata": {
         "dir": "ofl/literata",
+        "license": ("OFL.txt", "8742963604cd89dc81437811a850018fc03b2bfad686d7422c8235967c87614e"),
         "upright": ("Literata[opsz,wght].ttf", "b41138c9373112f32abb589cc22e8674b06ed4048b0c513be922bdd26f274440"),
         "italic": ("Literata-Italic[opsz,wght].ttf", "d483dfaeba9cbf4ce71d32a52ee65df82f7e35b15fff8d1011cdb242d1fcd465"),
         # Literata's own named instances sit at 12 pt, its text size.
@@ -53,6 +60,7 @@ FACES = {
     # A clean humanist sans, drawn for small screens.
     "firasans": {
         "dir": "ofl/firasans",
+        "license": ("OFL.txt", "8f24842e9174beda18a556c2ae7d54f5dc444340c19a3a9ef77e23bca366adbd"),
         "static": [
             ("FiraSans-Regular.ttf", "c29556a2719bf613ef3d5e070e40d903a8965d9c081beca1375dc1e6e0f93c23"),
             ("FiraSans-Italic.ttf", "a4204f9a8029c1c55daa5385ac95936f74abea3e232770f1fb2862a19d1dfa13"),
@@ -63,6 +71,7 @@ FACES = {
     # Highly legible: letters that can't be mistaken for each other, made by SIL for new readers.
     "andika": {
         "dir": "ofl/andika",
+        "license": ("OFL.txt", "43ee152fcd7be0c6eb3468f3012e776cb75bf88f5dec548be0aa4619bf438f9e"),
         "static": [
             ("Andika-Regular.ttf", "202b96b1f174a4a43baefe885b40dacacb81786755efd08ed4b7704e79c45515"),
             ("Andika-Italic.ttf", "6a4a0dd26d28f577b51dd6afb5acf6fd91ab21694e25649c270a32179bb52a62"),
@@ -202,13 +211,16 @@ def build(face, spec):
 def main():
     ensure_fonttools()
     OUT.mkdir(parents=True, exist_ok=True)
-    # The directory holds exactly the faces above.
-    for stale in OUT.glob("*.ttf"):
+    LICENSES.mkdir(parents=True, exist_ok=True)
+    # The directories hold exactly the faces above and their licenses.
+    for stale in [*OUT.glob("*.ttf"), *LICENSES.glob("ofl_*.txt")]:
         stale.unlink()
     problems = []
     total = 0
     for face, spec in FACES.items():
         outputs = build(face, spec)
+        license = fetch(spec["dir"], spec["license"])
+        (LICENSES / f"ofl_{face}.txt").write_bytes(license.read_bytes())
         for target, source in outputs:
             problems += check(target, source)
         size = sum(target.stat().st_size for target, _ in outputs)
