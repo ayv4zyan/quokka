@@ -216,7 +216,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
                     onLibrary = onLibrary,
                 )
                 // Over the text, under the sheets.
-                ReaderChrome(chrome, onLibrary = onLibrary) {
+                ReaderChrome(chrome, page = Color(colors.page), onLibrary = onLibrary) {
                     SearchButton(onClick = {
                         view?.clearSelection()
                         search.open()

@@ -153,7 +153,7 @@ private fun ContinueReading(book: Shelved, onOpen: () -> Unit, onHold: () -> Uni
     Surface(
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, surfaceEdgeColor().copy(alpha = 0.55f)),
+        border = BorderStroke(1.dp, surfaceEdgeColor()),
         modifier = modifier.fillMaxWidth().clip(shape).combinedClickable(onClick = onOpen, onLongClick = onHold).testTag(TAG_CONTINUE),
     ) {
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
