@@ -97,17 +97,26 @@ class AcceptanceTest {
         assertTextShown(view)
         shot("f01")
 
-        // A messenger may label the file as any file. Android asks which app opens it, and Quokka,
-        // picked once, opens it by its .epub name, just the same.
+        // A messenger may label the file as any file. Quokka opens it by its .epub name, just the same.
         ui.pressHome()
         assertTrue(ui.wait(Until.gone(By.pkg(PACKAGE)), 5_000))
         openFromAnotherApp(Books.WASTELAND, type = "application/octet-stream")
-        // The first time it lists the apps; once Quokka was picked, it offers Quokka first.
-        assertTrue("Android didn't ask which app", ui.wait(Until.hasObject(By.textStartsWith("Open with")), 10_000))
-        if (!ui.hasObject(By.res("android:id/button_once").enabled(true))) {
-            checkNotNull(ui.wait(Until.findObject(By.text("Quokka")), 5_000)) { "Quokka isn't in \"Open with\"" }.click()
+        // Android asks which app opens it when another app takes any file too, as Google Play
+        // services may, depending on the phone; then Quokka, picked once, opens it.
+        val asked = waitFor {
+            when {
+                ui.hasObject(By.textStartsWith("Open with")) -> true
+                ui.hasObject(By.pkg(PACKAGE)) -> false
+                else -> null
+            }
         }
-        checkNotNull(ui.wait(Until.findObject(By.res("android:id/button_once").enabled(true)), 5_000)) { "No \"Just once\"" }.click()
+        if (asked) {
+            // The first time it lists the apps; once Quokka was picked, it offers Quokka first.
+            if (!ui.hasObject(By.res("android:id/button_once").enabled(true))) {
+                checkNotNull(ui.wait(Until.findObject(By.text("Quokka")), 5_000)) { "Quokka isn't in \"Open with\"" }.click()
+            }
+            checkNotNull(ui.wait(Until.findObject(By.res("android:id/button_once").enabled(true)), 5_000)) { "No \"Just once\"" }.click()
+        }
         val poem = reader(Books.WASTELAND_TITLE)
         assertTextShown(poem)
         shot("f01-messenger")
@@ -519,8 +528,7 @@ class AcceptanceTest {
         shot("f14")
 
         // A tap on a result goes there and marks it; back returns.
-        val result = ui.findObjects(By.res(TAG_RESULT)).minBy { it.visibleBounds.top }
-        result.click()
+        Device.onScreen(By.res(TAG_RESULT)).first().click()
         // The mark on the match lasts a moment, so it is read as the tap lands, before the sheet's slide away, which a slow device stretches.
         val landed = checkNotNull(waitFor { onMain { view.landedMatch } })
         assertTrue("The sheet stayed up", ui.wait(Until.gone(By.res(SEARCH_SHEET)), 5_000))
@@ -529,8 +537,8 @@ class AcceptanceTest {
         val top = checkNotNull(onMain { view.lineTopOf(stream.position(landed.start.index, landed.start.offset)) })
         assertTrue("The match isn't on screen: its line is at $top", top in Device.readingTop(view) until ui.displayHeight / 2)
         shot("f14-landed")
-        // Wait for the search sheet's keyboard to finish hiding so back reaches the reader, not the IME.
-        waitFor { onMain { view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != true }.takeIf { it } }
+        // The search sheet's keyboard finishes hiding first, so back reaches the reader, not the keyboard.
+        Device.keyboardGone()
         ui.pressBack()
         assertEquals(before, settled(view))
     }

@@ -23,7 +23,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Configurator
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -262,11 +264,23 @@ object Device {
 
     fun px(sp: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, instrumentation.targetContext.resources.displayMetrics)
 
-    /** A quick flick up the screen, which flings the book forward. */
+    /**
+     * A quick flick up the screen, which flings the book forward. Its touches carry their own times,
+     * a few milliseconds apart and already past, so the fling is as fast however late a busy device
+     * delivers them.
+     */
     fun flingForward() {
-        val x = ui.displayWidth / 2
-        ui.swipe(x, ui.displayHeight * 3 / 4, x, ui.displayHeight / 4, 8)
+        val x = ui.displayWidth / 2f
+        val from = ui.displayHeight * 3 / 4f
+        val to = ui.displayHeight / 4f
+        val steps = 8
+        val down = SystemClock.uptimeMillis() - steps * FLICK_STEP_MS
+        touch(down, MotionEvent.ACTION_DOWN, x, from, at = down)
+        for (step in 1..steps) touch(down, MotionEvent.ACTION_MOVE, x, from + (to - from) * step / steps, at = down + step * FLICK_STEP_MS)
+        touch(down, MotionEvent.ACTION_UP, x, to, at = down + steps * FLICK_STEP_MS)
     }
+
+    private const val FLICK_STEP_MS = 5L
 
     /** The view model of the activity on screen. */
     fun viewModel(): ReaderViewModel {
@@ -339,9 +353,9 @@ object Device {
         ui.swipe(x, y, x, y + pixels, 40)
     }
 
-    /** One finger's [action] at ([x], [y]), through the system's input pipeline, in the gesture that went down at [downTime]. */
-    fun touch(downTime: Long, action: Int, x: Float, y: Float) {
-        val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+    /** One finger's [action] at ([x], [y]) [at] a time, through the system's input pipeline, in the gesture that went down at [downTime]. */
+    fun touch(downTime: Long, action: Int, x: Float, y: Float, at: Long = SystemClock.uptimeMillis()) {
+        val event = MotionEvent.obtain(downTime, at, action, x, y, 0)
         event.source = InputDevice.SOURCE_TOUCHSCREEN
         check(instrumentation.uiAutomation.injectInputEvent(event, true)) { "The system refused a touch at ($x, $y)" }
         event.recycle()
@@ -393,6 +407,8 @@ object Device {
      */
     fun emptyLibrary() {
         val app = QuokkaApp.of(instrumentation.targetContext)
+        // A book still being added would arrive, or be explained over the screen, in the next test.
+        waitFor(CONVERTING_MS) { app.shelf.state.value.adding.isEmpty().takeIf { it } }
         closeReader()
         for (id in app.library.ids() + app.books.ids()) app.shelf.remove(id)
         val deadline = SystemClock.uptimeMillis() + 10_000
@@ -400,6 +416,37 @@ object Device {
             check(SystemClock.uptimeMillis() < deadline) { "The library never emptied" }
             SystemClock.sleep(50)
         }
+    }
+
+    /**
+     * How long adding a few books may take: they are converted one at a time, which takes the
+     * emulator in CI, drawing in software on two cores, about a minute for Frankenstein and Linear Algebra.
+     */
+    const val CONVERTING_MS = 180_000L
+
+    /**
+     * Whether the keyboard is on screen, as the input method itself has it: shown, or its window not
+     * hidden yet. An app window's insets say it's gone as soon as it starts to go, while it still
+     * takes a back press meant for the app.
+     */
+    fun keyboardShown(): Boolean = shell("dumpsys input_method").let { "mInputShown=true" in it || "mWindowVisible=true" in it }
+
+    /** Waits until the keyboard has gone, so a back press reaches the app. */
+    fun keyboardGone() {
+        waitFor { (!keyboardShown()).takeIf { it } }
+    }
+
+    /** What [selector] finds on screen, top to bottom, looking again when a list redraws while it's read. */
+    fun onScreen(selector: BySelector): List<UiObject2> {
+        repeat(5) { attempt ->
+            try {
+                return ui.findObjects(selector).sortedBy { it.visibleBounds.top }
+            } catch (e: StaleObjectException) {
+                if (attempt == 4) throw e
+                SystemClock.sleep(100)
+            }
+        }
+        error("unreachable")
     }
 
     /** Polls [value] until it isn't null, for up to [timeoutMs]. */

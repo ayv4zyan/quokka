@@ -4,11 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.SystemClock
 import android.util.Log
-import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import app.quokka.Device.onMain
@@ -54,7 +52,7 @@ class SearchTest {
 
         val field = openSearch()
         assertTrue("The field isn't focused", field.isFocused)
-        assertTrue("The keyboard isn't up", waitFor { keyboardShown().takeIf { it } } == true)
+        assertTrue("The keyboard isn't up", waitFor { Device.keyboardShown().takeIf { it } } == true)
         screenshot("search-open")
 
         field.text = "Clerval"
@@ -65,9 +63,9 @@ class SearchTest {
 
         // The keyboard's search key puts it away, to show more results.
         pressSearchKey()
-        val hid = waitFor(3_000, pollMs = 200) { (!keyboardShown()).takeIf { it } } == true || run {
+        val hid = waitFor(3_000, pollMs = 200) { (!Device.keyboardShown()).takeIf { it } } == true || run {
             pressSearchKey()
-            waitFor(7_000, pollMs = 200) { (!keyboardShown()).takeIf { it } } == true
+            waitFor(7_000, pollMs = 200) { (!Device.keyboardShown()).takeIf { it } } == true
         }
         assertTrue("The keyboard stayed up", hid)
         SystemClock.sleep(500)
@@ -95,7 +93,7 @@ class SearchTest {
         assertEquals("Clerval", again.text)
         assertEquals("${expected.size} matches", waitForCount("${expected.size} matches"))
         SystemClock.sleep(500)
-        assertFalse("The keyboard came up over the results", keyboardShown())
+        assertFalse("The keyboard came up over the results", Device.keyboardShown())
         screenshot("search-reopened")
         // The match gone to shows above the sheet, marked with the others on screen.
         val landedAt = checkNotNull(onMain { view.centerOf(landed.start.position(view)) }).y
@@ -197,7 +195,7 @@ class SearchTest {
         screenshot("search-note")
 
         // The search sheet's keyboard finishes hiding first, so back reaches the note, not the keyboard.
-        waitFor { onMain { view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != true }.takeIf { it } }
+        Device.keyboardGone()
         ui.pressBack()
         Noting.sheetGone()
         ui.pressBack()
@@ -260,17 +258,7 @@ class SearchTest {
     private fun sheetTop(): Float = ui.findObject(By.res(TAG_FIELD)).visibleBounds.top - Device.px(48f)
 
     /** The results on the sheet, top to bottom. */
-    private fun results(): List<UiObject2> {
-        repeat(5) { attempt ->
-            try {
-                return ui.findObjects(By.res(TAG_RESULT)).sortedBy { it.visibleBounds.top }
-            } catch (e: StaleObjectException) {
-                if (attempt == 4) throw e
-                SystemClock.sleep(100)
-            }
-        }
-        error("unreachable")
-    }
+    private fun results(): List<UiObject2> = Device.onScreen(By.res(TAG_RESULT))
 
     /**
      * The keyboard's search key, as it reaches the field: an editor action, not a key press, which
@@ -289,8 +277,6 @@ class SearchTest {
         }
         error("No search field on screen")
     }
-
-    private fun keyboardShown() =Device.shell("dumpsys input_method").contains("mInputShown=true")
 
     private fun Match.inStream(): TextRange {
         val index = (place as Place.Text).index
