@@ -35,9 +35,10 @@ import kotlin.math.roundToInt
 
 /**
  * Part of a block's text as laid out: [layout], drawn at ([x], [y]) in the block, shows the
- * block's plain text from [start] on. [justified] when its lines are stretched to the column.
+ * block's plain text from [start] on. When its lines are stretched to the column, [justified]
+ * draws and measures them, and [layout] says only where each line is.
  */
-class TextPiece(val layout: Layout, val x: Float, val y: Int, val start: Int, val justified: Boolean) {
+class TextPiece(val layout: Layout, val x: Float, val y: Int, val start: Int, val justified: JustifiedLines?) {
     val end get() = start + layout.text.length
 }
 
@@ -110,7 +111,7 @@ private class TextBlock(
     private val markerPaint: Paint,
     private val typography: Typography,
     private val selectable: Boolean,
-    private val justified: Boolean,
+    private val justified: JustifiedLines?,
     private val heading: Boolean,
 ) : BlockLayout() {
     private val piece = TextPiece(layout, left, textTop, 0, justified)
@@ -126,7 +127,7 @@ private class TextBlock(
         val bottom = top + textTop + layout.height
         for (i in ruleX.indices) canvas.drawRect(ruleX[i], top + ruleTop[i], ruleX[i] + typography.ruleWidth, bottom, typography.rulePaint)
         if (marker != null) canvas.drawText(marker, markerX, top + textTop + layout.getLineBaseline(0), markerPaint)
-        canvas.withTranslation(left, top + textTop) { layout.draw(this) }
+        canvas.withTranslation(left, top + textTop) { justified?.draw(this, layout) ?: layout.draw(this) }
     }
 
     override fun tap(x: Float, y: Int, slop: Int): Tap? =
@@ -220,7 +221,7 @@ private class TableBlock(
     override val height: Int,
     private val typography: Typography,
 ) : BlockLayout() {
-    override val pieces = List(cells.size) { TextPiece(cells[it], cellX[it], cellY[it], cellStart[it], justified = false) }
+    override val pieces = List(cells.size) { TextPiece(cells[it], cellX[it], cellY[it], cellStart[it], justified = null) }
     override val lineCount get() = rowStart.size
     override fun lineTop(line: Int) = rowY[line]
     override fun lineBottom(line: Int) = rowY[line + 1]
@@ -246,8 +247,8 @@ private class TableBlock(
         for (i in cells.indices) {
             val cell = cells[i]
             if (x < cellX[i] - slop || x > cellX[i] + cell.width + slop || y < cellY[i] - slop || y > cellY[i] + cell.height + slop) continue
-            linkAt(cell, justified = false, x - cellX[i], y - cellY[i], slop)?.let { return it }
-            pictureAt(cell, justified = false, x - cellX[i], y - cellY[i], slop)?.let { return it.offsetBy(cellX[i], cellY[i]) }
+            linkAt(cell, justified = null, x - cellX[i], y - cellY[i], slop)?.let { return it }
+            pictureAt(cell, justified = null, x - cellX[i], y - cellY[i], slop)?.let { return it.offsetBy(cellX[i], cellY[i]) }
         }
         val table = squeezed ?: return null
         if (x < left || x > right || y < rowY.first() || y > rowY.last()) return null
@@ -308,7 +309,7 @@ private class FittedTable(
 }
 
 /** The link nearest to ([x], [y]) in [layout], within [slop] pixels. */
-private fun linkAt(layout: Layout, justified: Boolean, x: Float, y: Int, slop: Int): Tap? {
+private fun linkAt(layout: Layout, justified: JustifiedLines?, x: Float, y: Int, slop: Int): Tap? {
     if (y < -slop || y > layout.height + slop) return null
     val text = layout.text as? Spanned ?: return null
     val line = layout.getLineForVertical(y.coerceIn(0, layout.height - 1))
@@ -334,7 +335,7 @@ private fun linkAt(layout: Layout, justified: Boolean, x: Float, y: Int, slop: I
 }
 
 /** The inline picture at ([x], [y]) in [layout], within [slop] pixels, with its bounds in the layout. */
-private fun pictureAt(layout: Layout, justified: Boolean, x: Float, y: Int, slop: Int): Tap.Picture? {
+private fun pictureAt(layout: Layout, justified: JustifiedLines?, x: Float, y: Int, slop: Int): Tap.Picture? {
     if (y < -slop || y > layout.height + slop) return null
     val text = layout.text as? Spanned ?: return null
     val line = layout.getLineForVertical(y.coerceIn(0, layout.height - 1))
@@ -474,6 +475,7 @@ class BlockFactory(
             .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
             .setBreakStrategy(if (style == Style.CODE) LineBreaker.BREAK_STRATEGY_SIMPLE else LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
             .setHyphenationFrequency(hyphenation)
+            // Android breaks justified text into lines; Quokka sets each line, which this layout doesn't draw.
             .setJustificationMode(
                 if (justified) LineBreaker.JUSTIFICATION_MODE_INTER_WORD else LineBreaker.JUSTIFICATION_MODE_NONE,
             )
@@ -505,7 +507,7 @@ class BlockFactory(
             markerPaint = typography.marker,
             typography = typography,
             selectable = passage.block(index).isSelectable(),
-            justified = justified,
+            justified = if (justified) justify(layout, paint) else null,
             heading = style == Style.HEADING,
         )
     }

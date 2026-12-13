@@ -120,7 +120,7 @@ class FinishCard(private val view: View, title: String, colors: Typography.Color
         /** The message, then the button; the quokka is decoration. */
         val readables: List<Readable>
             get() {
-                val piece = TextPiece(text, textLeft.toFloat(), messageTop, 0, justified = false)
+                val piece = TextPiece(text, textLeft.toFloat(), messageTop, 0, justified = null)
                 return listOf(
                     Readable.Text(piece.bounds(), piece, selectable = false),
                     Readable.Button(buttonBounds, label, Tap.Library(buttonWidth / 2f, buttonHeight / 2f)),
