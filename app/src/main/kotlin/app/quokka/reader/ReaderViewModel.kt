@@ -9,15 +9,19 @@ import app.quokka.QuokkaApp
 import app.quokka.engine.epub.EpubException
 import app.quokka.engine.position.Locator
 import app.quokka.library.CantOpen
+import app.quokka.library.EXTRA_BOOK_ID
 import app.quokka.library.OpenBook
 import app.quokka.library.Problem
 import app.quokka.library.Shelf
+import app.quokka.library.shortcutBookId
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.FileNotFoundException
 import java.io.IOException
+import java.nio.file.NoSuchFileException
 
 sealed interface Screen {
     /** Loading the last book; the system splash stays up meanwhile. */
@@ -63,13 +67,33 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
      * launcher open the book read last, unless a book is open already.
      */
     fun start(intent: Intent?) {
+        val id = intent?.let { shortcutBookId(it.action, it.flags) { it.getStringExtra(EXTRA_BOOK_ID) } }
         val uri = intent?.let(::bookIn)
         when {
+            id != null -> openShortcut(id)
             uri != null -> open(uri, intent.type)
             !started -> openLast()
             intent?.action == Intent.ACTION_MAIN && state.value == Screen.Library -> openLast()
         }
         started = true
+    }
+
+    /** A shortcut can outlive its book. Leave the reader where they are if it has been removed. */
+    private fun openShortcut(id: String) = load {
+        val current = state.value as? Screen.Reading
+        if (current?.book?.id == id) return@load current
+        val fallback = current ?: Screen.Library
+        val book = app.shelf.state.value.books?.firstOrNull { it.id == id }
+        if (book == null || id !in app.library || !app.books.exists(id)) return@load fallback
+        attempt(book.title, current) {
+            try {
+                reading(id)
+            } catch (e: EpubException.NotAnEpub) {
+                if (e.cause is FileNotFoundException || e.cause is NoSuchFileException) fallback else throw e
+            } catch (e: IOException) {
+                if (id !in app.library || !app.books.exists(id)) fallback else throw e
+            }
+        }
     }
 
     /** Opens the book read last at the reader's place; the library when there is none, or when they finished it. */
@@ -79,7 +103,10 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Opens book [id] from the library, at the reader's place in it. */
-    fun open(id: String, title: String) = load { attempt(title, null) { reading(id) } }
+    fun open(id: String, title: String) = load {
+        val current = state.value as? Screen.Reading
+        if (current?.book?.id == id) current else attempt(title, current) { reading(id) }
+    }
 
     /** Puts the open book away and shows the library. The reader view saves its place as it goes. */
     fun close() {
@@ -129,7 +156,9 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
      */
     private fun reading(id: String): Screen.Reading {
         val book = try {
-            app.books.open(id) { state.value = Screen.Opening }
+            app.books.open(id) {
+                if (state.value !is Screen.Reading) state.value = Screen.Opening
+            }
         } catch (e: EpubException) {
             app.shelf.forget(id)
             app.shelf.refresh()
@@ -139,6 +168,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         app.library.opened(id)
         app.shelf.refresh()
         resumeAt = app.library.position(id)
+        app.shortcuts.reportUsed(id)
         return Screen.Reading(book)
     }
 
@@ -178,8 +208,10 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun show(next: Screen) {
         val previous = (state.value as? Screen.Reading)?.book
+        val book = (next as? Screen.Reading)?.book
+        if (previous?.id != book?.id) closeHighlights()
         state.value = next
-        if (previous != null && previous !== (next as? Screen.Reading)?.book) previous.close()
+        if (previous != null && previous !== book) previous.close()
     }
 
     override fun onCleared() {

@@ -190,7 +190,7 @@ private val COVER_COLORS = listOf(
 )
 
 /** The cream of the quokka's paper, for type on a cover. */
-private val PAPER = Color(0xFFFFFAF2)
+internal val PAPER = Color(0xFFFFFAF2)
 
 private const val COVER_ASPECT = 2f / 3f
 private const val NARROWEST_COVER = 0.5f

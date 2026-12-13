@@ -195,7 +195,7 @@ jobs:
       matrix:
         include:
           - name: library
-            args: --classes LibraryStoreTest,LibraryTest
+            args: --classes LibraryStoreTest,LibraryTest,BookShortcutsDeviceTest
           - name: reader-chrome
             args: --classes ReaderTest,ChromeTest
           - name: notes-pictures

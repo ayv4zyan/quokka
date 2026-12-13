@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.UiModeManager
 import android.content.Context
 import app.quokka.dictionary.Dictionary
+import app.quokka.library.BookShortcuts
 import app.quokka.library.Books
 import app.quokka.library.Highlights
 import app.quokka.library.Library
@@ -27,6 +28,7 @@ class QuokkaApp : Application() {
         CoroutineScope(Dispatchers.Default).launch {
             style.reconcile(night)
             fonts.of(style.face.value)
+            shortcuts
         }
     }
 
@@ -34,6 +36,7 @@ class QuokkaApp : Application() {
     val library by lazy { Library(this) }
     val highlights by lazy { Highlights(library) }
     val shelf by lazy { Shelf(books, library, highlights, contentResolver, diskScope) }
+    val shortcuts by lazy { BookShortcuts(this, ::shelf) }
 
     /** The offline English dictionary, read in place from its uncompressed asset. Any thread may use it. */
     val dictionary: Dictionary by lazy {
