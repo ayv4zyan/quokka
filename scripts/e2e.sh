@@ -309,6 +309,7 @@ if [[ $run_suites -eq 1 ]]; then
   batch_classes=(
     app.quokka.LibraryStoreTest
     app.quokka.LibraryTest
+    app.quokka.BookShortcutsDeviceTest
     app.quokka.ReaderTest
     app.quokka.ChromeTest
     app.quokka.SelectionTest
