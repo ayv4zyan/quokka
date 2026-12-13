@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -77,6 +77,8 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.quokka.R
 import app.quokka.readingTime
@@ -108,6 +110,8 @@ fun ReaderChrome(
     // How far it is in is read only while drawing, so sliding it never composes it again.
     val onScreen by remember(state) { derivedStateOf { state.revealed > 0f } }
     val scrubbing = state.scrubbing >= 0
+    // The bar grows with the system's text size, and the scrubber's track ends above it.
+    var barHeight by remember { mutableStateOf(BAR_HEIGHT) }
     // Tags double as resource ids, so UI Automator finds the chrome the way it finds views.
     Box(modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
         if (onScreen) {
@@ -117,7 +121,7 @@ fun ReaderChrome(
                     .onSizeChanged { state.barMeasured(it.height) }
                     .graphicsLayer { translationY = ((1f - state.revealed) + state.backProgress * BACK_SHIFT) * size.height },
             ) {
-                BottomBar(state, page, fonts, onLibrary, onContents, actions)
+                BottomBar(state, page, fonts, onLibrary, onContents, { barHeight = it }, actions)
             }
         }
         if (onScreen || scrubbing) {
@@ -131,7 +135,7 @@ fun ReaderChrome(
                         alpha = revealed * (1f - state.backProgress * BACK_FADE)
                     },
             ) {
-                Scrubber(state, fonts)
+                Scrubber(state, fonts, barHeight)
             }
         }
     }
@@ -139,8 +143,17 @@ fun ReaderChrome(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BottomBar(state: ChromeState, page: Color, fonts: FaceFonts, onLibrary: () -> Unit, onContents: (() -> Unit)?, actions: @Composable RowScope.() -> Unit) {
+private fun BottomBar(
+    state: ChromeState,
+    page: Color,
+    fonts: FaceFonts,
+    onLibrary: () -> Unit,
+    onContents: (() -> Unit)?,
+    onHeight: (Dp) -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+) {
     val bar = page.copy(alpha = BAR_ALPHA)
+    val density = LocalDensity.current
     Column(Modifier.fillMaxWidth()) {
         // The text dissolves into the bar instead of meeting an edge.
         Box(Modifier.fillMaxWidth().height(BAR_FADE).background(Brush.verticalGradient(listOf(bar.copy(alpha = 0f), bar))))
@@ -154,7 +167,9 @@ private fun BottomBar(state: ChromeState, page: Color, fonts: FaceFonts, onLibra
                 Modifier
                     .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
                     .fillMaxWidth()
-                    .height(BAR_HEIGHT)
+                    // As tall as a large system text size needs for the title and the time left, never shorter than a bar.
+                    .heightIn(min = BAR_HEIGHT)
+                    .onSizeChanged { with(density) { onHeight(it.height.toDp()) } }
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -166,10 +181,10 @@ private fun BottomBar(state: ChromeState, page: Color, fonts: FaceFonts, onLibra
                 Column(
                     Modifier
                         .weight(1f)
-                        .fillMaxHeight()
                         .padding(vertical = TITLE_GAP)
                         .clip(RoundedCornerShape(TITLE_CORNER))
                         .then(if (onContents == null) Modifier else Modifier.clickable(onClickLabel = contentsLabel, role = Role.Button, onClick = onContents))
+                        .heightIn(min = BAR_HEIGHT - TITLE_GAP * 2)
                         .padding(horizontal = 8.dp)
                         .semantics { isTraversalGroup = true },
                     verticalArrangement = Arrangement.Center,
@@ -185,7 +200,9 @@ private fun BottomBar(state: ChromeState, page: Color, fonts: FaceFonts, onLibra
                         if (state.finished) stringResource(R.string.book_finished) else timeLeft(state.minutesLeft, wholeBook = state.sections.size == 1),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        // At a large system text size the time left takes a second line rather than losing its last words.
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag(TAG_TIME_LEFT),
                     )
                 }
@@ -208,7 +225,7 @@ private fun timeLeft(minutes: Int, wholeBook: Boolean): String =
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Scrubber(state: ChromeState, fonts: FaceFonts) {
+private fun Scrubber(state: ChromeState, fonts: FaceFonts, barHeight: Dp) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val dragging = state.scrubbing >= 0
@@ -228,7 +245,7 @@ private fun Scrubber(state: ChromeState, fonts: FaceFonts) {
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout))
             .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-            .padding(top = TRACK_GAP, bottom = BAR_HEIGHT + TRACK_GAP)
+            .padding(top = TRACK_GAP, bottom = barHeight + TRACK_GAP)
             .onGloballyPositioned { track = it }
             .drawWithCache {
                 // Under the handle, on the line its center travels, so a handle snapped to a mark sits centered on it.
