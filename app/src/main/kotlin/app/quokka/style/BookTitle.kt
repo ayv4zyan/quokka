@@ -54,4 +54,5 @@ fun BookTitle(
  */
 fun inCapitals(title: String): Boolean = title.any(Char::isLetter) && title.none { it.isLetter() && !it.isUpperCase() }
 
-private const val SMALL_CAPS = "'smcp'"
+/** Small capitals from the font, with the old-style figures that sit among them as lining figures don't. */
+private const val SMALL_CAPS = "'smcp', 'onum'"

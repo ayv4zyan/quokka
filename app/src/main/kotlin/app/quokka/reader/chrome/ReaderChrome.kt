@@ -66,14 +66,17 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import app.quokka.R
 import app.quokka.readingTime
@@ -128,7 +131,7 @@ fun ReaderChrome(
                         alpha = revealed * (1f - state.backProgress * BACK_FADE)
                     },
             ) {
-                Scrubber(state)
+                Scrubber(state, fonts)
             }
         }
     }
@@ -205,7 +208,7 @@ private fun timeLeft(minutes: Int, wholeBook: Boolean): String =
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Scrubber(state: ChromeState) {
+private fun Scrubber(state: ChromeState, fonts: FaceFonts) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val dragging = state.scrubbing >= 0
@@ -263,22 +266,26 @@ private fun Scrubber(state: ChromeState) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AnimatedVisibility(dragging, enter = fadeIn(tween(BUBBLE_MS)) + scaleIn(initialScale = 0.85f), exit = fadeOut(tween(BUBBLE_MS)) + scaleOut(targetScale = 0.85f)) {
-                // Keeps the last title while it fades out.
-                val title = remember { mutableStateOf("") }
-                if (dragging) title.value = state.sections[state.scrubbing].label
-                Box(
+                // Keeps the last section while it fades out.
+                val shown = remember { mutableStateOf(state.sections[state.section]) }
+                if (dragging) shown.value = state.sections[state.scrubbing]
+                val section = shown.value
+                val color = MaterialTheme.colorScheme.onPrimaryContainer
+                // The part above the chapter, so War and Peace's seventeen chapters I are never in doubt; TalkBack hears both.
+                Column(
                     Modifier
                         .widthIn(max = BUBBLE_WIDTH)
-                        .floatingPillSurface(RoundedCornerShape(percent = 50), MaterialTheme.colorScheme.primaryContainer),
+                        .floatingPillSurface(RoundedCornerShape(BUBBLE_CORNER), MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                        .clearAndSetSemantics {
+                            text = AnnotatedString(section.label)
+                            testTag = TAG_BUBBLE
+                        },
                 ) {
-                    Text(
-                        title.value,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag(TAG_BUBBLE),
-                    )
+                    section.parent?.let { part ->
+                        BookTitle(part, fonts, style = MaterialTheme.typography.labelMedium, color = color.copy(alpha = PART_ALPHA))
+                    }
+                    BookTitle(section.title, fonts, style = MaterialTheme.typography.titleMedium, color = color, maxLines = 2)
                 }
             }
             Box(
@@ -361,6 +368,12 @@ private val HANDLE_HEIGHT = 44.dp
 /** The handle sits in the page margin, clear of the text. */
 private val HANDLE_INSET = 6.dp
 private val BUBBLE_WIDTH = 280.dp
+
+/** A bubble of one line is a pill; with the part above the chapter, its corners stay as round. */
+private val BUBBLE_CORNER = 24.dp
+
+/** The part in the bubble is quieter than the chapter under it. */
+private const val PART_ALPHA = 0.72f
 
 /**
  * A section's mark on the track: a short dash, narrower than the handle that covers it, and a longer
