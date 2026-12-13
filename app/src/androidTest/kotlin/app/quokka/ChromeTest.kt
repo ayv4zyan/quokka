@@ -206,12 +206,12 @@ class ChromeTest {
         ui.findObject(By.res(TAG_TITLE)).click()
         assertNotNull("No contents sheet", ui.wait(Until.findObject(By.res(TAG_CONTENTS_SHEET)), 5_000))
 
-        // The reader's chapter is in view, marked, with its reading time. Compose tells accessibility
-        // a selected entry outside tabs is checked, and TalkBack says "Selected".
+        // The reader's chapter is in view, marked, with the time left in it. Compose tells
+        // accessibility a selected entry outside tabs is checked, and TalkBack says "Selected".
         val current = ui.wait(Until.findObject(By.res(TAG_CONTENTS_ENTRY).checked(true)), 5_000)
         assertNotNull("No entry is marked as the reader's", current)
         assertNotNull("The marked entry isn't Chapter 7", current.findObject(By.text("Chapter 7")))
-        assertNotNull("No reading time", current.findObject(By.textEndsWith(" min")))
+        assertNotNull("No time left", current.findObject(By.textEndsWith(" min left")))
         assertEquals(1, ui.findObjects(By.res(TAG_CONTENTS_ENTRY).checked(true)).size)
         screenshot("contents-sheet")
 
