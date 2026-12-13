@@ -14,17 +14,28 @@ settles how they fit together on screen.
 - **Bottom bar, in the thumb zone:**
   - Left: back to the library.
   - Middle: the chapter title and "N min left in chapter". Reading time comes from word
-    counts at a fixed reading speed, never pages.
+    counts at a fixed reading speed, never pages. Book titles are set in the reader's typeface,
+    titles in capitals in small capitals. Tapping it opens the contents sheet, set like a
+    printed contents page: the time left in the book, then the book's parts as headings over
+    their chapters, each entry with its reading time, the reader's own in a pill with the time
+    left in it and in view, the entries already read quieter.
   - Right: one icon button per feature. Each unit adds its own button when its feature
     exists, in this order: search, highlights, typography ("Aa"). No overflow menu.
 - **Scrubber:** a thin handle on the right edge, visible with the chrome, draggable at
-  any time. While dragging, a bubble shows the chapter title, and the text follows live.
-  This is the table of contents; there is no separate contents screen.
+  any time. While dragging, a bubble shows the part and the chapter title, the text follows
+  live, and marks on the track show where the parts start, longer, and the chapters there is
+  room for between them. Near a chapter's start, the handle snaps to it and the text to the
+  chapter's first line. The scrubber and the chapter title in the bar are the table of
+  contents; there is no contents screen or button.
 - **Re-entry mark:** when a book is opened, the line where reading stopped gets a gentle
   accent mark in the margin that fades out after the reader scrolls past it.
 - **Sheets:** every secondary surface is a Material 3 bottom sheet that follows the
-  finger. That covers the selection sheet, notes, search, highlights and typography.
-  There are no dialogs, and the back gesture closes the sheet first.
+  finger. That covers the selection sheet, notes, search, highlights, contents and typography.
+  There are no dialogs, and the back gesture closes the sheet first. The sheets that list places
+  in the book (contents, search, highlights) start their title and rows 28 dp from the sheet's
+  edge, set every title the book wrote in the reader's typeface through `BookTitle`, and title a
+  group of rows with one heading that stays at the top while the rows pass under it
+  (`style/ListSheet.kt`).
 - **Taps on text:**
   - A link jumps, and back returns.
   - A note reference opens the note in a sheet.

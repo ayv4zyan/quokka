@@ -588,7 +588,7 @@ class AcceptanceTest {
         showChrome()
         ui.findObject(By.res(TAG_BAR)).findObject(By.desc("Highlights")).click()
         val item = checkNotNull(ui.wait(Until.findObject(By.textContains(text.take(24))), 5_000)) { "The highlight isn't listed" }
-        val chapterTitle = view.book!!.chapters[start.chapter].title!!
+        val chapterTitle = sectionTitle(view, start)
         assertTrue("No chapter title", item.text.contains(chapterTitle) || ui.findObject(By.text(chapterTitle)) != null)
         SystemClock.sleep(500)
         shot("f15")

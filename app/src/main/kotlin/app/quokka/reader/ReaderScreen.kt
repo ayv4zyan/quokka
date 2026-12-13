@@ -49,12 +49,14 @@ import app.quokka.QuokkaApp
 import app.quokka.R
 import app.quokka.engine.position.Excerpt
 import app.quokka.engine.position.Position
+import app.quokka.engine.text.TextStats
 import app.quokka.library.OpenBook
 import app.quokka.reader.access.touchExplorationEnabled
 import app.quokka.reader.chrome.ChromeState
 import app.quokka.reader.chrome.Progress
 import app.quokka.reader.chrome.ReaderChrome
 import app.quokka.reader.chrome.StatusBarMotion
+import app.quokka.reader.contents.ContentsSheet
 import app.quokka.reader.highlights.BookHighlights
 import app.quokka.reader.highlights.HighlightsButton
 import app.quokka.reader.highlights.HighlightsSheet
@@ -113,6 +115,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     val placed by highlights.placed.collectAsState()
     val search = remember(book) { SearchState(book.stream) { book.search } }
     var styleOpen by rememberSaveable { mutableStateOf(false) }
+    var contentsOpen by rememberSaveable { mutableStateOf(false) }
 
     val exploring = touchExplorationEnabled()
     LaunchedEffect(exploring) { chrome.pinned = exploring }
@@ -216,7 +219,21 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
                     onLibrary = onLibrary,
                 )
                 // Over the text, under the sheets.
-                ReaderChrome(chrome, page = Color(colors.page), onLibrary = onLibrary) {
+                ReaderChrome(
+                    chrome,
+                    page = Color(colors.page),
+                    fonts = fonts,
+                    onLibrary = onLibrary,
+                    // A list of one entry would only name the section the bar already names.
+                    onContents = if (book.contents.outline.size < 2) {
+                        null
+                    } else {
+                        {
+                            view?.clearSelection()
+                            contentsOpen = true
+                        }
+                    },
+                ) {
                     SearchButton(onClick = {
                         view?.clearSelection()
                         search.open()
@@ -235,8 +252,22 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
 
     if (styleOpen) StyleSheet(app.style, onDismiss = { styleOpen = false })
 
+    if (contentsOpen) {
+        ContentsSheet(
+            outline = book.contents.outline,
+            current = book.contents.entryOf(chrome.section),
+            fonts = fonts,
+            minutes = { entry -> TextStats.minutes(book.words.before(entry.end) - book.words.before(entry.start)) },
+            minutesLeft = chrome.minutesLeft,
+            minutesLeftInBook = chrome.minutesLeftInBook,
+            finished = chrome.finished,
+            onJump = { entry -> view?.jumpTo(book.stream.position(entry.start)) },
+            onDismiss = { contentsOpen = false },
+        )
+    }
+
     if (search.isOpen) {
-        SearchSheet(search) { destination ->
+        SearchSheet(search, fonts) { destination ->
             when (destination) {
                 is Destination.InText -> view?.run {
                     jumpFromSearch(destination.range.start)
@@ -255,6 +286,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
         HighlightsSheet(
             book = book,
             highlights = placed,
+            fonts = fonts,
             onJump = { highlight ->
                 viewModel.closeHighlights()
                 view?.jumpTo(book.stream.position(highlight.range.start.index, highlight.range.start.offset))

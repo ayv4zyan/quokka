@@ -15,7 +15,9 @@ import app.quokka.Device.settled
 import app.quokka.Device.ui
 import app.quokka.Selecting.actions
 import app.quokka.Selecting.share
+import app.quokka.engine.position.Contents
 import app.quokka.engine.position.Position
+import app.quokka.engine.position.ReadingStream
 import app.quokka.reader.layout.Typography
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -82,7 +84,10 @@ class HighlightTest {
         Device.viewModel().openHighlights()
         val item = ui.wait(Until.findObject(By.textContains(stored.text.take(24))), 5_000)
         assertNotNull("The highlight isn't listed", item)
-        assertTrue("No chapter title", item.text.contains(view.book!!.chapters[start.chapter].title!!) || ui.findObject(By.text(view.book!!.chapters[start.chapter].title!!)) != null)
+        val stream = ReadingStream(view.book!!)
+        val contents = Contents(stream)
+        val chapterTitle = contents.sections[contents.sectionAt(stream.indexAtOrAfter(start))].title
+        assertTrue("No chapter title", item.text.contains(chapterTitle) || ui.findObject(By.text(chapterTitle)) != null)
         screenshot("highlights-sheet")
         item.click()
         ui.wait(Until.gone(By.res("highlights-sheet")), 5_000)

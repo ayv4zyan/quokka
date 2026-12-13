@@ -71,7 +71,10 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
     var section by mutableIntStateOf(0)
         private set
 
+    /** The reading time from the reader's line to the end of the section, and to the end of the book. */
     var minutesLeft by mutableIntStateOf(0)
+        private set
+    var minutesLeftInBook by mutableIntStateOf(0)
         private set
 
     /** Whether the card that ends the book shows: there is no time left, the book is finished. */
@@ -84,6 +87,10 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
 
     /** The section under the handle while the reader drags it, or -1. */
     var scrubbing by mutableIntStateOf(-1)
+        private set
+
+    /** Where each section starts on the handle's track while the reader drags it, from [Progress.marks]; empty otherwise. */
+    var marks by mutableStateOf(NO_MARKS)
         private set
 
     /** How far a back gesture that would hide the chrome has come, from 0 to 1. */
@@ -104,6 +111,9 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
     val hideable get() = shown && !pinned
 
     val sections get() = progress.contents.sections
+
+    /** Whether each of [sections] begins one of the book's parts. */
+    val parts get() = progress.parts
 
     /** The screen moved while the chrome was hidden; its place is read again when the chrome shows. */
     private var stale = false
@@ -203,6 +213,7 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
         first = shown.first
         section = place.section
         minutesLeft = TextStats.minutes(place.wordsLeft)
+        minutesLeftInBook = TextStats.minutes(place.wordsLeftInBook)
         finished = shown.finished
         if (scrubbing < 0) handle = place.handle
         if (!ready) {
@@ -216,17 +227,22 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
         scrubFrom = place
         scrubJumped = false
         scrubbing = place.section
+        marks = progress.marks(place)
     }
 
     /**
-     * Shows the place at [to] on the handle's track. The first move remembers where the reader
-     * was, so back returns there; [haptics] ticks as the handle crosses into another section.
+     * Shows the place at [to] on the handle's track, or, when a section's mark is no farther than
+     * [within] from it, that section's first line, with the handle on the mark. The first move
+     * remembers where the reader was, so back returns there; [haptics] ticks as the handle
+     * crosses into another section.
      */
-    fun scrubTo(to: Float, haptics: HapticFeedback) {
+    fun scrubTo(to: Float, haptics: HapticFeedback, within: Float) {
         val from = scrubFrom ?: return
         val reader = reader ?: return
-        handle = to.coerceIn(0f, 1f)
-        val target = progress.at(handle, from)
+        val free = to.coerceIn(0f, 1f)
+        val snapped = snap(marks, free, within)
+        handle = if (snapped == null) free else marks[snapped]
+        val target = if (snapped == null) progress.at(handle, from) else progress.startOf(snapped)
         val section = progress.sectionOf(target)
         if (section != scrubbing) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         scrubbing = section
@@ -241,9 +257,12 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
     fun endScrub() {
         scrubFrom = null
         scrubbing = -1
+        marks = NO_MARKS
     }
 
     private companion object {
+        val NO_MARKS = FloatArray(0)
+
         /** Scrolling back this far brings the chrome back: a line or two of rereading doesn't. */
         const val SHOW_AFTER_DP = 64
 
