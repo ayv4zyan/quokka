@@ -173,7 +173,7 @@ fun SearchSheet(search: SearchState, fonts: FaceFonts, onResult: (Destination) -
                     } else {
                         pluralStringResource(R.plurals.search_matches, found.matches.size, found.matches.size)
                     },
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = SheetTextInset, end = SheetTextInset, top = 12.dp).testTag(TAG_COUNT),
                 )
