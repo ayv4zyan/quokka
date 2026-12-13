@@ -96,9 +96,9 @@ heights, and when an estimate is corrected the text on screen never moves.
 A custom scroll surface using Android's own fling and overscroll physics, not a
 standard list, because a list cannot keep a sentence anchored during pinch and
 reflow. It owns pinch-to-resize, text selection, the selection's action bar and
-sheet, footnote sheets, fullscreen images, the chapter scrubber, the re-entry mark,
-hiding system bars on scroll, and accessibility (TalkBack must read our text, since
-we draw it ourselves).
+sheet, footnote sheets, fullscreen images, the chapter scrubber, the contents
+sheet, the re-entry mark, hiding system bars on scroll, and accessibility
+(TalkBack must read our text, since we draw it ourselves).
 
 ## Quality gates
 

@@ -14,16 +14,19 @@ settles how they fit together on screen.
 - **Bottom bar, in the thumb zone:**
   - Left: back to the library.
   - Middle: the chapter title and "N min left in chapter". Reading time comes from word
-    counts at a fixed reading speed, never pages.
+    counts at a fixed reading speed, never pages. Tapping it opens the contents sheet: the
+    book's entries, nested, each with its reading time, the reader's own marked and in view.
   - Right: one icon button per feature. Each unit adds its own button when its feature
     exists, in this order: search, highlights, typography ("Aa"). No overflow menu.
 - **Scrubber:** a thin handle on the right edge, visible with the chrome, draggable at
-  any time. While dragging, a bubble shows the chapter title, and the text follows live.
-  This is the table of contents; there is no separate contents screen.
+  any time. While dragging, a bubble shows the chapter title, the text follows live, and a
+  mark on the track shows where each chapter starts. Near a mark, the handle snaps to it and
+  the text to the chapter's first line. The scrubber and the chapter title in the bar are the
+  table of contents; there is no contents screen or button.
 - **Re-entry mark:** when a book is opened, the line where reading stopped gets a gentle
   accent mark in the margin that fades out after the reader scrolls past it.
 - **Sheets:** every secondary surface is a Material 3 bottom sheet that follows the
-  finger. That covers the selection sheet, notes, search, highlights and typography.
+  finger. That covers the selection sheet, notes, search, highlights, contents and typography.
   There are no dialogs, and the back gesture closes the sheet first.
 - **Taps on text:**
   - A link jumps, and back returns.
