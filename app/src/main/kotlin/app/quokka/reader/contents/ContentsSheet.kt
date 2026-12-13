@@ -1,6 +1,5 @@
 package app.quokka.reader.contents
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -8,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -27,24 +25,17 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -55,7 +46,14 @@ import app.quokka.readingTime
 import app.quokka.style.BookTitle
 import app.quokka.style.FaceFonts
 import app.quokka.style.SheetDragHandle
+import app.quokka.style.SheetHeading
+import app.quokka.style.SheetHeadingHeight
+import app.quokka.style.SheetLabel
+import app.quokka.style.SheetLabelGap
+import app.quokka.style.SheetPillInset
+import app.quokka.style.SheetPillPadding
 import app.quokka.style.SheetShape
+import app.quokka.style.SheetTitle
 import app.quokka.style.modalSheetShadow
 import app.quokka.style.sheetContainerColor
 import kotlinx.coroutines.launch
@@ -97,14 +95,10 @@ fun ContentsSheet(
         contentWindowInsets = { BottomSheetDefaults.windowInsets.only(WindowInsetsSides.Top) },
         modifier = Modifier.modalSheetShadow(sheet).semantics { testTagsAsResourceId = true }.testTag(TAG_CONTENTS_SHEET),
     ) {
-        Column(Modifier.padding(start = TEXT_INSET, end = TEXT_INSET, bottom = HEADER_GAP)) {
-            Text(stringResource(R.string.contents), style = MaterialTheme.typography.titleLarge)
-            Text(
-                if (finished) stringResource(R.string.book_finished) else stringResource(R.string.time_left_in_book, readingTime(minutesLeftInBook)),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        SheetTitle(
+            stringResource(R.string.contents),
+            if (finished) stringResource(R.string.book_finished) else stringResource(R.string.time_left_in_book, readingTime(minutesLeftInBook)),
+        )
         LazyColumn(Modifier.fillMaxWidth(), state = list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             outline.forEachIndexed { index, entry ->
                 val place = when {
@@ -124,7 +118,7 @@ fun ContentsSheet(
                 } else {
                     // An entry at the top stays there while what is under it scrolls by, until the next one takes its place.
                     stickyHeader(contentType = if (entry.part) "part" else "entry") {
-                        if (entry.part) PartRow(entry, fonts, place, time(), covering(list, index), container, jump) else EntryRow(entry, fonts, place, time(), gapAfter, jump)
+                        if (entry.part) PartRow(entry, fonts, place, time(), list, index, container, jump) else EntryRow(entry, fonts, place, time(), gapAfter, jump)
                     }
                 }
             }
@@ -140,7 +134,7 @@ private enum class Place { READ, HERE, AHEAD }
 private fun rememberContentsListState(outline: List<Entry>, current: Int): LazyListState {
     val first = firstShown(outline, current)
     // An entry inside a part starts under its part's heading, which covers what comes before it.
-    val under = if ((outline.getOrNull(first)?.depth ?: 0) > 0) with(LocalDensity.current) { PART_HEIGHT.roundToPx() } else 0
+    val under = if ((outline.getOrNull(first)?.depth ?: 0) > 0) with(LocalDensity.current) { SheetHeadingHeight.roundToPx() } else 0
     return rememberLazyListState(initialFirstVisibleItemIndex = first, initialFirstVisibleItemScrollOffset = -under)
 }
 
@@ -154,46 +148,21 @@ internal fun firstShown(outline: List<Entry>, current: Int): Int {
     return if (outline[top].part) maxOf(top, current - ABOVE_CURRENT) else (current - ABOVE_CURRENT).coerceAtLeast(0)
 }
 
-/** Whether entries scroll under the heading at [index] of the list, staying at its top. */
+/** A part of the book as a heading over its chapters, at [index] of [list], where the reader's part sits in its pill. */
 @Composable
-private fun covering(list: LazyListState, index: Int): Boolean {
-    val covering by remember(list, index) {
-        derivedStateOf { list.firstVisibleItemIndex > index || list.firstVisibleItemIndex == index && list.firstVisibleItemScrollOffset > 0 }
-    }
-    return covering
-}
-
-/**
- * A part of the book as a heading over its chapters: shorter than a chapter, in small capitals, in
- * the sheet's own color so its chapters pass under it, with a hairline under it while they do.
- */
-@Composable
-private fun PartRow(entry: Entry, fonts: FaceFonts, place: Place, time: String, covering: Boolean, background: Color, onClick: () -> Unit) {
-    val edge by animateFloatAsState(if (covering) 1f else 0f, label = "part edge")
-    val hairline = MaterialTheme.colorScheme.outlineVariant
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .background(background)
-            .drawWithContent {
-                drawContent()
-                if (edge > 0f) {
-                    val y = size.height - HAIRLINE.toPx() / 2
-                    drawLine(hairline, Offset(0f, y), Offset(size.width, y), HAIRLINE.toPx(), alpha = edge)
-                }
-            }
-            .heightIn(min = PART_HEIGHT)
-            .then(rowModifier(entry, place, onClick))
-            .semantics { heading() }
-            .padding(horizontal = PILL_PADDING),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(TIME_GAP)) {
-            val color = if (place == Place.HERE) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary
-            BookTitle(entry.title, fonts, style = MaterialTheme.typography.bodyLarge, color = color, heading = true, modifier = Modifier.weight(1f).alignByBaseline())
-            Time(time, place)
-        }
-    }
+private fun PartRow(entry: Entry, fonts: FaceFonts, place: Place, time: String, list: LazyListState, index: Int, background: Color, onClick: () -> Unit) {
+    val here = place == Place.HERE
+    SheetHeading(
+        entry.title,
+        time,
+        fonts,
+        list,
+        index,
+        background,
+        pill = pill(place, onClick),
+        color = if (here) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary,
+        labelColor = if (here) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** A chapter, or any entry that isn't a part: its title as the book sets it, indented as deep as it is nested. */
@@ -205,18 +174,19 @@ private fun EntryRow(entry: Entry, fonts: FaceFonts, place: Place, time: String,
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = ROW_HEIGHT)
-                .then(rowModifier(entry, place, onClick))
-                .padding(horizontal = PILL_PADDING, vertical = ROW_PADDING),
+                .padding(start = SheetPillInset + DEPTH_INDENT * entry.depth, end = SheetPillInset)
+                .then(pill(place, onClick))
+                .padding(horizontal = SheetPillPadding, vertical = ROW_PADDING),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(TIME_GAP)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(SheetLabelGap)) {
                 val color = when (place) {
                     Place.READ -> MaterialTheme.colorScheme.onSurfaceVariant
                     Place.HERE -> MaterialTheme.colorScheme.onSecondaryContainer
                     Place.AHEAD -> MaterialTheme.colorScheme.onSurface
                 }
                 BookTitle(entry.title, fonts, style = MaterialTheme.typography.bodyLarge, color = color, maxLines = 2, modifier = Modifier.weight(1f).alignByBaseline())
-                Time(time, place)
+                SheetLabel(time, if (place == Place.HERE) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (gapAfter) Spacer(Modifier.height(GROUP_GAP))
@@ -224,54 +194,27 @@ private fun EntryRow(entry: Entry, fonts: FaceFonts, place: Place, time: String,
 }
 
 /**
- * What every row shares: inset from the sheet's edges, and as deep as [entry] is nested, where the
- * reader's own entry sits in a pill, the shape its ripple fills too. A chapter's pill starts under
- * its part's title. TalkBack hears the reader's entry as selected.
+ * The pill around an entry's text, the shape its ripple fills, filled when it is the reader's own
+ * entry, which TalkBack hears as selected.
  */
 @Composable
-private fun rowModifier(entry: Entry, place: Place, onClick: () -> Unit): Modifier = Modifier
-    .padding(start = PILL_INSET + DEPTH_INDENT * entry.depth, end = PILL_INSET)
+private fun pill(place: Place, onClick: () -> Unit): Modifier = Modifier
     .clip(CircleShape)
     .then(if (place == Place.HERE) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
     .clickable(onClick = onClick)
     .semantics { if (place == Place.HERE) selected = true }
     .testTag(TAG_CONTENTS_ENTRY)
 
-/** An entry's reading time, on its title's baseline, its figures lined up with the ones above and below. */
-@Composable
-private fun RowScope.Time(time: String, place: Place) {
-    Text(
-        time,
-        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = TABULAR_FIGURES),
-        color = if (place == Place.HERE) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        modifier = Modifier.alignByBaseline(),
-    )
-}
-
 /** How many entries show above the reader's as the sheet opens. */
 private const val ABOVE_CURRENT = 2
 
-/** The reader's entry's pill is inset from the sheet's edges, like a navigation drawer's, and its text from the pill's. */
-private val PILL_INSET = 12.dp
-private val PILL_PADDING = 16.dp
-
-/** The title over the list starts where the entries' titles do. */
-private val TEXT_INSET = PILL_INSET + PILL_PADDING
-private val HEADER_GAP = 4.dp
-
-/** A chapter is a touch target's height; a part's heading is shorter, and space sets each part's chapters apart. */
+/** A chapter is a touch target's height, and space sets each part's chapters apart. */
 private val ROW_HEIGHT = 48.dp
 private val ROW_PADDING = 8.dp
-private val PART_HEIGHT = 40.dp
 private val GROUP_GAP = 16.dp
 
 /** How far each level of the book's nesting moves an entry in. */
 private val DEPTH_INDENT = 16.dp
-
-private val TIME_GAP = 16.dp
-private val HAIRLINE = 1.dp
-private const val TABULAR_FIGURES = "'tnum'"
 
 const val TAG_CONTENTS_SHEET = "contents-sheet"
 const val TAG_CONTENTS_ENTRY = "contents-entry"
