@@ -190,7 +190,7 @@ private fun PartRow(entry: Entry, fonts: FaceFonts, place: Place, time: String, 
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(TIME_GAP)) {
             val color = if (place == Place.HERE) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary
-            BookTitle(entry.title, fonts, style = MaterialTheme.typography.titleSmall, color = color, heading = true, modifier = Modifier.weight(1f).alignByBaseline())
+            BookTitle(entry.title, fonts, style = MaterialTheme.typography.bodyLarge, color = color, heading = true, modifier = Modifier.weight(1f).alignByBaseline())
             Time(time, place)
         }
     }
