@@ -5,6 +5,7 @@ import android.graphics.Insets
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.RenderNode
 import android.graphics.text.LineBreaker
 import android.text.Layout
 import android.text.Spanned
@@ -18,6 +19,7 @@ import app.quokka.engine.model.Fallback
 import app.quokka.engine.model.FallbackKind
 import app.quokka.engine.model.Heading
 import app.quokka.engine.model.Image
+import app.quokka.engine.model.InlineImage
 import app.quokka.engine.model.Nesting
 import app.quokka.engine.model.Paragraph
 import app.quokka.engine.model.Preformatted
@@ -35,9 +37,10 @@ import kotlin.math.roundToInt
 
 /**
  * Part of a block's text as laid out: [layout], drawn at ([x], [y]) in the block, shows the
- * block's plain text from [start] on. [justified] when its lines are stretched to the column.
+ * block's plain text from [start] on. When its lines are stretched to the column, [justified]
+ * draws and measures them, and [layout] says only where each line is.
  */
-class TextPiece(val layout: Layout, val x: Float, val y: Int, val start: Int, val justified: Boolean) {
+class TextPiece(val layout: Layout, val x: Float, val y: Int, val start: Int, val justified: JustifiedLines?) {
     val end get() = start + layout.text.length
 }
 
@@ -110,8 +113,10 @@ private class TextBlock(
     private val markerPaint: Paint,
     private val typography: Typography,
     private val selectable: Boolean,
-    private val justified: Boolean,
+    private val justified: JustifiedLines?,
     private val heading: Boolean,
+    /** Inline pictures decode asynchronously and hide while open fullscreen, so they draw live rather than from a cached display list. */
+    private val hasInlinePictures: Boolean,
 ) : BlockLayout() {
     private val piece = TextPiece(layout, left, textTop, 0, justified)
     override val pieces = if (selectable) listOf(piece) else emptyList()
@@ -122,11 +127,72 @@ private class TextBlock(
     override fun lineStart(line: Int) = layout.getLineStart(line)
     override fun lineOf(offset: Int) = layout.getLineForOffset(offset.coerceIn(0, layout.text.length))
 
+    /** Cached HWUI display list(s) for hardware-accelerated drawing: one node for ordinary blocks, chunked for very tall justified blocks. */
+    private var displayList: RenderNode? = null
+    private var chunks: Array<RenderNode?>? = null
+
     override fun draw(canvas: Canvas, top: Float) {
         val bottom = top + textTop + layout.height
         for (i in ruleX.indices) canvas.drawRect(ruleX[i], top + ruleTop[i], ruleX[i] + typography.ruleWidth, bottom, typography.rulePaint)
         if (marker != null) canvas.drawText(marker, markerX, top + textTop + layout.getLineBaseline(0), markerPaint)
-        canvas.withTranslation(left, top + textTop) { layout.draw(this) }
+        canvas.withTranslation(left, top + textTop) {
+            if (!isHardwareAccelerated || hasInlinePictures || layout.lineCount == 0) {
+                justified?.draw(this, layout) ?: layout.draw(this)
+            } else if (layout.lineCount <= RENDER_CHUNK_LINES) {
+                val node = displayList ?: RenderNode("text-block").apply {
+                    setClipToBounds(false)
+                    setPosition(0, 0, layout.width, layout.height)
+                    displayList = this
+                }
+                if (!node.hasDisplayList()) {
+                    val recording = node.beginRecording()
+                    try {
+                        justified?.drawRange(recording, layout) ?: layout.draw(recording)
+                    } finally {
+                        node.endRecording()
+                    }
+                }
+                drawRenderNode(node)
+            } else if (justified != null) {
+                drawChunked(this, justified)
+            } else {
+                layout.draw(this)
+            }
+        }
+    }
+
+    private fun drawChunked(canvas: Canvas, justified: JustifiedLines) {
+        val clip = scratchClip.get() ?: Rect().also { scratchClip.set(it) }
+        if (!canvas.getClipBounds(clip)) return
+        val firstLine = layout.getLineForVertical(clip.top)
+        val lastLine = layout.getLineForVertical(clip.bottom)
+        val chunkCount = (layout.lineCount + RENDER_CHUNK_LINES - 1) / RENDER_CHUNK_LINES
+        val nodes = chunks ?: arrayOfNulls<RenderNode>(chunkCount).also { chunks = it }
+        val firstChunk = firstLine / RENDER_CHUNK_LINES
+        val lastChunk = lastLine / RENDER_CHUNK_LINES
+        for (chunk in firstChunk..lastChunk) {
+            val node = nodes[chunk] ?: RenderNode("text-chunk").apply {
+                setClipToBounds(false)
+                setPosition(0, 0, layout.width, layout.height)
+                nodes[chunk] = this
+            }
+            if (!node.hasDisplayList()) {
+                val startLine = chunk * RENDER_CHUNK_LINES
+                val endLine = min(layout.lineCount - 1, startLine + RENDER_CHUNK_LINES - 1)
+                val recording = node.beginRecording()
+                try {
+                    justified.drawRange(recording, layout, startLine, endLine)
+                } finally {
+                    node.endRecording()
+                }
+            }
+            canvas.drawRenderNode(node)
+        }
+    }
+
+    private companion object {
+        const val RENDER_CHUNK_LINES = 24
+        val scratchClip = ThreadLocal<Rect>()
     }
 
     override fun tap(x: Float, y: Int, slop: Int): Tap? =
@@ -220,7 +286,7 @@ private class TableBlock(
     override val height: Int,
     private val typography: Typography,
 ) : BlockLayout() {
-    override val pieces = List(cells.size) { TextPiece(cells[it], cellX[it], cellY[it], cellStart[it], justified = false) }
+    override val pieces = List(cells.size) { TextPiece(cells[it], cellX[it], cellY[it], cellStart[it], justified = null) }
     override val lineCount get() = rowStart.size
     override fun lineTop(line: Int) = rowY[line]
     override fun lineBottom(line: Int) = rowY[line + 1]
@@ -246,8 +312,8 @@ private class TableBlock(
         for (i in cells.indices) {
             val cell = cells[i]
             if (x < cellX[i] - slop || x > cellX[i] + cell.width + slop || y < cellY[i] - slop || y > cellY[i] + cell.height + slop) continue
-            linkAt(cell, justified = false, x - cellX[i], y - cellY[i], slop)?.let { return it }
-            pictureAt(cell, justified = false, x - cellX[i], y - cellY[i], slop)?.let { return it.offsetBy(cellX[i], cellY[i]) }
+            linkAt(cell, justified = null, x - cellX[i], y - cellY[i], slop)?.let { return it }
+            pictureAt(cell, justified = null, x - cellX[i], y - cellY[i], slop)?.let { return it.offsetBy(cellX[i], cellY[i]) }
         }
         val table = squeezed ?: return null
         if (x < left || x > right || y < rowY.first() || y > rowY.last()) return null
@@ -308,7 +374,7 @@ private class FittedTable(
 }
 
 /** The link nearest to ([x], [y]) in [layout], within [slop] pixels. */
-private fun linkAt(layout: Layout, justified: Boolean, x: Float, y: Int, slop: Int): Tap? {
+private fun linkAt(layout: Layout, justified: JustifiedLines?, x: Float, y: Int, slop: Int): Tap? {
     if (y < -slop || y > layout.height + slop) return null
     val text = layout.text as? Spanned ?: return null
     val line = layout.getLineForVertical(y.coerceIn(0, layout.height - 1))
@@ -334,7 +400,7 @@ private fun linkAt(layout: Layout, justified: Boolean, x: Float, y: Int, slop: I
 }
 
 /** The inline picture at ([x], [y]) in [layout], within [slop] pixels, with its bounds in the layout. */
-private fun pictureAt(layout: Layout, justified: Boolean, x: Float, y: Int, slop: Int): Tap.Picture? {
+private fun pictureAt(layout: Layout, justified: JustifiedLines?, x: Float, y: Int, slop: Int): Tap.Picture? {
     if (y < -slop || y > layout.height + slop) return null
     val text = layout.text as? Spanned ?: return null
     val line = layout.getLineForVertical(y.coerceIn(0, layout.height - 1))
@@ -428,6 +494,10 @@ class BlockFactory(
 
     private enum class Style { PROSE, HEADING, CODE, FIGURE }
 
+    /** Cached metrics for justifying body prose without re-measuring per paragraph. */
+    private val bodySpaceWidth = typography.body.measureText(" ")
+    private val bodyHyphen = defaultHyphen(typography.body)
+
     /** The text's units where a picture stands as its own block. */
     private val bodyUnits = TextUnits(typography.textSize, Rect().also { typography.body.getTextBounds("x", 0, 1, it) }.height().toFloat())
 
@@ -474,6 +544,7 @@ class BlockFactory(
             .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
             .setBreakStrategy(if (style == Style.CODE) LineBreaker.BREAK_STRATEGY_SIMPLE else LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
             .setHyphenationFrequency(hyphenation)
+            // Android breaks justified text into lines; Quokka sets each line, which this layout doesn't draw.
             .setJustificationMode(
                 if (justified) LineBreaker.JUSTIFICATION_MODE_INTER_WORD else LineBreaker.JUSTIFICATION_MODE_NONE,
             )
@@ -505,8 +576,13 @@ class BlockFactory(
             markerPaint = typography.marker,
             typography = typography,
             selectable = passage.block(index).isSelectable(),
-            justified = justified,
+            justified = if (justified && (layout.lineCount > 1 || (layout.lineCount == 1 && layout.getLineMax(0) > layout.width - paint.textSize))) {
+                if (paint === typography.body) justify(layout, paint, bodySpaceWidth, bodyHyphen) else justify(layout, paint)
+            } else {
+                null
+            },
             heading = style == Style.HEADING,
+            hasInlinePictures = styled.spans.any { it.style is InlineImage },
         )
     }
 

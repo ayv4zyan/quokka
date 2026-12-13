@@ -22,11 +22,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,8 +53,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -65,6 +67,7 @@ import app.quokka.style.SheetDragHandle
 import app.quokka.style.SheetHeading
 import app.quokka.style.SheetShape
 import app.quokka.style.SheetTextInset
+import app.quokka.style.inBookFace
 import app.quokka.style.modalSheetShadow
 import app.quokka.style.sheetContainerColor
 import app.quokka.style.sheetControlSurfaceColor
@@ -74,14 +77,18 @@ import kotlin.math.roundToInt
 
 /**
  * The search sheet: a field, and below it what the query finds as the reader types, grouped under
- * the contents' titles, set in the reader's face, [fonts], as the contents set them. A tap on a
- * result goes there. The sheet leaves the top of the screen to the text, where the matches on
- * screen are marked.
+ * the contents' titles, the book's words set in the reader's face, [fonts], as the contents set
+ * them. A tap on a result goes there. The sheet leaves the top of the screen to the text, where the
+ * matches on screen are marked; [onShown] says when the sheet comes and goes, so the page dims
+ * around them as it dims under every other sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun SearchSheet(search: SearchState, fonts: FaceFonts, onResult: (Destination) -> Unit) {
+fun SearchSheet(search: SearchState, fonts: FaceFonts, onShown: (Boolean) -> Unit, onResult: (Destination) -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // The page dims as the sheet starts to come and brightens as it starts to go, in step with it.
+    LaunchedEffect(sheet) { snapshotFlow { sheet.targetValue != SheetValue.Hidden }.collect(onShown) }
+    DisposableEffect(Unit) { onDispose { onShown(false) } }
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
     LaunchedEffect(search) { search.findAsTyped() }
@@ -94,7 +101,7 @@ fun SearchSheet(search: SearchState, fonts: FaceFonts, onResult: (Destination) -
         shape = SheetShape,
         containerColor = container,
         dragHandle = { SheetDragHandle() },
-        // The text above the sheet stays clear, with its matches marked.
+        // The page draws its own dimming, which leaves its matches out.
         scrimColor = Color.Transparent,
         contentWindowInsets = { WindowInsets(0) },
         modifier = Modifier.modalSheetShadow(sheet).semantics { testTagsAsResourceId = true }.testTag(TAG_SHEET),
@@ -178,6 +185,10 @@ fun SearchSheet(search: SearchState, fonts: FaceFonts, onResult: (Destination) -
                     modifier = Modifier.padding(start = SheetTextInset, end = SheetTextInset, top = 12.dp).testTag(TAG_COUNT),
                 )
             }
+            val snippetStyle = inBookFace(fonts, MaterialTheme.typography.bodyMedium)
+            val emphasisColor = MaterialTheme.colorScheme.onSurface
+            val emphasisBg = MaterialTheme.colorScheme.primaryContainer
+            val emphasis = remember(emphasisColor, emphasisBg) { SpanStyle(color = emphasisColor, background = emphasisBg) }
             LazyColumn(Modifier.weight(1f).nestedScroll(putKeyboardAway), state = search.list) {
                 var index = 0
                 for (group in found?.groups.orEmpty()) {
@@ -185,7 +196,7 @@ fun SearchSheet(search: SearchState, fonts: FaceFonts, onResult: (Destination) -
                     stickyHeader(contentType = "title") { SheetHeading(group.title, group.matches.size.toString(), fonts, search.list, heading, container) }
                     index += 1 + group.matches.size
                     items(group.matches, contentType = { "result" }) { match ->
-                        Result(match) {
+                        Result(match, snippetStyle, emphasis) {
                             focusManager.clearFocus()
                             keyboardController?.hide()
                             search.destinationOf(match)?.let(onResult)
@@ -200,10 +211,9 @@ fun SearchSheet(search: SearchState, fonts: FaceFonts, onResult: (Destination) -
     }
 }
 
-/** One match: the text around it, with the match standing out, and a label when it is in a note. */
+/** One match: the text around it in [snippetStyle], with the match standing out in [emphasis], and a label when it is in a note. */
 @Composable
-private fun Result(match: Match, onClick: () -> Unit) {
-    val emphasis = SpanStyle(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, background = MaterialTheme.colorScheme.primaryContainer)
+private fun Result(match: Match, snippetStyle: TextStyle, emphasis: SpanStyle, onClick: () -> Unit) {
     val snippet = remember(match) { match.snippet() }
     val text = remember(snippet, emphasis) {
         buildAnnotatedString {
@@ -222,7 +232,7 @@ private fun Result(match: Match, onClick: () -> Unit) {
         if (match.place is Place.Note) {
             Text(stringResource(R.string.search_in_note), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(text, style = snippetStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -7,7 +7,10 @@
     <color name="reading_text">#D2CABD</color>
     <color name="reading_muted">#8F887E</color>
     <color name="reading_rule">#36322D</color>
-    <color name="reading_highlight">#4A3F1E</color>
+    <!-- A dark yellow turns olive and sinks into the page, so the night highlight leans to gold (HCT
+         hue 82, chroma 34, tone 31): it stands apart from the page by its color as well as its
+         lightness, and the text on it keeps 5.5:1. -->
+    <color name="reading_highlight">#614400</color>
     <color name="reading_accent">@color/theme_primary</color>
     <integer name="reading_selection_alpha">85</integer>
     <integer name="reading_match_alpha">48</integer>

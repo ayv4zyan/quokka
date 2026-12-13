@@ -45,11 +45,16 @@ val SheetHeadingHeight = 40.dp
 /** Between a row's title and its label. */
 val SheetLabelGap = 16.dp
 
-/** The title over a list sheet, and what it says under it, [subtitle], starting where the rows' text does. */
+/**
+ * The title over a list sheet, and what it says under it, [subtitle], starting where the rows' text
+ * does. The title is the app's, not the book's, so it is set like the app's other labels, in the
+ * system face at a label's weight, and small enough that the book's titles below it lead.
+ * TalkBack hears the title and what it says under it as the sheet's heading.
+ */
 @Composable
 fun SheetTitle(title: String, subtitle: String? = null) {
-    Column(Modifier.padding(start = SheetTextInset, end = SheetTextInset, bottom = TITLE_GAP)) {
-        Text(title, style = MaterialTheme.typography.titleLarge)
+    Column(Modifier.padding(start = SheetTextInset, end = SheetTextInset, bottom = TITLE_GAP).semantics(mergeDescendants = true) { heading() }) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
         if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -434,6 +434,9 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         found.matches = matches
     }
 
+    /** Dims the page, all but the matches on it, while the search sheet is [shown] over it. */
+    fun dimUnderSearch(shown: Boolean) = found.dimUnder(shown)
+
     /** Returns to where the reader was before the last jump. */
     fun goBack(): Boolean {
         val locator = jumps.removeLastOrNull() ?: return false
@@ -625,6 +628,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         val session = session ?: return
         if (session.cache.factory == null) return
         selection.beginFrame()
+        found.beginFrame()
         if (pinching) {
             // The page as it was, scaled around the fingers, with the point first pinched following them.
             canvas.withTranslation(pinchX, pinchY) {
@@ -644,6 +648,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
                 drawRect(0f, -offset, width.toFloat(), fadeHeight, statusFade)
             }
         }
+        found.drawDim(canvas, width, height)
         selection.endFrame()
     }
 

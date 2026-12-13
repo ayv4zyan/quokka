@@ -470,6 +470,7 @@ internal class TextSelection(
 
     /** Call once a frame is drawn: tells [onAnchor] where the selection now is. */
     fun endFrame() {
+        if (range == null && anchor == null) return
         place()
     }
 
@@ -488,30 +489,49 @@ internal class TextSelection(
      * highlight under the selection gives way to it, so selected text looks the same everywhere.
      */
     fun paintBehind(canvas: Canvas, index: Int, block: BlockLayout, top: Float) {
+        val activeRange = range?.takeIf { it.covers(index) }
+        if (activeRange == null && marks.isEmpty()) return
         val pieces = block.pieces
         if (pieces.isEmpty()) return
         val length = pieces.last().end
         val colors = surface.colors
-        val range = range?.takeIf { it.covers(index) }
-        selectionOutline.reset()
-        if (range != null) pieces.outline(top, range.startIn(index), range.endIn(index, length), selectionOutline, scratch)
-
-        markOutline.reset()
-        for (mark in marks) {
-            if (mark.range.covers(index)) pieces.outline(top, mark.range.startIn(index), mark.range.endIn(index, length), markOutline, scratch)
+        val hasSelection = if (activeRange != null) {
+            selectionOutline.reset()
+            pieces.outline(top, activeRange.startIn(index), activeRange.endIn(index, length), selectionOutline, scratch)
+            !selectionOutline.isEmpty
+        } else {
+            false
         }
-        if (!markOutline.isEmpty) {
-            markPaint.color = colors.highlight
-            canvas.withSave {
-                if (!selectionOutline.isEmpty) clipOutPath(selectionOutline)
-                drawPath(markOutline, markPaint)
+
+        if (marks.isNotEmpty()) {
+            var drewMark = false
+            for (mark in marks) {
+                if (mark.range.start.index > index) break
+                if (mark.range.covers(index)) {
+                    if (!drewMark) {
+                        markOutline.reset()
+                        drewMark = true
+                    }
+                    pieces.outline(top, mark.range.startIn(index), mark.range.endIn(index, length), markOutline, scratch)
+                }
+            }
+            if (drewMark && !markOutline.isEmpty) {
+                markPaint.color = colors.highlight
+                if (hasSelection) {
+                    canvas.withSave {
+                        clipOutPath(selectionOutline)
+                        drawPath(markOutline, markPaint)
+                    }
+                } else {
+                    canvas.drawPath(markOutline, markPaint)
+                }
             }
         }
-        if (range == null) return
+        if (activeRange == null) return
         selectionPaint.color = colors.selection
         canvas.drawPath(selectionOutline, selectionPaint)
-        if (index == range.start.index) startCaret = pieces.caret(range.start.offset, end = false)?.onScreen(top)
-        if (index == range.end.index) endCaret = pieces.caret(range.end.offset, end = true)?.onScreen(top)
+        if (index == activeRange.start.index) startCaret = pieces.caret(activeRange.start.offset, end = false)?.onScreen(top)
+        if (index == activeRange.end.index) endCaret = pieces.caret(activeRange.end.offset, end = true)?.onScreen(top)
     }
 
 

@@ -34,12 +34,14 @@ import app.quokka.style.SheetDragHandle
 import app.quokka.style.SheetShape
 import app.quokka.style.SheetTextInset
 import app.quokka.style.SheetTitle
+import app.quokka.style.inBookFace
 import app.quokka.style.modalSheetShadow
 import app.quokka.style.sheetContainerColor
 
 /**
  * Every highlight in [book] in reading order, each under the title of its place in the contents,
- * set in the reader's face, [fonts], as the contents and search name it. Tapping one goes there.
+ * the title and the highlighted words set in the reader's face, [fonts], as the page sets them.
+ * Tapping one goes there.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
@@ -63,6 +65,7 @@ fun HighlightsSheet(book: OpenBook, highlights: List<PlacedHighlight>, fonts: Fa
             )
             return@ModalBottomSheet
         }
+        val highlightStyle = inBookFace(fonts, MaterialTheme.typography.bodyLarge)
         LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding()) {
             items(highlights, key = { it.highlight.id }) { placed ->
                 val section = book.contents.sections[book.contents.sectionAt(placed.range.start.index)]
@@ -76,7 +79,7 @@ fun HighlightsSheet(book: OpenBook, highlights: List<PlacedHighlight>, fonts: Fa
                     verticalArrangement = Arrangement.Center,
                 ) {
                     BookTitle(section.title, fonts, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(placed.highlight.text, style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    Text(placed.highlight.text, style = highlightStyle, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
