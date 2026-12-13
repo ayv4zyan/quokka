@@ -20,6 +20,7 @@ class Progress(private val stream: ReadingStream, private val words: WordIndex, 
         return Place(
             section = section,
             wordsLeft = words.before(contents.sections[section].end) - above,
+            wordsLeftInBook = words.total - above,
             above = above,
             below = if (next == null) 0 else words.total - words.before(next),
         )
@@ -112,8 +113,9 @@ fun snap(marks: FloatArray, handle: Float, within: Float): Int? {
 data class Place(
     /** The section of [Contents.sections] that holds the reader's line. */
     val section: Int,
-    /** Words from the reader's line to the end of the section. */
+    /** Words from the reader's line to the end of the section, and to the end of the book. */
     val wordsLeft: Int,
+    val wordsLeftInBook: Int,
     /** Words above the screen and below it. */
     val above: Int,
     val below: Int,

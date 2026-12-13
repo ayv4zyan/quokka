@@ -71,7 +71,10 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
     var section by mutableIntStateOf(0)
         private set
 
+    /** The reading time from the reader's line to the end of the section, and to the end of the book. */
     var minutesLeft by mutableIntStateOf(0)
+        private set
+    var minutesLeftInBook by mutableIntStateOf(0)
         private set
 
     /** Whether the card that ends the book shows: there is no time left, the book is finished. */
@@ -210,6 +213,7 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
         first = shown.first
         section = place.section
         minutesLeft = TextStats.minutes(place.wordsLeft)
+        minutesLeftInBook = TextStats.minutes(place.wordsLeftInBook)
         finished = shown.finished
         if (scrubbing < 0) handle = place.handle
         if (!ready) {

@@ -130,6 +130,15 @@ class ChromeLogicTest {
     }
 
     @Test
+    fun `time left in the book counts the words from the reader's line to the end of the book`() {
+        assertEquals(850, progress.of(at(0, 1, 50), at(1, 0, 0)).wordsLeftInBook)
+        assertEquals(1000, progress.of(at(0, 0, 0), at(0, 1, 0)).wordsLeftInBook)
+        // In the last section, the book ends where the section does.
+        val last = progress.of(at(1, 0, 10), at(1, 1, 0))
+        assertEquals(last.wordsLeft, last.wordsLeftInBook)
+    }
+
+    @Test
     fun `the handle runs from the start of the book to its end, whatever the screen holds`() {
         assertEquals(0f, progress.of(at(0, 0, 0), at(0, 1, 0)).handle)
         assertEquals(1f, progress.of(at(1, 1, 200), null).handle)

@@ -259,6 +259,8 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
             fonts = fonts,
             minutes = { entry -> TextStats.minutes(book.words.before(entry.end) - book.words.before(entry.start)) },
             minutesLeft = chrome.minutesLeft,
+            minutesLeftInBook = chrome.minutesLeftInBook,
+            finished = chrome.finished,
             onJump = { entry -> view?.jumpTo(book.stream.position(entry.start)) },
             onDismiss = { contentsOpen = false },
         )

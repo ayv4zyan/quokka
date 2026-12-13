@@ -66,8 +66,9 @@ import kotlinx.coroutines.launch
  * book nests them, each entry with the time it takes to read. A part stays at the top while its
  * chapters scroll under it, so seventeen chapters I are never in doubt. The reader's entry,
  * [current], sits in a pill with the time left in it, [minutesLeft], as the bar says it, and is in
- * view as the sheet opens; the entries before it are quieter. Tapping an entry goes to its first
- * line while the sheet slides away.
+ * view as the sheet opens; the entries before it are quieter. Under the title, the time left in the
+ * whole book, [minutesLeftInBook], or that the book is [finished]. Tapping an entry goes to its
+ * first line while the sheet slides away.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -77,6 +78,8 @@ fun ContentsSheet(
     fonts: FaceFonts,
     minutes: (Entry) -> Int,
     minutesLeft: Int,
+    minutesLeftInBook: Int,
+    finished: Boolean,
     onJump: (Entry) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -94,11 +97,14 @@ fun ContentsSheet(
         contentWindowInsets = { BottomSheetDefaults.windowInsets.only(WindowInsetsSides.Top) },
         modifier = Modifier.modalSheetShadow(sheet).semantics { testTagsAsResourceId = true }.testTag(TAG_CONTENTS_SHEET),
     ) {
-        Text(
-            stringResource(R.string.contents),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(start = TEXT_INSET, end = TEXT_INSET, bottom = HEADER_GAP),
-        )
+        Column(Modifier.padding(start = TEXT_INSET, end = TEXT_INSET, bottom = HEADER_GAP)) {
+            Text(stringResource(R.string.contents), style = MaterialTheme.typography.titleLarge)
+            Text(
+                if (finished) stringResource(R.string.book_finished) else stringResource(R.string.time_left_in_book, readingTime(minutesLeftInBook)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         LazyColumn(Modifier.fillMaxWidth(), state = list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             outline.forEachIndexed { index, entry ->
                 val place = when {
