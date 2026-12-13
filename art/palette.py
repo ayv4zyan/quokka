@@ -16,7 +16,7 @@ theirs from the same file, so the page and everything around it are one design.
   same paper a tone above the page. Text on them is the page's text.
 - The accent is the quokka's coral (quokka_coral, hue 34), deepened to terracotta: links, the
   selection, the re-entry mark, the scrubber, the selected swatch. It stays clear of the yellow
-  highlight (hue 95), so a selection never reads as a highlight.
+  highlight (hue 95, gold at hue 82 at night), so a selection never reads as a highlight.
 - Tertiary is the quokka's sage.
 
 Tones follow Material's roles (primary 40 light / 80 dark, containers 90 / 30, and so on), made
