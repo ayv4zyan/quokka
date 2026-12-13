@@ -118,8 +118,8 @@ its job.
   around it are one palette, the same on every phone, so every color a reader sees
   is one we chose and checked.
 - A fast scrubber like Google Photos, showing chapter names instead of dates.
-  A mark on it shows where each chapter starts, and the handle snaps to a
-  chapter's first line. The scrubber and the chapter title in the bar, which
+  Marks on it show where the parts and chapters start, and the handle snaps
+  to a chapter's first line. The scrubber and the chapter title in the bar, which
   opens the contents in a sheet, are the table of contents.
 
 ### 9. Progress is time, not paper
