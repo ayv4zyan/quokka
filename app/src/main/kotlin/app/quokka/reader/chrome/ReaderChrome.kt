@@ -77,13 +77,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quokka.R
 import app.quokka.readingTime
+import app.quokka.style.BookTitle
+import app.quokka.style.FaceFonts
 import app.quokka.style.floatingPillSurface
 import kotlin.math.roundToInt
 
 /**
  * Everything around the text: the bottom bar in the thumb zone and the scrubber on the right
  * edge. Both come and go together with the status bar, sliding with the reader's scroll, and
- * never move the text.
+ * never move the text. The book's titles on them are set in the reader's face, [fonts].
  *
  * [onContents] opens the contents from the chapter title in the bar, or is null when the book has
  * no contents worth a list. [actions] are the feature buttons at the right of the bar, one per
@@ -93,6 +95,7 @@ import kotlin.math.roundToInt
 fun ReaderChrome(
     state: ChromeState,
     page: Color,
+    fonts: FaceFonts,
     onLibrary: () -> Unit,
     onContents: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -111,7 +114,7 @@ fun ReaderChrome(
                     .onSizeChanged { state.barMeasured(it.height) }
                     .graphicsLayer { translationY = ((1f - state.revealed) + state.backProgress * BACK_SHIFT) * size.height },
             ) {
-                BottomBar(state, page, onLibrary, onContents, actions)
+                BottomBar(state, page, fonts, onLibrary, onContents, actions)
             }
         }
         if (onScreen || scrubbing) {
@@ -133,7 +136,7 @@ fun ReaderChrome(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BottomBar(state: ChromeState, page: Color, onLibrary: () -> Unit, onContents: (() -> Unit)?, actions: @Composable RowScope.() -> Unit) {
+private fun BottomBar(state: ChromeState, page: Color, fonts: FaceFonts, onLibrary: () -> Unit, onContents: (() -> Unit)?, actions: @Composable RowScope.() -> Unit) {
     val bar = page.copy(alpha = BAR_ALPHA)
     Column(Modifier.fillMaxWidth()) {
         // The text dissolves into the bar instead of meeting an edge.
@@ -168,12 +171,11 @@ private fun BottomBar(state: ChromeState, page: Color, onLibrary: () -> Unit, on
                         .semantics { isTraversalGroup = true },
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(
+                    BookTitle(
                         state.sections[state.section].title,
+                        fonts,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag(TAG_TITLE),
                     )
                     Text(

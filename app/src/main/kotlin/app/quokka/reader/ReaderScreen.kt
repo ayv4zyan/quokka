@@ -222,6 +222,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
                 ReaderChrome(
                     chrome,
                     page = Color(colors.page),
+                    fonts = fonts,
                     onLibrary = onLibrary,
                     // A list of one entry would only name the section the bar already names.
                     onContents = if (book.contents.outline.size < 2) {
