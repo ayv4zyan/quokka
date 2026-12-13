@@ -3,7 +3,6 @@ package app.quokka.reader.search
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,7 +25,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,8 +60,11 @@ import androidx.compose.ui.unit.dp
 import app.quokka.R
 import app.quokka.engine.search.Match
 import app.quokka.engine.search.Place
+import app.quokka.style.FaceFonts
 import app.quokka.style.SheetDragHandle
+import app.quokka.style.SheetHeading
 import app.quokka.style.SheetShape
+import app.quokka.style.SheetTextInset
 import app.quokka.style.modalSheetShadow
 import app.quokka.style.sheetContainerColor
 import app.quokka.style.sheetControlSurfaceColor
@@ -73,18 +74,18 @@ import kotlin.math.roundToInt
 
 /**
  * The search sheet: a field, and below it what the query finds as the reader types, grouped under
- * the contents' titles. A tap on a result goes there. The sheet leaves the top of the screen to
- * the text, where the matches on screen are marked.
+ * the contents' titles, set in the reader's face, [fonts], as the contents set them. A tap on a
+ * result goes there. The sheet leaves the top of the screen to the text, where the matches on
+ * screen are marked.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun SearchSheet(search: SearchState, onResult: (Destination) -> Unit) {
+fun SearchSheet(search: SearchState, fonts: FaceFonts, onResult: (Destination) -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
     LaunchedEffect(search) { search.findAsTyped() }
 
-    // Titles stay at the top of the list, over the results scrolling under them, in the sheet's own color.
     val container = sheetContainerColor()
     val fieldContainer = sheetControlSurfaceColor()
     ModalBottomSheet(
@@ -174,12 +175,15 @@ fun SearchSheet(search: SearchState, onResult: (Destination) -> Unit) {
                     },
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 12.dp).testTag(TAG_COUNT),
+                    modifier = Modifier.padding(start = SheetTextInset, end = SheetTextInset, top = 12.dp).testTag(TAG_COUNT),
                 )
             }
             LazyColumn(Modifier.weight(1f).nestedScroll(putKeyboardAway), state = search.list) {
+                var index = 0
                 for (group in found?.groups.orEmpty()) {
-                    stickyHeader(contentType = "title") { Title(group.title, group.matches.size, container) }
+                    val heading = index
+                    stickyHeader(contentType = "title") { SheetHeading(group.title, group.matches.size.toString(), fonts, search.list, heading, container) }
+                    index += 1 + group.matches.size
                     items(group.matches, contentType = { "result" }) { match ->
                         Result(match) {
                             focusManager.clearFocus()
@@ -192,24 +196,6 @@ fun SearchSheet(search: SearchState, onResult: (Destination) -> Unit) {
             }
             // The keyboard and the navigation bar take the bottom of the sheet, so its top stays where it is.
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.ime.union(WindowInsets.navigationBars)))
-        }
-    }
-}
-
-/** A title of the contents over its results, staying at the top of the list while they scroll under it. */
-@Composable
-private fun Title(title: String, count: Int, background: Color) {
-    Surface(color = background, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(start = 28.dp, end = 28.dp, top = 10.dp, bottom = 2.dp)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(count.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
         }
     }
 }
@@ -230,7 +216,7 @@ private fun Result(match: Match, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 28.dp, vertical = 8.dp)
+            .padding(horizontal = SheetTextInset, vertical = 8.dp)
             .testTag(TAG_RESULT),
     ) {
         if (match.place is Place.Note) {

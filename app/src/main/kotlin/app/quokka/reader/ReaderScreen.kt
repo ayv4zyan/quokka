@@ -267,7 +267,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     }
 
     if (search.isOpen) {
-        SearchSheet(search) { destination ->
+        SearchSheet(search, fonts) { destination ->
             when (destination) {
                 is Destination.InText -> view?.run {
                     jumpFromSearch(destination.range.start)
