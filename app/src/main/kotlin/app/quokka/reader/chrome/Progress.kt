@@ -45,6 +45,45 @@ class Progress(private val stream: ReadingStream, private val words: WordIndex, 
 
     /** The first line of section [section] of [Contents.sections]. */
     fun startOf(section: Int): Position = stream.position(contents.sections[section].start)
+
+    /** Whether each section of [Contents.sections] begins one of the book's parts, as [Contents.Entry.part] says. */
+    val parts = BooleanArray(contents.sections.size).also { parts ->
+        for (entry in contents.outline) if (entry.part) parts[entry.section] = true
+    }
+}
+
+/**
+ * Which of [marks], from [Progress.marks], the track draws: those at least [gap] from the drawn
+ * marks around them, so a long book's hundreds of chapters never run together. The marks of
+ * sections that begin parts, where [parts] is true, go first, so every part shows that has room;
+ * a chapter's mark shows where there is room between them. The handle snaps to every mark, drawn
+ * or not.
+ */
+fun drawn(marks: FloatArray, parts: BooleanArray, gap: Float): BooleanArray {
+    val drawn = BooleanArray(marks.size)
+    var last = Float.NEGATIVE_INFINITY
+    for (section in marks.indices) {
+        if (parts[section] && marks[section] - last >= gap) {
+            drawn[section] = true
+            last = marks[section]
+        }
+    }
+    last = Float.NEGATIVE_INFINITY
+    // The first drawn part after the section; only parts are drawn ahead of it yet.
+    var next = 0
+    for (section in marks.indices) {
+        if (drawn[section]) {
+            last = marks[section]
+            continue
+        }
+        while (next < marks.size && (next <= section || !drawn[next])) next++
+        val after = if (next < marks.size) marks[next] else Float.POSITIVE_INFINITY
+        if (marks[section] - last >= gap && after - marks[section] >= gap) {
+            drawn[section] = true
+            last = marks[section]
+        }
+    }
+    return drawn
 }
 
 /**

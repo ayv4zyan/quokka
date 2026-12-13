@@ -196,4 +196,46 @@ class ChromeLogicTest {
         assertEquals(1, snap(marks, 0.52f, within = 0.05f))
         assertEquals(1, snap(marks, 0.48f, within = 0.05f))
     }
+
+    @Test
+    fun `marks with room between them are all drawn`() {
+        assertEquals(listOf(true, true, true), drawn(floatArrayOf(0f, 0.2f, 0.4f), BooleanArray(3), gap = 0.1f).toList())
+        assertEquals(emptyList(), drawn(FloatArray(0), BooleanArray(0), gap = 0.1f).toList())
+    }
+
+    @Test
+    fun `crowded chapter marks give way to the one drawn before them`() {
+        // A chapter every hundredth of the track, with room for one every three.
+        val marks = FloatArray(10) { it / 100f }
+        val drawn = drawn(marks, BooleanArray(10), gap = 0.025f)
+        assertEquals(listOf(0, 3, 6, 9), drawn.indices.filter { drawn[it] })
+    }
+
+    @Test
+    fun `a part's mark is drawn before the chapters crowding it`() {
+        // The chapter at 0.1 has room after the one at 0 but not before the part at 0.14.
+        val marks = floatArrayOf(0f, 0.1f, 0.12f, 0.14f, 0.5f)
+        val parts = booleanArrayOf(false, false, false, true, false)
+        assertEquals(listOf(true, false, false, true, true), drawn(marks, parts, gap = 0.05f).toList())
+    }
+
+    @Test
+    fun `crowded parts give way to the part before them, and no chapter squeezes between`() {
+        val marks = floatArrayOf(0f, 0.01f, 0.03f, 0.5f)
+        val parts = booleanArrayOf(true, true, false, true)
+        assertEquals(listOf(true, false, false, true), drawn(marks, parts, gap = 0.05f).toList())
+    }
+
+    @Test
+    fun `a section that begins a part is marked as one`() {
+        // "One" is a part with "Two" under it.
+        val parted = Book(
+            BookMetadata(title = "Parts"),
+            book.chapters,
+            listOf(TocEntry("One", BlockRange(0, 0, 2), children = listOf(TocEntry("Two", BlockRange(1, 0, 2))))),
+        )
+        val stream = ReadingStream(parted)
+        assertEquals(listOf(true, false), Progress(stream, WordIndex(stream), Contents(stream)).parts.toList())
+        assertEquals(listOf(false, false), progress.parts.toList())
+    }
 }

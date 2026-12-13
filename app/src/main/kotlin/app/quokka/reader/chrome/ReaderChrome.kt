@@ -46,7 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -199,9 +199,9 @@ private fun timeLeft(minutes: Int, wholeBook: Boolean): String =
 
 /**
  * A thin handle on the right edge whose place on its track is the reader's place in the book.
- * Dragging it moves through the book live, with a bubble naming the section under it, over a mark
- * where each section starts; near a mark, the handle snaps to it and the text to the section's
- * first line.
+ * Dragging it moves through the book live, with a bubble naming the section under it, over marks
+ * where sections start: a long one for each part, and a short one for each chapter there is room
+ * for. Near a section's start, drawn or not, the handle snaps to it and the text to its first line.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -227,15 +227,24 @@ private fun Scrubber(state: ChromeState) {
             .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
             .padding(top = TRACK_GAP, bottom = BAR_HEIGHT + TRACK_GAP)
             .onGloballyPositioned { track = it }
-            .drawBehind {
-                if (marksShown == 0f) return@drawBehind
+            .drawWithCache {
                 // Under the handle, on the line its center travels, so a handle snapped to a mark sits centered on it.
                 val handleHalf = TARGET_HEIGHT.toPx() / 2
+                val travel = size.height - 2 * handleHalf
+                val at = marks.value
+                val drawn = drawn(at, state.parts, if (travel > 0) MARK_GAP.toPx() / travel else Float.POSITIVE_INFINITY)
                 val x = size.width - HANDLE_INSET.toPx() - HANDLE_WIDTH_DRAGGING.toPx() / 2
-                val mark = Size(MARK_WIDTH.toPx(), MARK_HEIGHT.toPx())
-                for (at in marks.value) {
-                    val y = handleHalf + at * (size.height - 2 * handleHalf)
-                    drawRoundRect(markColor, Offset(x - mark.width / 2, y - mark.height / 2), mark, CornerRadius(mark.height / 2), alpha = marksShown)
+                val chapter = Size(MARK_WIDTH.toPx(), MARK_HEIGHT.toPx())
+                val part = Size(PART_MARK_WIDTH.toPx(), MARK_HEIGHT.toPx())
+                val corner = CornerRadius(MARK_HEIGHT.toPx() / 2)
+                onDrawBehind {
+                    if (marksShown == 0f) return@onDrawBehind
+                    for (section in at.indices) {
+                        if (!drawn[section]) continue
+                        val mark = if (state.parts[section]) part else chapter
+                        val y = handleHalf + at[section] * travel
+                        drawRoundRect(markColor, Offset(x - mark.width / 2, y - mark.height / 2), mark, corner, alpha = marksShown)
+                    }
                 }
             },
     ) {
@@ -353,9 +362,15 @@ private val HANDLE_HEIGHT = 44.dp
 private val HANDLE_INSET = 6.dp
 private val BUBBLE_WIDTH = 280.dp
 
-/** A section's mark on the track: a short dash, narrower than the handle that covers it. */
+/**
+ * A section's mark on the track: a short dash, narrower than the handle that covers it, and a longer
+ * one where a part begins, so a long book's parts read as a ruler. Marks closer than [MARK_GAP] to
+ * one already drawn give way.
+ */
 private val MARK_WIDTH = 4.dp
+private val PART_MARK_WIDTH = 10.dp
 private val MARK_HEIGHT = 2.dp
+private val MARK_GAP = 8.dp
 private const val MARK_ALPHA = 0.5f
 
 /** How near a mark the handle has to come to snap to it. */

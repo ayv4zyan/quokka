@@ -27,9 +27,11 @@ class Contents(private val stream: ReadingStream) {
      * at the top and counts the entries above it that the reader sees, so a chapter under a part
      * without a link of its own sits at the top. [start] and [end] are stream indexes; [end] is
      * exclusive and is where the next entry at this depth or above starts, so a part spans all of
-     * its chapters. [section] is the section of [sections] that [start] begins.
+     * its chapters. [section] is the section of [sections] that [start] begins. [part] says whether
+     * it is one of the book's parts, as War and Peace's "BOOK ONE: 1805": an entry at the top with
+     * entries under it.
      */
-    class Entry(val title: String, val depth: Int, val start: Int, val end: Int, val section: Int)
+    class Entry(val title: String, val depth: Int, val start: Int, val end: Int, val section: Int, val part: Boolean)
 
     val sections: List<Section>
 
@@ -70,7 +72,10 @@ class Contents(private val stream: ReadingStream) {
             while (open.isNotEmpty() && listed[open.last()].depth >= start.depth) ends[open.removeLast()] = start.index
             open.addLast(i)
         }
-        outline = listed.mapIndexed { i, start -> Entry(start.title, start.depth, start.index, ends[i].coerceAtLeast(start.index), sectionAt(start.index)) }
+        outline = listed.mapIndexed { i, start ->
+            val part = start.depth == 0 && (listed.getOrNull(i + 1)?.depth ?: 0) > 0
+            Entry(start.title, start.depth, start.index, ends[i].coerceAtLeast(start.index), sectionAt(start.index), part)
+        }
         entries = IntArray(sections.size).also { entries -> outline.forEachIndexed { i, entry -> entries[entry.section] = i } }
     }
 

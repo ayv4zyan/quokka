@@ -109,6 +109,9 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
 
     val sections get() = progress.contents.sections
 
+    /** Whether each of [sections] begins one of the book's parts. */
+    val parts get() = progress.parts
+
     /** The screen moved while the chrome was hidden; its place is read again when the chrome shows. */
     private var stale = false
 

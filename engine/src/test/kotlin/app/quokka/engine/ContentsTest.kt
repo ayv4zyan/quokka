@@ -55,6 +55,11 @@ class ContentsTest {
     }
 
     @Test
+    fun `an entry at the top with entries under it is a part`() {
+        assertEquals(listOf(false, true, false, false, true, false), contents.outline.map { it.part })
+    }
+
+    @Test
     fun `entries the reader can't go to are left out, and what they enclose moves up`() {
         val book = epub3(
             "one.xhtml" to "<h1>One</h1><p>a</p>",
@@ -74,6 +79,7 @@ class ContentsTest {
         val stream = ReadingStream(book)
         val contents = Contents(stream)
         assertEquals(listOf("Chapter One" to 0, "Chapter Two" to 0, "Chapter Three" to 0), contents.outline.map { it.title to it.depth })
+        assertEquals(listOf(false, false, false), contents.outline.map { it.part }, "a part without a place of its own isn't one")
         assertEquals(listOf(stream.indexOf(2, 0), stream.indexOf(3, 0), stream.size), contents.outline.map { it.end })
     }
 
