@@ -41,6 +41,7 @@ import kotlin.math.roundToInt
 
 /** Turns the engine's styled text into Android styled text. */
 internal class Spans(private val typography: Typography, private val pictures: Pictures) {
+    private val bodyLineHeight = LineHeightSpan.Standard(typography.lineHeight)
     /**
      * [lineHeight] is enforced on every line, so a superscript or an inline picture never makes
      * one line taller than the others. [lang] is the block's language when it differs from the book's.
@@ -89,7 +90,11 @@ internal class Spans(private val typography: Typography, private val pictures: P
             text.setSpan(android, span.start, span.end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         if (lang != null) text.setSpan(LocaleSpan(Locale.forLanguageTag(lang)), 0, text.length, Spannable.SPAN_INCLUSIVE_INCLUSIVE)
-        val height = if (holdsPictures) LineHeight(lineHeight, roomAround = paint.textSize * 0.15f) else LineHeightSpan.Standard(lineHeight)
+        val height = when {
+            holdsPictures -> LineHeight(lineHeight, roomAround = paint.textSize * 0.15f)
+            lineHeight == typography.lineHeight -> bodyLineHeight
+            else -> LineHeightSpan.Standard(lineHeight)
+        }
         text.setSpan(height, 0, text.length, Spannable.SPAN_INCLUSIVE_INCLUSIVE)
         return text
     }

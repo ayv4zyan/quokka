@@ -2,18 +2,17 @@ package app.quokka.reader.layout
 
 import android.graphics.Canvas
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.text.LineBreaker
 import android.text.Layout
-import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
+import android.text.style.CharacterStyle
 import android.text.style.LocaleSpan
-import android.text.style.MetricAffectingSpan
 import androidx.core.graphics.withTranslation
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -23,38 +22,101 @@ import kotlin.math.min
  * line's whole slack into its word spaces, squeezing them by up to a third to fit one more word and
  * stretching them without limit, so on a phone's short line the words of one line run together and
  * the next opens holes. Each line is instead set on its own, its slack shared between word spaces
- * and letters within [Stretch]'s limits.
+ * and letters within [Stretch]'s limits via Paint's native word and letter spacing.
  *
- * A line set on its own is a one-line layout of just its text, which measures exactly what it
- * draws, so every position in justified text comes from the line that draws it. Text that isn't
- * justified is measured by its own layout, where the caret at a line's very end is measured
- * on that line rather than at the start of the next.
+ * Unstyled single-direction lines draw and measure directly through Canvas.drawTextRun and
+ * Paint.getRunAdvance/getOffsetForAdvance without building a per-line StaticLayout or copying into
+ * a SpannableStringBuilder. Styled or mixed-direction lines use a one-line StaticLayout with the
+ * same word and letter spacing. Every position in justified text comes from the exact paint and
+ * text that draws it. Text that isn't justified is measured by its own layout, where the caret at
+ * a line's very end is measured on that line rather than at the start of the next.
  */
 
 /** The lines of a justified block's [Layout], each set on its own; the layout still says where each line is vertically. */
-class JustifiedLines internal constructor(private val lines: Array<SetLine>) {
+class JustifiedLines internal constructor(
+    private val lines: Array<SetLine>,
+    private val basePaint: TextPaint,
+) {
     operator fun get(line: Int) = lines[line]
 
-    /** Draws every line on [canvas], translated to the layout's top left; lines outside the canvas's clip are skipped. */
+    /** Draws every visible line on [canvas], translated to the layout's top left; lines outside the canvas's clip are skipped. */
     fun draw(canvas: Canvas, layout: Layout) {
-        for (line in lines.indices) {
-            if (canvas.quickReject(0f, layout.getLineTop(line).toFloat(), layout.width.toFloat(), layout.getLineBottom(line).toFloat())) continue
+        if (lines.isEmpty()) return
+        val clip = scratchRect()
+        if (!canvas.getClipBounds(clip)) return
+        val first = layout.getLineForVertical(clip.top)
+        val last = layout.getLineForVertical(clip.bottom)
+        drawLines(canvas, layout, first, last, clip.top, clip.bottom)
+    }
+
+    /** Draws lines [first]..[last] on [canvas] without clip culling, for recording into a RenderNode. */
+    internal fun drawRange(canvas: Canvas, layout: Layout, first: Int = 0, last: Int = lines.lastIndex) {
+        if (lines.isEmpty() || first > last) return
+        drawLines(canvas, layout, first, last, Int.MIN_VALUE, Int.MAX_VALUE)
+    }
+
+    private fun drawLines(canvas: Canvas, layout: Layout, first: Int, last: Int, clipTop: Int, clipBottom: Int) {
+        var drawPaint: TextPaint? = null
+        var curWordSpacing = 0f
+        var curLetterSpacing = 0f
+        for (line in first..last) {
+            if (clipTop != Int.MIN_VALUE && (layout.getLineBottom(line) <= clipTop || layout.getLineTop(line) >= clipBottom)) continue
             val set = lines[line]
-            canvas.withTranslation(set.dx, set.dy) { set.layout.draw(this) }
+            val styled = set.styledLayout
+            if (styled != null) {
+                canvas.withTranslation(set.dx, set.dy) { styled.draw(this) }
+            } else if (set.sourceStart < set.sourceVisibleEnd) {
+                val paint = drawPaint ?: scratchPaint().also {
+                    it.set(basePaint)
+                    curWordSpacing = it.wordSpacing
+                    curLetterSpacing = it.letterSpacing
+                    drawPaint = it
+                }
+                if (curWordSpacing != set.wordSpacing) {
+                    paint.wordSpacing = set.wordSpacing
+                    curWordSpacing = set.wordSpacing
+                }
+                if (curLetterSpacing != set.letterSpacing) {
+                    paint.letterSpacing = set.letterSpacing
+                    curLetterSpacing = set.letterSpacing
+                }
+                canvas.drawTextRun(
+                    set.source,
+                    set.sourceStart,
+                    set.sourceVisibleEnd,
+                    set.sourceStart,
+                    set.sourceVisibleEnd,
+                    set.dx,
+                    set.baseline,
+                    set.rtl,
+                    paint,
+                )
+            }
         }
     }
 }
 
 /**
- * One line, set on its own: [layout] holds the line's text from [start], [length] characters of
- * the block's text, of which the first [visible] aren't trailing spaces, after [lead] characters a
- * line break may put before them, and ends with the hyphen the break put after them, if any. It is
- * drawn [dx] and [dy] from its block layout's origin, on its line's baseline.
+ * One line, set on its own: either drawn directly from [source][[sourceStart]..[sourceEnd]) with
+ * [wordSpacing] and [letterSpacing], or through [styledLayout] when the line carries inline styles,
+ * tabs or mixed directions. It represents [length] characters of the block's text from [start], of
+ * which the first [visible] aren't trailing spaces, after [lead] characters a line break may put
+ * before them, and ends with the hyphen the break put after them, if any.
  */
 class SetLine internal constructor(
-    val layout: StaticLayout,
+    internal val styledLayout: StaticLayout?,
+    internal val basePaint: TextPaint,
+    internal val source: String,
+    internal val sourceStart: Int,
+    internal val sourceEnd: Int,
+    internal val sourceVisibleEnd: Int,
     val dx: Float,
     val dy: Float,
+    internal val baseline: Float,
+    val wordSpacing: Float,
+    val letterSpacing: Float,
+    private val drawnWidth: Float,
+    internal val rtl: Boolean,
     private val start: Int,
     private val length: Int,
     private val visible: Int,
@@ -62,27 +124,74 @@ class SetLine internal constructor(
     /** Whether the line ends its paragraph, so a caret may sit after its trailing spaces. */
     private val last: Boolean,
     /** Whether the line holds text running against its paragraph's direction, so its ends aren't its edges. */
-    private val mixed: Boolean,
+    internal val mixed: Boolean,
 ) {
+    /** The exact characters this line sets, including any break hyphens. */
+    val text: CharSequence get() = styledLayout?.text ?: source.substring(sourceStart, sourceEnd)
+
     /** Where the caret before the block layout's [offset] is drawn, from the block layout's left; the line's end is after its hyphen. */
     fun horizontal(offset: Int): Float {
         val local = offset - start
-        return dx + layout.getPrimaryHorizontal(if (local >= length) layout.text.length else lead + max(0, local))
+        val styled = styledLayout
+        if (styled != null) {
+            return dx + styled.getPrimaryHorizontal(if (local >= length) styled.text.length else lead + max(0, local))
+        }
+        val target = if (local >= length) sourceEnd else sourceStart + lead + max(0, local)
+        if (!rtl) {
+            if (target <= sourceStart || sourceStart >= sourceEnd) return dx
+            val paint = preparedPaint()
+            return dx + paint.getRunAdvance(source, sourceStart, sourceEnd, sourceStart, sourceEnd, false, min(target, sourceEnd))
+        }
+        val rightEdge = dx + drawnWidth
+        if (target <= sourceStart || sourceStart >= sourceEnd) return rightEdge
+        val runEnd = if (target > sourceVisibleEnd) sourceEnd else sourceVisibleEnd
+        if (sourceStart >= runEnd) return rightEdge
+        val paint = preparedPaint()
+        return rightEdge - paint.getRunAdvance(source, sourceStart, runEnd, sourceStart, runEnd, true, min(target, runEnd))
     }
 
     /** The block layout's offset whose caret is drawn nearest to [x]. */
-    fun offsetFor(x: Float): Int = start + (layout.getOffsetForHorizontal(0, x - dx) - lead).coerceIn(0, if (last) length else visible)
+    fun offsetFor(x: Float): Int {
+        val styled = styledLayout
+        if (styled != null) {
+            return start + (styled.getOffsetForHorizontal(0, x - dx) - lead).coerceIn(0, if (last) length else visible)
+        }
+        val runEnd = if (last) sourceEnd else sourceVisibleEnd
+        if (sourceStart >= runEnd) return start
+        val paint = preparedPaint()
+        val advance = if (rtl) (dx + drawnWidth) - x else x - dx
+        val pos = paint.getOffsetForAdvance(source, sourceStart, runEnd, sourceStart, runEnd, rtl, advance) - sourceStart
+        return start + (pos - lead).coerceIn(0, if (last) length else visible)
+    }
 
     /** Where the line's drawn text starts and ends, its trailing spaces left out. */
-    val left get() = if (mixed) dx + layout.getLineLeft(0) else min(horizontal(start), horizontal(start + visible))
-    val right get() = if (mixed) dx + layout.getLineRight(0) else max(horizontal(start), horizontal(start + visible))
+    val left: Float
+        get() = when {
+            styledLayout == null -> dx
+            mixed -> dx + styledLayout.getLineLeft(0)
+            else -> min(horizontal(start), horizontal(start + visible))
+        }
+
+    val right: Float
+        get() = when {
+            styledLayout == null -> dx + drawnWidth
+            mixed -> dx + styledLayout.getLineRight(0)
+            else -> max(horizontal(start), horizontal(start + visible))
+        }
 
     /** Adds the outline of the block layout's characters from [from] up to [to] on this line to [path], when the line mixes directions. */
     fun selection(from: Int, to: Int, path: Path) {
+        val styled = styledLayout ?: return
         val part = Path()
-        layout.getSelectionPath(lead + (from - start).coerceIn(0, length), lead + (to - start).coerceIn(0, length), part)
+        styled.getSelectionPath(lead + (from - start).coerceIn(0, length), lead + (to - start).coerceIn(0, length), part)
         part.offset(dx, dy)
         path.addPath(part)
+    }
+
+    private fun preparedPaint(): TextPaint = scratchPaint().apply {
+        set(basePaint)
+        wordSpacing = this@SetLine.wordSpacing
+        letterSpacing = this@SetLine.letterSpacing
     }
 }
 
@@ -90,65 +199,196 @@ class SetLine internal constructor(
  * Sets each line of [layout], broken as justified text, on its own, in [paint], the block's: every
  * line but a paragraph's last meets the layout's width.
  */
-fun justify(layout: StaticLayout, paint: TextPaint): JustifiedLines {
-    val space = paint.measureText(" ")
-    val hyphen = if (paint.hasGlyph(HYPHEN)) HYPHEN else "-"
-    return JustifiedLines(Array(layout.lineCount) { line -> setLine(layout, line, paint, space, hyphen) })
+fun justify(
+    layout: StaticLayout,
+    paint: TextPaint,
+    spaceWidth: Float = paint.measureText(" "),
+    hyphen: String = defaultHyphen(paint),
+): JustifiedLines {
+    val text = layout.text
+    val plain = text.toString()
+    val spanned = text as? Spanned
+    var paragraphPaint = paint
+    var paragraphSpace = spaceWidth
+    var hasCharacterSpans = false
+    if (spanned != null) {
+        val styles = spanned.getSpans(0, text.length, CharacterStyle::class.java)
+        val fullLocale = if (styles.size == 1 && styles[0] is LocaleSpan &&
+            spanned.getSpanStart(styles[0]) == 0 && spanned.getSpanEnd(styles[0]) == text.length
+        ) {
+            (styles[0] as LocaleSpan).locale
+        } else {
+            null
+        }
+        if (fullLocale != null) {
+            // A single full-paragraph language span folds into the paint, keeping every line on the plain path.
+            paragraphPaint = TextPaint(paint).apply { textLocale = fullLocale }
+            paragraphSpace = paragraphPaint.measureText(" ")
+        } else {
+            hasCharacterSpans = styles.isNotEmpty()
+        }
+    }
+    val workPaint = scratchPaint()
+    val lines = Array(layout.lineCount) { line ->
+        setLine(layout, line, text, plain, spanned, hasCharacterSpans, paragraphPaint, workPaint, paragraphSpace, hyphen)
+    }
+    return JustifiedLines(lines, paragraphPaint)
 }
 
-private fun setLine(layout: StaticLayout, line: Int, paint: TextPaint, space: Float, hyphen: String): SetLine {
-    val text = layout.text
+/** The hyphen glyph [paint] draws for broken words. */
+internal fun defaultHyphen(paint: TextPaint): String = if (paint.hasGlyph(HYPHEN)) HYPHEN else "-"
+
+private fun setLine(
+    layout: StaticLayout,
+    line: Int,
+    text: CharSequence,
+    plain: String,
+    spanned: Spanned?,
+    hasCharacterSpans: Boolean,
+    paint: TextPaint,
+    workPaint: TextPaint,
+    space: Float,
+    hyphen: String,
+): SetLine {
     val start = layout.getLineStart(line)
     val end = layout.getLineEnd(line)
-    val last = line == layout.lineCount - 1 || (end > start && text[end - 1] == '\n')
-    val contentEnd = if (end > start && text[end - 1] == '\n') end - 1 else end
+    val last = line == layout.lineCount - 1 || (end > start && plain[end - 1] == '\n')
+    val contentEnd = if (end > start && plain[end - 1] == '\n') end - 1 else end
     val visibleEnd = min(layout.visibleEnd(line), contentEnd)
     val (leadText, trailText, dropped) = layout.breakHyphens(line, visibleEnd, contentEnd, hyphen)
+    val lead = leadText.length
+    val rtl = layout.getParagraphDirection(line) == Layout.DIR_RIGHT_TO_LEFT
+    val mixed = layout.mixed(line, start, visibleEnd, rtl)
+    val lineHasSpans = hasCharacterSpans && spanned != null &&
+        spanned.getSpans(start, contentEnd - dropped, CharacterStyle::class.java).isNotEmpty()
+    val useStyledLayout = lineHasSpans || mixed || layout.getLineContainsTab(line)
+
+    val width = layout.width.toFloat()
+    val length = contentEnd - dropped - start
+    val visible = (visibleEnd - start).coerceAtMost(length)
+
+    if (!useStyledLayout) {
+        val source: String
+        val sourceStart: Int
+        val sourceEnd: Int
+        val sourceVisibleEnd: Int
+        if (leadText.isEmpty() && trailText.isEmpty()) {
+            source = plain
+            sourceStart = start
+            sourceEnd = contentEnd
+            sourceVisibleEnd = visibleEnd
+        } else {
+            source = buildString(lead + length + trailText.length) {
+                append(leadText)
+                append(plain, start, contentEnd - dropped)
+                append(trailText)
+            }
+            sourceStart = 0
+            sourceEnd = source.length
+            sourceVisibleEnd = if (trailText.isNotEmpty()) source.length else lead + (visibleEnd - start - dropped).coerceAtLeast(0)
+        }
+
+        val natural = if (sourceStart < sourceVisibleEnd) {
+            paint.getRunAdvance(source, sourceStart, sourceVisibleEnd, sourceStart, sourceVisibleEnd, rtl, sourceVisibleEnd)
+        } else {
+            0f
+        }
+
+        var wordSpacing = 0f
+        var letterSpacing = 0f
+        var drawnWidth = natural
+
+        // A paragraph's last line keeps its natural spacing, unless the breaker squeezed it to fit.
+        if (!last || natural > width) {
+            val spaceCount = countSpaces(source, sourceStart + lead, sourceVisibleEnd)
+            val stretch = Stretch.of(width - natural, spaceCount, sourceVisibleEnd - (sourceStart + lead), space, paint.textSize)
+            letterSpacing = stretch.letterSpacing
+            wordSpacing = stretch.perSpace
+            var unspaced = natural
+            if (letterSpacing != 0f) {
+                workPaint.set(paint)
+                workPaint.wordSpacing = 0f
+                workPaint.letterSpacing = letterSpacing
+                unspaced = workPaint.getRunAdvance(source, sourceStart, sourceVisibleEnd, sourceStart, sourceVisibleEnd, rtl, sourceVisibleEnd)
+                if (spaceCount > 0) {
+                    val maxWord = max(0f, Stretch.mostStretch(space, paint.textSize) - max(0f, letterSpacing) * paint.textSize)
+                    wordSpacing = ((width - unspaced) / spaceCount).coerceAtMost(maxWord)
+                } else if (unspaced != natural) {
+                    // A line of one word takes its letter spacing as measured, so it ends at the edge rather than near it.
+                    val wanted = letterSpacing * (width - natural) / (unspaced - natural)
+                    letterSpacing = if (wanted > 0f) min(wanted, Stretch.MAX_LETTER_SPACING) else max(wanted, -Stretch.MAX_TIGHTENING)
+                    workPaint.letterSpacing = letterSpacing
+                    unspaced = workPaint.getRunAdvance(source, sourceStart, sourceVisibleEnd, sourceStart, sourceVisibleEnd, rtl, sourceVisibleEnd)
+                    wordSpacing = 0f
+                }
+            }
+            drawnWidth = unspaced + wordSpacing * spaceCount
+        }
+
+        return SetLine(
+            styledLayout = null,
+            basePaint = paint,
+            source = source,
+            sourceStart = sourceStart,
+            sourceEnd = sourceEnd,
+            sourceVisibleEnd = sourceVisibleEnd,
+            dx = if (rtl) width - drawnWidth else 0f,
+            dy = 0f,
+            baseline = layout.getLineBaseline(line).toFloat(),
+            wordSpacing = wordSpacing,
+            letterSpacing = letterSpacing,
+            drawnWidth = drawnWidth,
+            rtl = rtl,
+            start = start,
+            length = length,
+            visible = visible,
+            lead = lead,
+            last = last,
+            mixed = false,
+        )
+    }
+
     val setText = SpannableStringBuilder(text, start, contentEnd - dropped)
     if (trailText.isNotEmpty()) setText.appendStyled(trailText)
     if (leadText.isNotEmpty()) setText.prependStyled(leadText)
-    val lead = leadText.length
     // The line's text up to where its trailing spaces start, with its hyphen.
     val visibleSetEnd = if (trailText.isNotEmpty()) setText.length else lead + (visibleEnd - start - dropped).coerceAtLeast(0)
 
     var linePaint = paint
-    val width = layout.width.toFloat()
+    var wordSpacing = 0f
+    var letterSpacing = 0f
     val natural = Layout.getDesiredWidth(setText, 0, visibleSetEnd, paint)
     // A paragraph's last line keeps its natural spacing, unless the breaker squeezed it to fit.
     if (!last || natural > width) {
-        val spaces = (lead until visibleSetEnd).filter { setText[it] == ' ' || setText[it] == NO_BREAK_SPACE }
-        val stretch = Stretch.of(width - natural, spaces.size, visibleSetEnd - lead, space, paint.textSize)
-        var perSpace = stretch.perSpace
+        val spaceCount = countSpaces(setText, lead, visibleSetEnd)
+        val stretch = Stretch.of(width - natural, spaceCount, visibleSetEnd - lead, space, paint.textSize)
+        letterSpacing = stretch.letterSpacing
+        wordSpacing = stretch.perSpace
         var unspaced = natural
-        if (stretch.letterSpacing != 0f) {
-            val spaced = TextPaint().apply {
-                set(paint)
-                letterSpacing = stretch.letterSpacing
-            }
+        if (letterSpacing != 0f) {
+            val spaced = TextPaint(paint).apply { this.letterSpacing = letterSpacing }
             linePaint = spaced
             unspaced = Layout.getDesiredWidth(setText, 0, visibleSetEnd, spaced)
-            if (spaces.isNotEmpty()) {
-                perSpace = ((width - unspaced) / spaces.size).coerceAtMost(Stretch.mostStretch(space, paint.textSize))
+            if (spaceCount > 0) {
+                val maxWord = max(0f, Stretch.mostStretch(space, paint.textSize) - max(0f, letterSpacing) * paint.textSize)
+                wordSpacing = ((width - unspaced) / spaceCount).coerceAtMost(maxWord)
             } else if (unspaced != natural) {
                 // A line of one word takes its letter spacing as measured, so it ends at the edge rather than near it.
-                val wanted = stretch.letterSpacing * (width - natural) / (unspaced - natural)
-                spaced.letterSpacing = if (wanted > 0f) min(wanted, Stretch.MAX_LETTER_SPACING) else max(wanted, -Stretch.MAX_TIGHTENING)
+                val wanted = letterSpacing * (width - natural) / (unspaced - natural)
+                letterSpacing = if (wanted > 0f) min(wanted, Stretch.MAX_LETTER_SPACING) else max(wanted, -Stretch.MAX_TIGHTENING)
+                spaced.letterSpacing = letterSpacing
+                wordSpacing = 0f
             }
         }
-        if (spaces.isNotEmpty() && (perSpace != 0f || linePaint.letterSpacing != 0f)) {
-            val target = unspaced + perSpace * spaces.size
-            // A space loses the letter spacing it had in the line once it is given its own, so it gets that back too.
-            val added = perSpace + linePaint.letterSpacing * linePaint.textSize
-            widenSpaces(setText, spaces, added)
-            // A space in another size or face may take its letter spacing a hair differently, so what's left is shared once more.
-            val short = target - Layout.getDesiredWidth(setText, 0, visibleSetEnd, linePaint)
-            if (abs(short) > PRECISION) widenSpaces(setText, spaces, added + short / spaces.size)
+        if (spaceCount > 0 && wordSpacing != 0f) {
+            val adjusted = if (linePaint === paint) TextPaint(paint).also { linePaint = it } else linePaint
+            adjusted.wordSpacing = wordSpacing
         }
     }
 
-    val rtl = layout.getParagraphDirection(line) == Layout.DIR_RIGHT_TO_LEFT
     // Room past the column, so a line that rounds a hair wider than it never wraps.
-    val room = layout.width + ceil(paint.textSize).toInt()
+    val trailing = max(1, contentEnd - visibleEnd)
+    val room = layout.width + ceil(paint.textSize).toInt() * trailing
     val setLayout = StaticLayout.Builder.obtain(setText, 0, setText.length, linePaint, room)
         .setAlignment(Layout.Alignment.ALIGN_NORMAL)
         .setTextDirection(if (rtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
@@ -160,40 +400,37 @@ private fun setLine(layout: StaticLayout, line: Int, paint: TextPaint, space: Fl
         .setMaxLines(1)
         .build()
     return SetLine(
-        layout = setLayout,
+        styledLayout = setLayout,
+        basePaint = linePaint,
+        source = "",
+        sourceStart = 0,
+        sourceEnd = 0,
+        sourceVisibleEnd = 0,
         // A right-to-left line is set against the right edge of its room, which is the column's.
         dx = if (rtl) (layout.width - room).toFloat() else 0f,
         dy = (layout.getLineBaseline(line) - setLayout.getLineBaseline(0)).toFloat(),
+        baseline = layout.getLineBaseline(line).toFloat(),
+        wordSpacing = wordSpacing,
+        letterSpacing = letterSpacing,
+        drawnWidth = 0f,
+        rtl = rtl,
         start = start,
-        length = contentEnd - dropped - start,
-        visible = (visibleEnd - start).coerceAtMost(contentEnd - dropped - start),
+        length = length,
+        visible = visible,
         lead = lead,
         last = last,
-        mixed = layout.mixed(line),
+        mixed = mixed,
     )
 }
 
-/** Widens each of [spaces] in [text] by [pixels] (or narrows it, when negative). */
-private fun widenSpaces(text: SpannableStringBuilder, spaces: List<Int>, pixels: Float) {
-    for (at in spaces) {
-        for (old in text.getSpans(at, at + 1, WordSpace::class.java)) text.removeSpan(old)
-        text.setSpan(WordSpace(pixels), at, at + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+/** Counts word spaces that Paint.wordSpacing widens in [text][[from]..[to]). */
+private fun countSpaces(text: CharSequence, from: Int, to: Int): Int {
+    var count = 0
+    for (i in from until to) {
+        val c = text[i]
+        if (c == ' ' || c == NO_BREAK_SPACE) count++
     }
-}
-
-/**
- * A word space [pixels] wider than its glyph, as letter spacing on the space alone, which Android
- * measures to the fraction of a pixel and draws as part of the text, so underlines run on across it.
- * It comes after the line's other spans, so the size it divides by is the space's own.
- */
-private class WordSpace(private val pixels: Float) : MetricAffectingSpan() {
-    override fun updateMeasureState(paint: TextPaint) = apply(paint)
-
-    override fun updateDrawState(paint: TextPaint) = apply(paint)
-
-    private fun apply(paint: TextPaint) {
-        paint.letterSpacing = pixels / paint.textSize
-    }
+    return count
 }
 
 /** Adds [added] at the end of the text, in the style of the character before it. */
@@ -234,14 +471,20 @@ private fun Layout.breakHyphens(line: Int, visibleEnd: Int, contentEnd: Int, hyp
         (Character.isLetterOrDigit(lastChar) || isMark(lastChar) || lastChar == SOFT_HYPHEN || lastChar == MIDDLE_DOT)
     val trail = when {
         !inWord -> ""
-        (start until end).any { isBreakBetweenWords(text[it]) } -> endHyphen(text, contentEnd - 1 - replaced, hyphen)
+        hasBreakBetweenWords(text, start, end) -> endHyphen(text, contentEnd - 1 - replaced, hyphen)
         else -> endHyphen(text, contentEnd - 1 - replaced, hyphen).takeIf {
             Layout.getDesiredWidth(text, start, contentEnd - replaced, paint) + paint.measureText(it) <= width + PRECISION
         }.orEmpty()
     }
     val afterHyphen = start > 0 && (text[start - 1] == '-' || text[start - 1] == '\u2010') && start < text.length && Character.isLetter(text[start])
     val lead = if (afterHyphen && languageAt(start) in REPEATS_HYPHEN) hyphen else ""
+    if (lead.isEmpty() && trail.isEmpty()) return NO_HYPHENS
     return Triple(lead, trail, if (trail.isNotEmpty()) replaced else 0)
+}
+
+private fun hasBreakBetweenWords(text: CharSequence, start: Int, end: Int): Boolean {
+    for (i in start until end) if (isBreakBetweenWords(text[i])) return true
+    return false
 }
 
 /** Where a line may break between words: a space, or a hyphen or dash in the text. */
@@ -271,11 +514,17 @@ private fun endHyphen(text: CharSequence, at: Int, hyphen: String): String {
 
 private fun isMark(c: Char) = Character.getType(c).let { it == Character.NON_SPACING_MARK.toInt() || it == Character.COMBINING_SPACING_MARK.toInt() }
 
+private val scratchPaintPool = ThreadLocal.withInitial(::TextPaint)
+private val scratchRectPool = ThreadLocal.withInitial(::Rect)
+
+private fun scratchPaint(): TextPaint = checkNotNull(scratchPaintPool.get())
+private fun scratchRect(): Rect = checkNotNull(scratchRectPool.get())
+
 private val NO_HYPHENS = Triple("", "", 0)
 private const val SOFT_HYPHEN = '\u00AD'
 private const val MIDDLE_DOT = '\u00B7'
 private const val HYPHEN = "‐"
-private const val NO_BREAK_SPACE = ' '
+private const val NO_BREAK_SPACE = '\u00A0'
 
 /** How near the column's edge, in pixels, a justified line must end. */
 private const val PRECISION = 0.25f
@@ -306,7 +555,8 @@ fun Layout.drawnSelectionPath(start: Int, end: Int, justified: JustifiedLines?, 
         val to = min(end, lineEnd)
         // A range that runs on past the line covers the line up to where its text ends.
         val until = if (to == lineEnd && end > lineEnd) visibleEnd(line) else to
-        if (mixed(line)) {
+        val isMixed = if (justified != null) justified[line].mixed else mixed(line)
+        if (isMixed) {
             if (justified != null) {
                 justified[line].selection(from, until, path)
             } else {
@@ -346,13 +596,20 @@ private fun Layout.visibleEnd(line: Int): Int {
 private fun Layout.isRtl(line: Int) = getParagraphDirection(line) == Layout.DIR_RIGHT_TO_LEFT
 
 /** Whether [line] holds text running against its paragraph's direction. */
-private fun Layout.mixed(line: Int): Boolean {
-    val rtl = isRtl(line)
-    for (i in getLineStart(line) until visibleEnd(line)) {
-        val direction = Character.getDirectionality(text[i])
-        val against = if (rtl) direction == Character.DIRECTIONALITY_LEFT_TO_RIGHT
-        else direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT || direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
-        if (against) return true
+private fun Layout.mixed(line: Int, start: Int = getLineStart(line), end: Int = visibleEnd(line), rtl: Boolean = isRtl(line)): Boolean {
+    if (!rtl) {
+        // Right-to-left scripts start at U+0590 (Hebrew); Latin, Greek, Cyrillic and ASCII never run against LTR.
+        for (i in start until end) {
+            val c = text[i]
+            if (c >= '\u0590') {
+                val direction = Character.getDirectionality(c)
+                if (direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT || direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) return true
+            }
+        }
+        return false
+    }
+    for (i in start until end) {
+        if (Character.getDirectionality(text[i]) == Character.DIRECTIONALITY_LEFT_TO_RIGHT) return true
     }
     return false
 }

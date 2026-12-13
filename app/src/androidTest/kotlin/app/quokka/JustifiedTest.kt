@@ -1,6 +1,10 @@
 package app.quokka
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Typeface
 import android.graphics.text.LineBreaker
 import android.text.Layout
 import android.text.SpannableString
@@ -8,6 +12,9 @@ import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
+import android.text.style.LocaleSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import android.text.style.UnderlineSpan
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -17,6 +24,7 @@ import app.quokka.reader.layout.drawnHorizontal
 import app.quokka.reader.layout.drawnLineLeft
 import app.quokka.reader.layout.drawnLineRight
 import app.quokka.reader.layout.drawnOffsetForHorizontal
+import app.quokka.reader.layout.drawnSelectionPath
 import app.quokka.reader.layout.justify
 import app.quokka.style.Face
 import app.quokka.style.Fonts
@@ -65,6 +73,11 @@ class JustifiedTest {
                 val right = layout.drawnLineRight(line, lines)
                 assertTrue("$face line $line ends at $right, past the column's ${layout.width}", right <= layout.width + 0.5f)
                 assertEquals("$face line $line starts at the column's edge", 0f, layout.drawnLineLeft(line, lines), 0.5f)
+                // Measured advance at the visible end must agree with the cached line right edge.
+                var visibleEnd = layout.getLineEnd(line)
+                val start = layout.getLineStart(line)
+                while (visibleEnd > start && layout.text[visibleEnd - 1] == ' ') visibleEnd--
+                assertEquals("$face line $line measured end agrees with right", right, layout.drawnHorizontal(visibleEnd, lines, line), 0.5f)
                 if (!lastOfParagraph(layout, line) && abs(right - layout.width) <= 0.5f) flush++
             }
             // A line too loose to fill without holes stays a little short; that is rare.
@@ -80,7 +93,7 @@ class JustifiedTest {
         val last = layout.lineCount - 1
         val natural = Layout.getDesiredWidth(layout.text, layout.getLineStart(last), layout.getLineEnd(last), paint)
         assertEquals(natural, layout.drawnLineRight(last, lines), 0.5f)
-        assertEquals(0f, lines[last].layout.paint.letterSpacing)
+        assertEquals(0f, lines[last].letterSpacing)
     }
 
     @Test
@@ -90,7 +103,7 @@ class JustifiedTest {
         val lines = justify(layout, paint)
         var spaced = 0
         for (line in 0 until layout.lineCount) {
-            val letterSpacing = lines[line].layout.paint.letterSpacing
+            val letterSpacing = lines[line].letterSpacing
             assertTrue("line $line letter spacing $letterSpacing", letterSpacing in -Stretch.MAX_TIGHTENING..Stretch.MAX_LETTER_SPACING + 0.0001f)
             if (letterSpacing != 0f) spaced++
         }
@@ -127,7 +140,7 @@ class JustifiedTest {
             val end = layout.getLineEnd(line)
             if (!text[end - 1].isLetter() || !text[end].isLetter()) continue
             broken++
-            val set = lines[line].layout.text
+            val set = lines[line].text
             assertTrue("line $line ends \"${set.takeLast(4)}\"", set.last() == '‐' || set.last() == '-')
         }
         assertTrue("the prose breaks a word somewhere", broken > 0)
@@ -140,7 +153,7 @@ class JustifiedTest {
         val lines = justify(layout, paint)
         val drawn = StringBuilder()
         for (line in 0 until layout.lineCount) {
-            val set = lines[line].layout.text.toString()
+            val set = lines[line].text.toString()
             drawn.append(set.removeSuffix("‐").removeSuffix("-").takeIf { set.length == layout.getLineEnd(line) - layout.getLineStart(line) + 1 } ?: set)
         }
         assertEquals(PROSE, drawn.toString())
@@ -186,10 +199,74 @@ class JustifiedTest {
         text.setSpan(UnderlineSpan(), 0, 200, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         val layout = layout(text, paint)
         val lines = justify(layout, paint)
-        val set = lines[0].layout.text as Spanned
+        val set = lines[0].text as Spanned
         val underlines = set.getSpans(0, set.length, UnderlineSpan::class.java)
         assertEquals(1, underlines.size)
         assertEquals(0, set.getSpanStart(underlines[0]))
+    }
+
+    @Test
+    fun aStyledParagraphWithMixedSizesMeetsTheColumnsEdge() {
+        val paint = paint()
+        val text = SpannableString(PROSE)
+        text.setSpan(StyleSpan(Typeface.ITALIC), 20, 90, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        text.setSpan(RelativeSizeSpan(0.75f), 110, 170, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        text.setSpan(UnderlineSpan(), 180, 260, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val layout = layout(text, paint)
+        val lines = justify(layout, paint)
+        var flush = 0
+        for (line in 0 until layout.lineCount) {
+            val right = layout.drawnLineRight(line, lines)
+            assertTrue("styled line $line ends at $right, past ${layout.width}", right <= layout.width + 0.5f)
+            assertEquals("styled line $line starts at 0", 0f, layout.drawnLineLeft(line, lines), 0.5f)
+            if (!lastOfParagraph(layout, line) && abs(right - layout.width) <= 0.5f) flush++
+        }
+        assertTrue("only $flush of ${layout.lineCount - 1} styled lines are flush", flush >= (layout.lineCount - 1) * 0.9)
+    }
+
+    @Test
+    fun aFullParagraphLocaleSpanMeetsTheColumnsEdge() {
+        val paint = paint()
+        val text = SpannableString(PROSE)
+        text.setSpan(LocaleSpan(Locale.US), 0, text.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+        val layout = layout(text, paint)
+        val lines = justify(layout, paint)
+        for (line in 0 until layout.lineCount - 1) {
+            val right = layout.drawnLineRight(line, lines)
+            assertTrue("locale line $line ends at $right, past ${layout.width}", right <= layout.width + 0.5f)
+        }
+    }
+
+    @Test
+    fun aMixedDirectionParagraphDrawsAndSelectsCleanly() {
+        val paint = paint()
+        val mixed = "בראשית ברא אלהים את השמים (Genesis 1:1) ואת הארץ. והארץ היתה תהו ובהו וחשך על פני תהום."
+        val layout = layout(mixed, paint)
+        val lines = justify(layout, paint)
+        val bitmap = Bitmap.createBitmap(layout.width + 16, layout.height + 16, Bitmap.Config.ARGB_8888)
+        try {
+            lines.draw(Canvas(bitmap), layout)
+            val path = Path()
+            layout.drawnSelectionPath(0, mixed.length, lines, path)
+            assertTrue("selection path covers mixed text", !path.isEmpty)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun aLineWithATabDrawsAndMeasuresWithoutBreaking() {
+        val paint = paint()
+        val tabbed = "First\tsecond word in a paragraph that wraps across more than one line of ordinary prose."
+        val layout = layout(tabbed, paint)
+        val lines = justify(layout, paint)
+        val bitmap = Bitmap.createBitmap(layout.width + 16, layout.height + 16, Bitmap.Config.ARGB_8888)
+        try {
+            lines.draw(Canvas(bitmap), layout)
+            assertTrue(layout.drawnLineRight(0, lines) <= layout.width + 0.5f)
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     private companion object {
