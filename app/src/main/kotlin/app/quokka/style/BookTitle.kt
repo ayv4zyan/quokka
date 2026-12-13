@@ -30,14 +30,11 @@ fun BookTitle(
     maxLines: Int = 1,
     heading: Boolean = false,
 ) {
-    val family = remember(fonts) { FontFamily(fonts.family) }
     val capitals = inCapitals(title)
     Text(
         // The font's small capitals stand in for lowercase letters, so capitals become lowercase to take them.
         if (capitals) title.lowercase(Locale.ROOT) else title,
-        style = style.copy(
-            fontFamily = family,
-            fontSize = style.fontSize * fonts.sizeScale,
+        style = inBookFace(fonts, style).copy(
             fontWeight = FontWeight.Normal,
             fontFeatureSettings = if (capitals || heading) SMALL_CAPS else null,
         ),
@@ -46,6 +43,17 @@ fun BookTitle(
         overflow = TextOverflow.Ellipsis,
         modifier = modifier.clearAndSetSemantics { text = AnnotatedString(title) },
     )
+}
+
+/**
+ * [style] for the book's own words wherever they show outside the page, as a title, a search's
+ * snippet or a highlight: in the reader's face, [fonts], as the page and its footnotes set them,
+ * sized so its lowercase stands as tall as the default face's would at [style]'s size.
+ */
+@Composable
+fun inBookFace(fonts: FaceFonts, style: TextStyle): TextStyle {
+    val family = remember(fonts) { FontFamily(fonts.family) }
+    return style.copy(fontFamily = family, fontSize = style.fontSize * fonts.sizeScale, lineHeight = style.lineHeight * fonts.sizeScale)
 }
 
 /**
