@@ -200,21 +200,24 @@ private fun PartRow(entry: Entry, fonts: FaceFonts, place: Place, time: String, 
 @Composable
 private fun EntryRow(entry: Entry, fonts: FaceFonts, place: Place, time: String, gapAfter: Boolean, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        Row(
+        // Centered in the row whatever the face's own line spacing, which baseline alignment carries into the line.
+        Box(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = ROW_HEIGHT)
                 .then(rowModifier(entry, place, onClick))
                 .padding(horizontal = PILL_PADDING, vertical = ROW_PADDING),
-            horizontalArrangement = Arrangement.spacedBy(TIME_GAP),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            val color = when (place) {
-                Place.READ -> MaterialTheme.colorScheme.onSurfaceVariant
-                Place.HERE -> MaterialTheme.colorScheme.onSecondaryContainer
-                Place.AHEAD -> MaterialTheme.colorScheme.onSurface
+            Row(horizontalArrangement = Arrangement.spacedBy(TIME_GAP)) {
+                val color = when (place) {
+                    Place.READ -> MaterialTheme.colorScheme.onSurfaceVariant
+                    Place.HERE -> MaterialTheme.colorScheme.onSecondaryContainer
+                    Place.AHEAD -> MaterialTheme.colorScheme.onSurface
+                }
+                BookTitle(entry.title, fonts, style = MaterialTheme.typography.bodyLarge, color = color, maxLines = 2, modifier = Modifier.weight(1f).alignByBaseline())
+                Time(time, place)
             }
-            BookTitle(entry.title, fonts, style = MaterialTheme.typography.bodyLarge, color = color, maxLines = 2, modifier = Modifier.weight(1f).alignByBaseline())
-            Time(time, place)
         }
         if (gapAfter) Spacer(Modifier.height(GROUP_GAP))
     }
@@ -259,7 +262,7 @@ private val HEADER_GAP = 4.dp
 
 /** A chapter is a touch target's height; a part's heading is shorter, and space sets each part's chapters apart. */
 private val ROW_HEIGHT = 48.dp
-private val ROW_PADDING = 12.dp
+private val ROW_PADDING = 8.dp
 private val PART_HEIGHT = 40.dp
 private val GROUP_GAP = 16.dp
 
