@@ -22,11 +22,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -75,13 +77,17 @@ import kotlin.math.roundToInt
 /**
  * The search sheet: a field, and below it what the query finds as the reader types, grouped under
  * the contents' titles, the book's words set in the reader's face, [fonts], as the contents set
- * them. A tap on a result goes there. The sheet leaves the top of the screen to the text, where the matches on
- * screen are marked.
+ * them. A tap on a result goes there. The sheet leaves the top of the screen to the text, where the
+ * matches on screen are marked; [onShown] says when the sheet comes and goes, so the page dims
+ * around them as it dims under every other sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun SearchSheet(search: SearchState, fonts: FaceFonts, onResult: (Destination) -> Unit) {
+fun SearchSheet(search: SearchState, fonts: FaceFonts, onShown: (Boolean) -> Unit, onResult: (Destination) -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // The page dims as the sheet starts to come and brightens as it starts to go, in step with it.
+    LaunchedEffect(sheet) { snapshotFlow { sheet.targetValue != SheetValue.Hidden }.collect(onShown) }
+    DisposableEffect(Unit) { onDispose { onShown(false) } }
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
     LaunchedEffect(search) { search.findAsTyped() }
@@ -94,7 +100,7 @@ fun SearchSheet(search: SearchState, fonts: FaceFonts, onResult: (Destination) -
         shape = SheetShape,
         containerColor = container,
         dragHandle = { SheetDragHandle() },
-        // The text above the sheet stays clear, with its matches marked.
+        // The page draws its own dimming, which leaves its matches out.
         scrimColor = Color.Transparent,
         contentWindowInsets = { WindowInsets(0) },
         modifier = Modifier.modalSheetShadow(sheet).semantics { testTagsAsResourceId = true }.testTag(TAG_SHEET),
