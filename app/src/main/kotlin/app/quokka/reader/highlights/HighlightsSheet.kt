@@ -28,6 +28,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quokka.R
 import app.quokka.library.OpenBook
+import app.quokka.style.BookTitle
+import app.quokka.style.FaceFonts
 import app.quokka.style.SheetDragHandle
 import app.quokka.style.SheetShape
 import app.quokka.style.SheetTextInset
@@ -35,10 +37,13 @@ import app.quokka.style.SheetTitle
 import app.quokka.style.modalSheetShadow
 import app.quokka.style.sheetContainerColor
 
-/** Every highlight in [book] in reading order, each under its chapter's title. Tapping one goes there. */
+/**
+ * Every highlight in [book] in reading order, each under the title of its place in the contents,
+ * set in the reader's face, [fonts], as the contents and search name it. Tapping one goes there.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
-fun HighlightsSheet(book: OpenBook, highlights: List<PlacedHighlight>, onJump: (PlacedHighlight) -> Unit, onDismiss: () -> Unit) {
+fun HighlightsSheet(book: OpenBook, highlights: List<PlacedHighlight>, fonts: FaceFonts, onJump: (PlacedHighlight) -> Unit, onDismiss: () -> Unit) {
     val sheet = rememberModalBottomSheetState()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -60,7 +65,7 @@ fun HighlightsSheet(book: OpenBook, highlights: List<PlacedHighlight>, onJump: (
         }
         LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding()) {
             items(highlights, key = { it.highlight.id }) { placed ->
-                val chapter = book.book.chapters[book.stream.chapter(placed.range.start.index)].title
+                val section = book.contents.sections[book.contents.sectionAt(placed.range.start.index)]
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -70,9 +75,7 @@ fun HighlightsSheet(book: OpenBook, highlights: List<PlacedHighlight>, onJump: (
                         .testTag("highlight"),
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    if (chapter != null) {
-                        Text(chapter, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    BookTitle(section.title, fonts, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(placed.highlight.text, style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
             }

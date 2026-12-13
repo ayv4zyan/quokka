@@ -286,6 +286,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
         HighlightsSheet(
             book = book,
             highlights = placed,
+            fonts = fonts,
             onJump = { highlight ->
                 viewModel.closeHighlights()
                 view?.jumpTo(book.stream.position(highlight.range.start.index, highlight.range.start.offset))
