@@ -53,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -184,6 +185,10 @@ fun SearchSheet(search: SearchState, fonts: FaceFonts, onShown: (Boolean) -> Uni
                     modifier = Modifier.padding(start = SheetTextInset, end = SheetTextInset, top = 12.dp).testTag(TAG_COUNT),
                 )
             }
+            val snippetStyle = inBookFace(fonts, MaterialTheme.typography.bodyMedium)
+            val emphasisColor = MaterialTheme.colorScheme.onSurface
+            val emphasisBg = MaterialTheme.colorScheme.primaryContainer
+            val emphasis = remember(emphasisColor, emphasisBg) { SpanStyle(color = emphasisColor, background = emphasisBg) }
             LazyColumn(Modifier.weight(1f).nestedScroll(putKeyboardAway), state = search.list) {
                 var index = 0
                 for (group in found?.groups.orEmpty()) {
@@ -191,7 +196,7 @@ fun SearchSheet(search: SearchState, fonts: FaceFonts, onShown: (Boolean) -> Uni
                     stickyHeader(contentType = "title") { SheetHeading(group.title, group.matches.size.toString(), fonts, search.list, heading, container) }
                     index += 1 + group.matches.size
                     items(group.matches, contentType = { "result" }) { match ->
-                        Result(match, fonts) {
+                        Result(match, snippetStyle, emphasis) {
                             focusManager.clearFocus()
                             keyboardController?.hide()
                             search.destinationOf(match)?.let(onResult)
@@ -206,10 +211,9 @@ fun SearchSheet(search: SearchState, fonts: FaceFonts, onShown: (Boolean) -> Uni
     }
 }
 
-/** One match: the text around it in the reader's face, [fonts], with the match standing out, and a label when it is in a note. */
+/** One match: the text around it in [snippetStyle], with the match standing out in [emphasis], and a label when it is in a note. */
 @Composable
-private fun Result(match: Match, fonts: FaceFonts, onClick: () -> Unit) {
-    val emphasis = SpanStyle(color = MaterialTheme.colorScheme.onSurface, background = MaterialTheme.colorScheme.primaryContainer)
+private fun Result(match: Match, snippetStyle: TextStyle, emphasis: SpanStyle, onClick: () -> Unit) {
     val snippet = remember(match) { match.snippet() }
     val text = remember(snippet, emphasis) {
         buildAnnotatedString {
@@ -228,7 +232,7 @@ private fun Result(match: Match, fonts: FaceFonts, onClick: () -> Unit) {
         if (match.place is Place.Note) {
             Text(stringResource(R.string.search_in_note), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
-        Text(text, style = inBookFace(fonts, MaterialTheme.typography.bodyMedium), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(text, style = snippetStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
 }
 

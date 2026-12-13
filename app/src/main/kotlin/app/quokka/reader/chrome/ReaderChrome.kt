@@ -112,6 +112,7 @@ fun ReaderChrome(
     val scrubbing = state.scrubbing >= 0
     // The bar grows with the system's text size, and the scrubber's track ends above it.
     var barHeight by remember { mutableStateOf(BAR_HEIGHT) }
+    val onBarHeight = remember { { height: Dp -> barHeight = height } }
     // Tags double as resource ids, so UI Automator finds the chrome the way it finds views.
     Box(modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
         if (onScreen) {
@@ -121,7 +122,7 @@ fun ReaderChrome(
                     .onSizeChanged { state.barMeasured(it.height) }
                     .graphicsLayer { translationY = ((1f - state.revealed) + state.backProgress * BACK_SHIFT) * size.height },
             ) {
-                BottomBar(state, page, fonts, onLibrary, onContents, { barHeight = it }, actions)
+                BottomBar(state, page, fonts, onLibrary, onContents, onBarHeight, actions)
             }
         }
         if (onScreen || scrubbing) {
@@ -153,10 +154,11 @@ private fun BottomBar(
     actions: @Composable RowScope.() -> Unit,
 ) {
     val bar = page.copy(alpha = BAR_ALPHA)
+    val fade = remember(bar) { Brush.verticalGradient(listOf(bar.copy(alpha = 0f), bar)) }
     val density = LocalDensity.current
     Column(Modifier.fillMaxWidth()) {
         // The text dissolves into the bar instead of meeting an edge.
-        Box(Modifier.fillMaxWidth().height(BAR_FADE).background(Brush.verticalGradient(listOf(bar.copy(alpha = 0f), bar))))
+        Box(Modifier.fillMaxWidth().height(BAR_FADE).background(fade))
         // Every button on the bar, the features' too, takes its icon color from here.
         Surface(
             color = bar,

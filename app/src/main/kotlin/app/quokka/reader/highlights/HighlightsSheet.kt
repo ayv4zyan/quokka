@@ -65,6 +65,7 @@ fun HighlightsSheet(book: OpenBook, highlights: List<PlacedHighlight>, fonts: Fa
             )
             return@ModalBottomSheet
         }
+        val highlightStyle = inBookFace(fonts, MaterialTheme.typography.bodyLarge)
         LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding()) {
             items(highlights, key = { it.highlight.id }) { placed ->
                 val section = book.contents.sections[book.contents.sectionAt(placed.range.start.index)]
@@ -78,7 +79,7 @@ fun HighlightsSheet(book: OpenBook, highlights: List<PlacedHighlight>, fonts: Fa
                     verticalArrangement = Arrangement.Center,
                 ) {
                     BookTitle(section.title, fonts, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(placed.highlight.text, style = inBookFace(fonts, MaterialTheme.typography.bodyLarge), maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    Text(placed.highlight.text, style = highlightStyle, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

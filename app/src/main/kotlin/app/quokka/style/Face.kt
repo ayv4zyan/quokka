@@ -9,6 +9,7 @@ import android.graphics.fonts.FontFamily
 import android.graphics.fonts.FontStyle
 import androidx.annotation.FontRes
 import androidx.annotation.StringRes
+import androidx.compose.ui.text.font.FontFamily as ComposeFontFamily
 import app.quokka.R
 import java.util.concurrent.ConcurrentHashMap
 
@@ -46,7 +47,10 @@ private const val SANS = "sans-serif"
  * [face] ready to draw with: its four styles as one family, so the text system picks the real
  * italic and bold for emphasis, and the size that makes its lowercase as tall as the default face's.
  */
-class FaceFonts(val face: Face, val family: Typeface, val sizeScale: Float)
+class FaceFonts(val face: Face, val family: Typeface, val sizeScale: Float) {
+    /** Compose [FontFamily] wrapper created once per face so every list row and sheet shares it. */
+    val composeFamily: ComposeFontFamily by lazy { ComposeFontFamily(family) }
+}
 
 /** Loads each face once, from any thread. */
 class Fonts(private val resources: Resources) {

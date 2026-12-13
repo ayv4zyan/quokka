@@ -99,7 +99,7 @@ class FoundMarks(private val view: View) {
         dimming?.cancel()
         dimming = ValueAnimator.ofFloat(dim, target).apply {
             duration = DIM_MS
-            interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+            interpolator = DIM_INTERPOLATOR
             addUpdateListener {
                 dim = it.animatedValue as Float
                 view.invalidate()
@@ -114,12 +114,18 @@ class FoundMarks(private val view: View) {
     }
 
     /** Call before a frame's blocks draw. */
-    fun beginFrame() = lit.reset()
+    fun beginFrame() {
+        if (dim > 0f || !lit.isEmpty) lit.reset()
+    }
 
     /** Dims the page drawn on [canvas], [width] by [height], all but the matches this frame drew. */
     fun drawDim(canvas: Canvas, width: Int, height: Int) {
         if (dim <= 0f) return
         dimPaint.alpha = (SCRIM_ALPHA * dim * 255).roundToInt()
+        if (lit.isEmpty) {
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
+            return
+        }
         canvas.withSave {
             clipOutPath(lit)
             drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
@@ -137,12 +143,17 @@ class FoundMarks(private val view: View) {
 
     fun clear() {
         view.removeCallbacks(fade)
+        dimming?.cancel()
+        dimming = null
+        dim = 0f
+        lit.reset()
         landed = null
         matches = null
     }
 
     /** Paints the marks in block [index], drawn at [top], behind its glyphs, in the page's [colors]. */
     fun paintBehind(canvas: Canvas, index: Int, block: BlockLayout, top: Float, colors: Typography.Colors) {
+        if (matches == null && landed == null) return
         val pieces = block.pieces
         if (pieces.isEmpty()) return
         matches?.let { matches ->
@@ -187,5 +198,6 @@ class FoundMarks(private val view: View) {
         /** As dark as Material's scrim under a modal sheet, the other sheets' scrim, and as quick as a sheet comes. */
         private const val SCRIM_ALPHA = 0.32f
         private const val DIM_MS = 300L
+        private val DIM_INTERPOLATOR = PathInterpolator(0.2f, 0f, 0f, 1f)
     }
 }
