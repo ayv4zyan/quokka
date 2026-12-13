@@ -24,6 +24,8 @@ import app.quokka.reader.chrome.TAG_LIBRARY
 import app.quokka.reader.chrome.TAG_SCRUBBER
 import app.quokka.reader.chrome.TAG_TIME_LEFT
 import app.quokka.reader.chrome.TAG_TITLE
+import app.quokka.reader.contents.TAG_CONTENTS_ENTRY
+import app.quokka.reader.contents.TAG_CONTENTS_SHEET
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -194,6 +196,37 @@ class ChromeTest {
         assertEquals(next.title, ui.findObject(By.res(TAG_TITLE)).text)
         ui.pressBack()
         assertEquals(start.position, settled(view).position)
+    }
+
+    @Test
+    fun theChapterTitleOpensTheContentsWhereAnEntryGoesToItsHeadingAndBackReturns() {
+        // Into Chapter 7, so its heading is off screen.
+        val view = openAt(Position(13, 3))
+        val start = settled(view)
+        ui.findObject(By.res(TAG_TITLE)).click()
+        assertNotNull("No contents sheet", ui.wait(Until.findObject(By.res(TAG_CONTENTS_SHEET)), 5_000))
+
+        // The reader's chapter is in view, marked, with its reading time. Compose tells accessibility
+        // a selected entry outside tabs is checked, and TalkBack says "Selected".
+        val current = ui.wait(Until.findObject(By.res(TAG_CONTENTS_ENTRY).checked(true)), 5_000)
+        assertNotNull("No entry is marked as the reader's", current)
+        assertNotNull("The marked entry isn't Chapter 7", current.findObject(By.text("Chapter 7")))
+        assertNotNull("No reading time", current.findObject(By.textEndsWith(" min")))
+        assertEquals(1, ui.findObjects(By.res(TAG_CONTENTS_ENTRY).checked(true)).size)
+        screenshot("contents-sheet")
+
+        // Another chapter: the sheet goes, and its heading is the reader's line.
+        ui.findObject(By.res(TAG_CONTENTS_ENTRY).hasDescendant(By.text("Chapter 9"))).click()
+        assertTrue("The sheet stayed", ui.wait(Until.gone(By.res(TAG_CONTENTS_SHEET)), 5_000))
+        val stream = ReadingStream(view.book!!)
+        val chapter9 = Contents(stream).outline.single { it.title == "Chapter 9" }
+        assertEquals(stream.position(chapter9.start), settled(view).position)
+        assertEquals("Chapter 9", ui.findObject(By.res(TAG_TITLE)).text)
+
+        // Back returns to where the reader was.
+        ui.pressBack()
+        assertEquals(start.position, settled(view).position)
+        assertEquals("Chapter 7", ui.findObject(By.res(TAG_TITLE)).text)
     }
 
     @Test

@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -62,6 +65,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -81,13 +85,16 @@ import kotlin.math.roundToInt
  * edge. Both come and go together with the status bar, sliding with the reader's scroll, and
  * never move the text.
  *
- * [actions] are the feature buttons at the right of the bar, one per feature.
+ * [onContents] opens the contents from the chapter title in the bar, or is null when the book has
+ * no contents worth a list. [actions] are the feature buttons at the right of the bar, one per
+ * feature.
  */
 @Composable
 fun ReaderChrome(
     state: ChromeState,
     page: Color,
     onLibrary: () -> Unit,
+    onContents: (() -> Unit)?,
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -104,7 +111,7 @@ fun ReaderChrome(
                     .onSizeChanged { state.barMeasured(it.height) }
                     .graphicsLayer { translationY = ((1f - state.revealed) + state.backProgress * BACK_SHIFT) * size.height },
             ) {
-                BottomBar(state, page, onLibrary, actions)
+                BottomBar(state, page, onLibrary, onContents, actions)
             }
         }
         if (onScreen || scrubbing) {
@@ -126,7 +133,7 @@ fun ReaderChrome(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BottomBar(state: ChromeState, page: Color, onLibrary: () -> Unit, actions: @Composable RowScope.() -> Unit) {
+private fun BottomBar(state: ChromeState, page: Color, onLibrary: () -> Unit, onContents: (() -> Unit)?, actions: @Composable RowScope.() -> Unit) {
     val bar = page.copy(alpha = BAR_ALPHA)
     Column(Modifier.fillMaxWidth()) {
         // The text dissolves into the bar instead of meeting an edge.
@@ -148,8 +155,19 @@ private fun BottomBar(state: ChromeState, page: Color, onLibrary: () -> Unit, ac
                 IconButton(onClick = onLibrary, modifier = Modifier.testTag(TAG_LIBRARY)) {
                     Icon(painterResource(R.drawable.ic_library), contentDescription = stringResource(R.string.library))
                 }
-                // TalkBack reads the title and the time left one after the other.
-                Column(Modifier.weight(1f).padding(horizontal = 8.dp).semantics { isTraversalGroup = true }, verticalArrangement = Arrangement.Center) {
+                // TalkBack reads the title and the time left one after the other. A tap on either opens the contents.
+                val contentsLabel = stringResource(R.string.access_open_contents)
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(vertical = TITLE_GAP)
+                        .clip(RoundedCornerShape(TITLE_CORNER))
+                        .then(if (onContents == null) Modifier else Modifier.clickable(onClickLabel = contentsLabel, role = Role.Button, onClick = onContents))
+                        .padding(horizontal = 8.dp)
+                        .semantics { isTraversalGroup = true },
+                    verticalArrangement = Arrangement.Center,
+                ) {
                     Text(
                         state.sections[state.section].title,
                         style = MaterialTheme.typography.titleSmall,
@@ -340,6 +358,10 @@ private const val MARK_ALPHA = 0.5f
 
 /** How near a mark the handle has to come to snap to it. */
 private val SNAP_RADIUS = 6.dp
+
+/** The chapter title's touch target is as tall as the bar's buttons, with a soft corner for its ripple. */
+private val TITLE_GAP = 8.dp
+private val TITLE_CORNER = 12.dp
 
 const val TAG_BAR = "chrome"
 const val TAG_LIBRARY = "library"
