@@ -158,6 +158,45 @@ class ChromeTest {
     }
 
     @Test
+    fun aSlowScrubberDragThatEndsNearAChapterMarkLandsOnThatChaptersFirstLine() {
+        val view = openAt(Position(3, 0))
+        val start = settled(view)
+        val stream = ReadingStream(view.book!!)
+        val contents = Contents(stream)
+        fun sectionOnScreen() = onMain { view.shown() }?.first?.let { contents.sectionAt(stream.indexAtOrAfter(it)) }
+        val section = checkNotNull(sectionOnScreen())
+        val next = contents.sections[section + 1]
+        val handle = ui.findObject(By.res(TAG_SCRUBBER)).visibleCenter
+        val dp = Device.instrumentation.targetContext.resources.displayMetrics.density
+        val x = handle.x.toFloat()
+        var y = handle.y.toFloat()
+
+        // A dp at a time, as a reader looking for a chapter drags, until the text gets there.
+        val downTime = SystemClock.uptimeMillis()
+        Device.touch(downTime, MotionEvent.ACTION_DOWN, x, y)
+        try {
+            while ((sectionOnScreen() ?: section) <= section) {
+                assertTrue("The text never reached ${next.title}", y < ui.displayHeight * 0.9f)
+                y += dp
+                Device.touch(downTime, MotionEvent.ACTION_MOVE, x, y)
+                SystemClock.sleep(32)
+            }
+            // The finger stopped short of the chapter's mark, and the handle went ahead to sit on it.
+            val center = ui.findObject(By.res(TAG_SCRUBBER)).visibleCenter.y
+            assertTrue("The handle at row $center didn't snap ahead of the finger at row $y", center - y > 2 * dp)
+            screenshot("scrub-marks")
+        } finally {
+            Device.touch(downTime, MotionEvent.ACTION_UP, x, y)
+        }
+
+        // The chapter's first line is the reader's line, and back returns to where the drag started.
+        assertEquals(stream.position(next.start), settled(view).position)
+        assertEquals(next.title, ui.findObject(By.res(TAG_TITLE)).text)
+        ui.pressBack()
+        assertEquals(start.position, settled(view).position)
+    }
+
+    @Test
     fun comingBackToTheAppMarksTheLineWhereReadingStopped() {
         val view = openAt(Position(8, 2))
         // A jump puts away the mark the book may have opened with.

@@ -152,4 +152,48 @@ class ChromeLogicTest {
             assertEquals((handle * 700).toInt().toFloat(), landed.toFloat(), 1f, "handle $handle")
         }
     }
+
+    @Test
+    fun `each section's mark is where dragging the handle reaches the section's first line`() {
+        // 300 words above the screen, 400 below; "Two" starts after the first 300.
+        val middle = progress.of(at(1, 0, 0), at(1, 1, 0))
+        val marks = progress.marks(middle)
+        assertEquals(listOf(0f, 300f / 700f), marks.toList())
+        assertEquals(listOf(Position(0, 0, 0), Position(1, 0, 0)), marks.indices.map(progress::startOf))
+        for (section in marks.indices) assertEquals(progress.startOf(section), progress.at(marks[section], middle), "section $section")
+    }
+
+    @Test
+    fun `the handle snaps to a mark within reach and moves freely away from marks`() {
+        val marks = floatArrayOf(0f, 0.3f, 0.5f)
+        assertEquals(1, snap(marks, 0.32f, within = 0.05f))
+        assertEquals(1, snap(marks, 0.27f, within = 0.05f))
+        assertEquals(null, snap(marks, 0.4f, within = 0.05f))
+        assertEquals(0, snap(marks, 0f, within = 0.05f))
+        assertEquals(2, snap(marks, 1f, within = 0.5f))
+    }
+
+    @Test
+    fun `between two marks within reach, the handle snaps to the nearer`() {
+        val marks = floatArrayOf(0f, 0.3f, 0.5f)
+        assertEquals(2, snap(marks, 0.42f, within = 0.1f))
+        assertEquals(1, snap(marks, 0.38f, within = 0.1f))
+    }
+
+    @Test
+    fun `without marks, or without reach, the handle never snaps`() {
+        assertEquals(null, snap(FloatArray(0), 0.5f, within = 1f))
+        assertEquals(0, snap(floatArrayOf(0.5f), 0.45f, within = 0.1f))
+        assertEquals(0, snap(floatArrayOf(0.5f), 0.55f, within = 0.1f))
+        assertEquals(null, snap(floatArrayOf(0.5f), 0.45f, within = 0.01f))
+        assertEquals(null, snap(floatArrayOf(0.5f), 0.49f, within = 0f))
+    }
+
+    @Test
+    fun `of sections that start at one place, the handle snaps to the first, from either side`() {
+        // A picture without words, then the chapter it opens.
+        val marks = floatArrayOf(0f, 0.5f, 0.5f, 0.9f)
+        assertEquals(1, snap(marks, 0.52f, within = 0.05f))
+        assertEquals(1, snap(marks, 0.48f, within = 0.05f))
+    }
 }

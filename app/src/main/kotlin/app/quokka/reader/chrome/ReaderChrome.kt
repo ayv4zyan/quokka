@@ -1,6 +1,7 @@
 package app.quokka.reader.chrome
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -42,7 +43,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -175,7 +179,9 @@ private fun timeLeft(minutes: Int, wholeBook: Boolean): String =
 
 /**
  * A thin handle on the right edge whose place on its track is the reader's place in the book.
- * Dragging it moves through the book live, with a bubble naming the section under it.
+ * Dragging it moves through the book live, with a bubble naming the section under it, over a mark
+ * where each section starts; near a mark, the handle snaps to it and the text to the section's
+ * first line.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -188,6 +194,11 @@ private fun Scrubber(state: ChromeState) {
     val percent by remember { derivedStateOf { (state.handle * 100).roundToInt() } }
     var track by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var target by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    // The marks come and go with the bubble, and keep their places while they fade out.
+    val marksShown by animateFloatAsState(if (dragging) 1f else 0f, tween(BUBBLE_MS), label = "marks")
+    val marks = remember { mutableStateOf(state.marks) }
+    if (state.marks.isNotEmpty()) marks.value = state.marks
+    val markColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = MARK_ALPHA)
 
     Box(
         Modifier
@@ -195,7 +206,18 @@ private fun Scrubber(state: ChromeState) {
             .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout))
             .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
             .padding(top = TRACK_GAP, bottom = BAR_HEIGHT + TRACK_GAP)
-            .onGloballyPositioned { track = it },
+            .onGloballyPositioned { track = it }
+            .drawBehind {
+                if (marksShown == 0f) return@drawBehind
+                // Under the handle, on the line its center travels, so a handle snapped to a mark sits centered on it.
+                val handleHalf = TARGET_HEIGHT.toPx() / 2
+                val x = size.width - HANDLE_INSET.toPx() - HANDLE_WIDTH_DRAGGING.toPx() / 2
+                val mark = Size(MARK_WIDTH.toPx(), MARK_HEIGHT.toPx())
+                for (at in marks.value) {
+                    val y = handleHalf + at * (size.height - 2 * handleHalf)
+                    drawRoundRect(markColor, Offset(x - mark.width / 2, y - mark.height / 2), mark, CornerRadius(mark.height / 2), alpha = marksShown)
+                }
+            },
     ) {
         Row(
             Modifier
@@ -242,7 +264,8 @@ private fun Scrubber(state: ChromeState) {
                         progressBarRangeInfo = ProgressBarRangeInfo(percent / 100f, 0f..1f)
                         setProgress { value ->
                             state.startScrub()
-                            state.scrubTo(value, haptics)
+                            // TalkBack sets the place exactly; there is no finger to snap.
+                            state.scrubTo(value, haptics, within = 0f)
                             state.endScrub()
                             true
                         }
@@ -257,13 +280,14 @@ private fun Scrubber(state: ChromeState) {
                             fun onTrack(y: Float) = trackCoordinates.localPositionOf(targetCoordinates, Offset(0f, y)).y
                             val travel = trackCoordinates.size.height - targetCoordinates.size.height
                             if (travel <= 0) return@awaitEachGesture
+                            val within = SNAP_RADIUS.toPx() / travel
                             val startY = onTrack(down.position.y)
                             val startHandle = state.handle
                             state.startScrub()
                             try {
                                 drag(down.id) { change ->
                                     change.consume()
-                                    state.scrubTo(startHandle + (onTrack(change.position.y) - startY) / travel, haptics)
+                                    state.scrubTo(startHandle + (onTrack(change.position.y) - startY) / travel, haptics, within)
                                 }
                             } finally {
                                 state.endScrub()
@@ -308,6 +332,14 @@ private val HANDLE_HEIGHT = 44.dp
 /** The handle sits in the page margin, clear of the text. */
 private val HANDLE_INSET = 6.dp
 private val BUBBLE_WIDTH = 280.dp
+
+/** A section's mark on the track: a short dash, narrower than the handle that covers it. */
+private val MARK_WIDTH = 4.dp
+private val MARK_HEIGHT = 2.dp
+private const val MARK_ALPHA = 0.5f
+
+/** How near a mark the handle has to come to snap to it. */
+private val SNAP_RADIUS = 6.dp
 
 const val TAG_BAR = "chrome"
 const val TAG_LIBRARY = "library"
