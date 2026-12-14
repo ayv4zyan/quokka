@@ -11,16 +11,27 @@ import kotlin.test.assertTrue
 
 class BookShortcutsTest {
     @Test
-    fun finishedBooksRankByWhenTheyWereOpenedAndUnreadBooksStayOffTheLauncher() {
+    fun theBookTheAppResumesFinishedBooksAndUnreadBooksStayOffTheLauncher() {
         val books = listOf(
             book("new", openedAt = null, addedAt = 100),
             book("older", openedAt = 10, addedAt = 60),
-            book("finished", openedAt = 30, finished = true),
-            book("middle", openedAt = 20),
+            book("finished", openedAt = 20, finished = true),
+            book("middle", openedAt = 30),
+            book("resumed", openedAt = 40),
         )
         val shelf = ShortcutShelf.from(books, 10)
-        assertEquals(listOf("finished", "middle", "older"), shelf.recent.map { it.first })
+        assertEquals(listOf("middle", "older"), shelf.recent.map { it.first })
         assertEquals(books.map { it.id }.toSet(), shelf.books.keys)
+    }
+
+    @Test
+    fun whenTheBookReadLastIsFinishedTheAppOpensTheLibrarySoTheNextBookKeepsItsShortcut() {
+        val books = listOf(
+            book("finished", openedAt = 30, finished = true),
+            book("middle", openedAt = 20),
+            book("older", openedAt = 10),
+        )
+        assertEquals(listOf("middle", "older"), ShortcutShelf.from(books, 10).recent.map { it.first })
     }
 
     @Test
@@ -32,24 +43,39 @@ class BookShortcutsTest {
             book("d", openedAt = 20),
             book("e", openedAt = 10),
         )
-        assertEquals(listOf("c", "a", "b", "d"), ShortcutShelf.from(books, 10).recent.map { it.first })
-        assertEquals(listOf("c", "a"), ShortcutShelf.from(books, 2).recent.map { it.first })
+        // "c" is the book the app resumes.
+        assertEquals(listOf("a", "b", "d", "e"), ShortcutShelf.from(books, 10).recent.map { it.first })
+        assertEquals(listOf("a", "b"), ShortcutShelf.from(books, 2).recent.map { it.first })
         assertEquals(emptyList(), ShortcutShelf.from(books, 0).recent)
     }
 
     @Test
-    fun labelsUseTheTrimmedTitleOrTheAppName() {
-        assertEquals("A Book", BookMeta("  A Book\n", null, null).label("Quokka"))
-        assertEquals("Quokka", BookMeta(" \t ", null, null).label("Quokka"))
+    fun labelsUseTheTidiedTitleOrTheAppName() {
+        assertEquals("A Book", BookMeta("  A Book\n", null, null).longLabel("Quokka"))
+        assertEquals("A Long Book", BookMeta("A\n  Long\tBook", null, null).longLabel("Quokka"))
+        assertEquals("Quokka", BookMeta(" \t ", null, null).longLabel("Quokka"))
+        assertEquals("Quokka", BookMeta(" \t ", null, null).shortLabel("Quokka"))
     }
 
     @Test
-    fun savingTheReadersPlaceOrFinishingLeavesTheSnapshotEqual() {
+    fun theShortLabelLeavesOutTheSubtitle() {
+        val frankenstein = BookMeta("Frankenstein; Or, The Modern Prometheus", null, null)
+        assertEquals("Frankenstein", frankenstein.shortLabel("Quokka"))
+        assertEquals("Frankenstein; Or, The Modern Prometheus", frankenstein.longLabel("Quokka"))
+        assertEquals("Walden", BookMeta("Walden : or, Life in the Woods", null, null).shortLabel("Quokka"))
+        assertEquals("Emma", BookMeta("Emma", null, null).shortLabel("Quokka"))
+        // A title that is all subtitle keeps it.
+        assertEquals(": An Essay", BookMeta(": An Essay", null, null).shortLabel("Quokka"))
+    }
+
+    @Test
+    fun savingTheReadersPlaceLeavesTheSnapshotEqualButFinishingABookTakesItsShortcutAway() {
+        val resumed = book("resumed", openedAt = 30)
         val opened = book("opened", openedAt = 20)
         val unread = book("unread", openedAt = null)
-        val before = ShortcutShelf.from(listOf(opened, unread), 4)
-        val after = ShortcutShelf.from(listOf(unread, opened.copy(wordsRead = 1_000, finished = true)), 4)
-        assertEquals(before, after)
+        val before = ShortcutShelf.from(listOf(resumed, opened, unread), 4)
+        assertEquals(before, ShortcutShelf.from(listOf(unread, opened.copy(wordsRead = 500), resumed.copy(wordsRead = 1_000)), 4))
+        assertEquals(emptyList(), ShortcutShelf.from(listOf(resumed, opened.copy(finished = true), unread), 4).recent)
     }
 
     @Test
@@ -92,12 +118,26 @@ class BookShortcutsTest {
     @Test
     fun initialsSkipPunctuationAndRespectUnicodeAndLocale() {
         assertEquals("E", monogram("emma", Locale.ROOT))
-        assertEquals("T", monogram(" ‘…the book’", Locale.ROOT))
+        assertEquals("B", monogram(" ‘…the book’", Locale.ROOT))
         assertEquals("1", monogram(" 1984", Locale.ROOT))
         assertEquals("В", monogram("«война и мир»", Locale.ROOT))
         assertEquals("𐐀", monogram("「𐐨」", Locale.ROOT))
         assertEquals("İ", monogram("istanbul", Locale.forLanguageTag("tr")))
         assertNull(monogram(" “ … — ” "))
+    }
+
+    @Test
+    fun initialsSkipALeadingArticleAsALibraryFilesBooks() {
+        assertEquals("H", monogram("The Hobbit", Locale.ROOT))
+        assertEquals("O", monogram("THE ODYSSEY", Locale.ROOT))
+        assertEquals("T", monogram("A Tale of Two Cities", Locale.ROOT))
+        assertEquals("I", monogram("An  Iliad", Locale.ROOT))
+        assertEquals("3", monogram("The 39 Steps", Locale.ROOT))
+        // Only a whole word followed by a title is an article.
+        assertEquals("T", monogram("Theogony", Locale.ROOT))
+        assertEquals("A", monogram("Anna Karenina", Locale.ROOT))
+        assertEquals("T", monogram("The", Locale.ROOT))
+        assertEquals("T", monogram("The …", Locale.ROOT))
     }
 
     @Test

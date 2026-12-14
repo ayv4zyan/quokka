@@ -58,8 +58,8 @@ class BookShortcuts(private val context: Context, shelf: () -> Shelf) {
         val removedMessage = context.getString(R.string.shortcut_book_removed)
         for (pinned in ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED)) {
             val book = shelf.books[pinned.id]
-            val label = book?.label(appName)
-            val labelsMatch = pinned.shortLabel.toString() == label && pinned.longLabel?.toString() == label
+            val labelsMatch = book != null &&
+                pinned.shortLabel.toString() == book.shortLabel(appName) && pinned.longLabel?.toString() == book.longLabel(appName)
             when (val change = book.pinnedChange(pinned.extras?.bookMeta(), pinned.isEnabled, labelsMatch)) {
                 PinnedChange.DISABLE -> if (pinned.isEnabled || pinned.disabledMessage?.toString() != removedMessage) removed += pinned.id
                 PinnedChange.ENABLE, PinnedChange.UPDATE -> {
@@ -72,17 +72,15 @@ class BookShortcuts(private val context: Context, shelf: () -> Shelf) {
         }
         if (removed.isNotEmpty()) ShortcutManagerCompat.disableShortcuts(context, removed, removedMessage)
         if (enable.isNotEmpty()) ShortcutManagerCompat.enableShortcuts(context, enable)
-        // Pins can outnumber the dynamic shortcuts. Keep their bitmap parcels just as small.
-        return updates.chunked(MAX_BOOK_SHORTCUTS).all { ShortcutManagerCompat.updateShortcuts(context, it) }
+        return updates.isEmpty() || ShortcutManagerCompat.updateShortcuts(context, updates)
     }
 
     private fun shortcut(id: String, book: BookMeta, rank: Int?): ShortcutInfoCompat {
-        val label = book.label(appName)
         return ShortcutInfoCompat.Builder(context, id)
             .setActivity(activity)
             .setIntent(Intent(context, MainActivity::class.java).setAction(ACTION_OPEN_BOOK).putExtra(EXTRA_BOOK_ID, id))
-            .setShortLabel(label)
-            .setLongLabel(label)
+            .setShortLabel(book.shortLabel(appName))
+            .setLongLabel(book.longLabel(appName))
             .apply { if (rank != null) setRank(rank) }
             .setIcon(icons.of(id, book))
             .setExtras(PersistableBundle().apply {
