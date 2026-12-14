@@ -222,7 +222,7 @@ fun justify(
         }
         if (fullLocale != null) {
             // A single full-paragraph language span folds into the paint, keeping every line on the plain path.
-            paragraphPaint = TextPaint(paint).apply { textLocale = fullLocale }
+            paragraphPaint = paint.copy().apply { textLocale = fullLocale }
             paragraphSpace = paragraphPaint.measureText(" ")
         } else {
             hasCharacterSpans = styles.isNotEmpty()
@@ -366,7 +366,7 @@ private fun setLine(
         wordSpacing = stretch.perSpace
         var unspaced = natural
         if (letterSpacing != 0f) {
-            val spaced = TextPaint(paint).apply { this.letterSpacing = letterSpacing }
+            val spaced = paint.copy().apply { this.letterSpacing = letterSpacing }
             linePaint = spaced
             unspaced = Layout.getDesiredWidth(setText, 0, visibleSetEnd, spaced)
             if (spaceCount > 0) {
@@ -381,7 +381,7 @@ private fun setLine(
             }
         }
         if (spaceCount > 0 && wordSpacing != 0f) {
-            val adjusted = if (linePaint === paint) TextPaint(paint).also { linePaint = it } else linePaint
+            val adjusted = if (linePaint === paint) paint.copy().also { linePaint = it } else linePaint
             adjusted.wordSpacing = wordSpacing
         }
     }
@@ -422,6 +422,9 @@ private fun setLine(
         mixed = mixed,
     )
 }
+
+/** The Paint constructor drops TextPaint fields such as the link color. */
+private fun TextPaint.copy() = TextPaint().also { it.set(this) }
 
 /** Counts word spaces that Paint.wordSpacing widens in [text][[from]..[to]). */
 private fun countSpaces(text: CharSequence, from: Int, to: Int): Int {
