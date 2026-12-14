@@ -201,7 +201,7 @@ jobs:
           - name: notes-pictures
             args: --classes NoteTest,PictureTest
           - name: search-selection-access-polish
-            args: --classes SearchTest,SelectionTest,AccessTest,PolishTest
+            args: --classes JustifiedTest,SearchTest,SelectionTest,AccessTest,PolishTest
           - name: persistence-style
             args: --classes RelaunchTest,HighlightTest,StyleTest
           - name: acceptance-1

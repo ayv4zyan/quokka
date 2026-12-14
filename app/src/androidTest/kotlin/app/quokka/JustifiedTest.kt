@@ -1,9 +1,11 @@
 package app.quokka
 
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.text.LineBreaker
 import android.text.Layout
@@ -19,7 +21,10 @@ import android.text.style.UnderlineSpan
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.quokka.reader.layout.JustifiedLines
+import app.quokka.reader.layout.LinkSpan
 import app.quokka.reader.layout.Stretch
+import app.quokka.reader.layout.Tap
+import app.quokka.reader.layout.Typography
 import app.quokka.reader.layout.drawnHorizontal
 import app.quokka.reader.layout.drawnLineLeft
 import app.quokka.reader.layout.drawnLineRight
@@ -203,6 +208,42 @@ class JustifiedTest {
         val underlines = set.getSpans(0, set.length, UnderlineSpan::class.java)
         assertEquals(1, underlines.size)
         assertEquals(0, set.getSpanStart(underlines[0]))
+    }
+
+    @Test
+    fun aSelectedLinkStaysReadableInJustifiedDarkProse() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val night = Configuration(context.resources.configuration).apply { uiMode = Configuration.UI_MODE_NIGHT_YES }
+        val colors = Typography.Colors.of(context.createConfigurationContext(night))
+        val paint = paint().apply {
+            color = colors.text
+            linkColor = colors.accent
+        }
+        val word = "Chapter"
+        val text = SpannableString("$word explores in detail what we mean by processing and analytics. $PROSE")
+        text.setSpan(LinkSpan(Tap.Web("https://example.org/"), 0), 0, word.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val layout = layout(text, paint)
+        val lines = justify(layout, paint)
+        assertTrue("The linked line needs adjusted spacing", lines[0].wordSpacing != 0f || lines[0].letterSpacing != 0f)
+
+        val selection = Path()
+        layout.drawnSelectionPath(0, word.length, lines, selection)
+        val bounds = RectF()
+        selection.computeBounds(bounds, true)
+        val bitmap = Bitmap.createBitmap(layout.width, layout.height, Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(colors.page)
+            val canvas = Canvas(bitmap)
+            canvas.drawPath(selection, Paint().apply { color = colors.selection })
+            lines.draw(canvas, layout)
+
+            val linkIsVisible = (bounds.top.toInt() until bounds.bottom.toInt()).any { y ->
+                (bounds.left.toInt() until bounds.right.toInt()).any { x -> bitmap.getPixel(x, y) == colors.accent }
+            }
+            assertTrue("The selected word should draw in the reader's link color", linkIsVisible)
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     @Test
