@@ -12,7 +12,8 @@ import android.graphics.RectF
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.IconCompat
-import app.quokka.R
+import app.quokka.QuokkaApp
+import app.quokka.style.Face
 import java.io.File
 import java.io.IOException
 import kotlin.math.hypot
@@ -23,10 +24,10 @@ import kotlin.math.roundToInt
  * its library color with a cream initial, or an open book when the title has no letter to show.
  */
 internal class ShortcutIcons(private val context: Context) {
-    private val size = context.getSystemService(ShortcutManager::class.java).let {
-        minOf(it.iconMaxWidth, it.iconMaxHeight).coerceIn(108, 192)
-    }
-    private val literata by lazy { context.resources.getFont(R.font.literata_regular) }
+    /** As sharp as the system keeps a shortcut icon (96dp): it scales anything larger down to this. */
+    private val size = context.getSystemService(ShortcutManager::class.java).let { minOf(it.iconMaxWidth, it.iconMaxHeight) }
+    /** The library's cover type, with the system serif for scripts Literata doesn't draw. */
+    private val literata by lazy { QuokkaApp.of(context).fonts.of(Face.LITERATA).family }
 
     fun of(id: String, book: BookMeta): IconCompat {
         val bitmap = createBitmap(size, size)

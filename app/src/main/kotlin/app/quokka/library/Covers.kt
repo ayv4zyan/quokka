@@ -34,18 +34,20 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import app.quokka.QuokkaApp
+import app.quokka.style.Face
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -115,12 +117,14 @@ private fun decode(file: File): ImageBitmap? = try {
 private val covers = LruCache<String, ImageBitmap>(96)
 
 /**
- * A cover set in type, for a book that has no picture: the title large, the author small, on a
- * color derived from the book's id, so each book keeps its own color. TalkBack skips its type:
- * the title and author shown with the cover already say it.
+ * A cover set in type, for a book that has no picture: the title large in Literata, the author
+ * small, on a color derived from the book's id, so each book keeps its own color. The bundled face
+ * makes it the same cover on every phone, and the same type as its launcher shortcut. TalkBack
+ * skips its type: the title and author shown with the cover already say it.
  */
 @Composable
 private fun TypographicCover(book: Shelved) {
+    val serif = QuokkaApp.of(LocalContext.current).fonts.of(Face.LITERATA).composeFamily
     BoxWithConstraints(Modifier.fillMaxSize().background(coverColor(book.id)).clearAndSetSemantics {}) {
         val unit = maxWidth / 12
         val density = LocalDensity.current
@@ -129,7 +133,7 @@ private fun TypographicCover(book: Shelved) {
         Column(Modifier.fillMaxSize().padding(unit * 1.4f)) {
             BasicText(
                 book.title,
-                style = TextStyle(color = PAPER, fontFamily = FontFamily.Serif, lineHeight = 1.15.em),
+                style = TextStyle(color = PAPER, fontFamily = serif, lineHeight = 1.15.em),
                 overflow = TextOverflow.Ellipsis,
                 autoSize = with(density) { WholeWords(min = (unit * 1.1f).toSp(), max = (unit * 2f).toSp()) },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
