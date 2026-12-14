@@ -193,6 +193,6 @@ private val COVER_COLORS = listOf(
 internal val PAPER = Color(0xFFFFFAF2)
 
 private const val COVER_ASPECT = 2f / 3f
-private const val NARROWEST_COVER = 0.5f
-private const val WIDEST_COVER = 1f
+internal const val NARROWEST_COVER = 0.5f
+internal const val WIDEST_COVER = 1f
 private val COVER_CORNER = 6.dp

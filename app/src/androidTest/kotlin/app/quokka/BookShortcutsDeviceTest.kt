@@ -26,29 +26,29 @@ class BookShortcutsDeviceTest {
     private val added = mutableListOf<String>()
 
     @Test
-    fun aLauncherShortcutOpensItsBookAndMakesItMostRecent() {
+    fun aLauncherShortcutSwitchesToItsBookWhichThenGivesUpItsShortcut() {
         try {
-            val first = addBook("The Shortcut Book", withCover = true)
+            val first = addBook("The Shortcut Book: A Test", withCover = true)
             val second = addBook("The More Recent Book", withCover = false)
             openOnShelf(first)
+            openOnShelf(second)
+            // Tapping the app resumes the book read last, so the shortcut is for the other one.
             val shortcut = firstShortcut(first)
             assertEquals("The Shortcut Book", shortcut.shortLabel.toString())
-            assertEquals(shortcut.shortLabel.toString(), shortcut.longLabel.toString())
+            assertEquals("The Shortcut Book: A Test", shortcut.longLabel.toString())
             assertEquals(ACTION_OPEN_BOOK, shortcut.intent.action)
             assertEquals(first, shortcut.intent.getStringExtra(EXTRA_BOOK_ID))
+            assertNoShortcut(second)
 
-            openOnShelf(second)
-            firstShortcut(second)
             ActivityScenario.launch<MainActivity>(shortcut.intent).use {
-                Device.reader("The Shortcut Book")
-                firstShortcut(first)
+                Device.reader("The Shortcut Book: A Test")
+                firstShortcut(second)
+                assertNoShortcut(first)
             }
 
             // Removing a book clears its dynamic shortcut from the launcher.
-            app.shelf.remove(first)
-            Device.waitFor {
-                ShortcutManagerCompat.getDynamicShortcuts(app).none { it.id == first }.takeIf { it }
-            }
+            app.shelf.remove(second)
+            assertNoShortcut(second)
         } finally {
             runBlocking(app.disk) {
                 for (id in added) {
@@ -61,6 +61,10 @@ class BookShortcutsDeviceTest {
                 ShortcutManagerCompat.getDynamicShortcuts(app).none { it.id in added }.takeIf { it }
             }
         }
+    }
+
+    private fun assertNoShortcut(id: String) = Device.waitFor {
+        ShortcutManagerCompat.getDynamicShortcuts(app).none { it.id == id }.takeIf { it }
     }
 
     private fun firstShortcut(id: String): ShortcutInfoCompat = Device.waitFor {
