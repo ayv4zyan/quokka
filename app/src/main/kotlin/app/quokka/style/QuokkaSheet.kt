@@ -21,7 +21,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** A hidden sheet rises to its content, with Material's 56 dp and 125 dp swipe thresholds. */
+/** A hidden sheet rises to its content, with Material's 56 dp distance and 125 dp/s velocity thresholds. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun rememberQuokkaSheetState(skipPartial: Boolean = true): SheetState = rememberBottomSheetState(

@@ -26,7 +26,10 @@ class Suite:
 def discover_suites():
     # Device tests are top-level JUnit classes. Read annotations separately from declarations
     # so a file can contain several classes, and a class can mix visual and functional tests.
-    declaration = re.compile(r"^\s*(?:(?:public|internal|private|open)\s+)*(class|fun)\s+(\w+)")
+    declaration = re.compile(
+        r"^\s*(?:@[\w.]+(?:\([^)]*\))?\s*)*"
+        r"(?:(?:public|internal|private|open|abstract)\s+)*(class|fun)\s+(\w+)"
+    )
     suites = {}
     for source in sorted((ROOT / TESTS).rglob("*.kt")):
         code = re.sub(r"/\*.*?\*/|//[^\n]*", "", source.read_text(), flags=re.S)
@@ -36,7 +39,7 @@ def discover_suites():
         annotations = set()
         suite = None
         for line in code.splitlines():
-            annotations.update(re.findall(r"@(Test|VisualReview)\b", line))
+            annotations.update(re.findall(r"@(?:\w+\.)*(Test|VisualReview)\b", line))
             match = declaration.match(line)
             if not match:
                 continue

@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # Checks Quokka end to end on the running emulator (or a connected phone):
 # builds the app and its instrumented tests, installs both, ensures corpus books are in Downloads,
-# drives the real UI with UI Automator, and checks all functional suites plus AcceptanceTest F1-F20.
+# drives the real UI with UI Automator, and checks all functional suites plus AcceptanceTest.
 #
 # Modes:
-#   scripts/e2e.sh                  Fast CI mode: 100% of functional assertions (suites + F1-F20),
+#   scripts/e2e.sh                  Fast CI mode: 100% of functional assertions (suites and acceptance),
 #                                   skips visual-only tour galleries and PNG capture.
-#   scripts/e2e.sh --acceptance     AcceptanceTest F1-F20 only (~1.5 min).
+#   scripts/e2e.sh --acceptance     AcceptanceTest only (~1.5 min).
 #   scripts/e2e.sh --acceptance-part 1|2  Run half of AcceptanceTest for parallel CI sharding.
 #   scripts/e2e.sh --suites         Feature suites only (skip AcceptanceTest).
 #   scripts/e2e.sh --classes A,B    Run only specific test class(es) (short names or FQCNs).
 #   scripts/e2e.sh --shard NAME    Run a named CI shard from scripts/e2e-suites.txt.
 #   scripts/e2e.sh --visual        Run visual review tests and capture screenshots.
 #   scripts/e2e.sh --screenshots    Enable fast async PNG screenshots.
-#   scripts/e2e.sh --full           Everything: functional suites, visual tours, F1-F20, all screenshots.
+#   scripts/e2e.sh --full           Everything: functional suites, visual tours, acceptance, all screenshots.
 #   scripts/e2e.sh --no-build       Reuse existing debug APKs without invoking Gradle.
 #
 # Needs the corpus (scripts/fetch-corpus.sh, or shared from the main git worktree) and one device
