@@ -60,7 +60,7 @@ class ChromeTest {
     @Test
     fun theChromeAndTheStatusBarFollowTheFingerAndComeToRestWhenItLifts() {
         openAt(Position(8, 2))
-        val restingTop = ui.findObject(By.res(TAG_BAR)).visibleBounds.top
+        val restingTop = Device.steadyNode(By.res(TAG_BAR)).visibleBounds.top
         val barHeight = statusBarHeight()
         val restingClock = statusBarClockBottom(below = barHeight * 3 / 4)
         assertTrue("No clock in the status bar", restingClock > 0)
@@ -68,18 +68,23 @@ class ChromeTest {
         val x = ui.displayWidth / 2f
         val fromY = ui.displayHeight / 2f
 
-        // Reading on: the finger pushes the text up a little and holds it there.
-        holdDrag(x, fromY, fromY - 48 * dp) {
+        // Move through about half of the bar's travel, leaving both bars partly on screen.
+        val dragDistance = (ui.displayHeight - restingTop) * 0.55f
+        holdDrag(x, fromY, fromY - dragDistance) {
             Device.waitFor(what = "the bar to slide with the text and stay on screen") {
                 ui.findObject(By.res(TAG_BAR))?.let(Device::boundsOrNull)?.top
                     ?.takeIf { it > restingTop + 16 * dp && it < ui.displayHeight }
             }
-            // The window's insets report only where the status bar comes to rest, so its clock shows where it is.
-            val minSlide = minOf((8 * dp).toInt(), barHeight / 4)
-            Device.waitFor(what = "the status bar clock to slide up") {
-                statusBarClockBottom(below = restingClock).takeIf { it in 1 until restingClock - minSlide }
+            // Insets report where the status bar comes to rest. Its clock must move visibly while
+            // the finger is still down, even on displays where the system bar has little travel.
+            val minSlide = (2 * dp).toInt().coerceAtLeast(2)
+            var clock = restingClock
+            val moved = Device.waitForOrNull(5_000) {
+                clock = statusBarClockBottom(below = restingClock)
+                clock.takeIf { it in 1..(restingClock - minSlide) }
             }
             screenshot("chrome-following")
+            assertNotNull("The status bar clock ends at row $clock, at rest $restingClock", moved)
         }
         // Let go, and the chrome moves on to hidden by itself.
         assertChrome(shown = false)
@@ -429,7 +434,6 @@ class ChromeTest {
         return contents.sections[contents.sectionAt(stream.indexAtOrAfter(position))].title
     }
 
-    /** Polls [value] until it isn't null, for up to five seconds. */
     private companion object {
         const val PACKAGE = "app.quokka.reader"
     }
