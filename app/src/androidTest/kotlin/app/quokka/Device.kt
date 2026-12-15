@@ -234,8 +234,9 @@ object Device {
         return frames.toList()
     }
 
-    fun screenshot(name: String) {
+    fun screenshot(name: String, whenReady: () -> Unit = {}) {
         if (!screenshotsEnabled) return
+        whenReady()
         val dir = instrumentation.targetContext.getExternalFilesDir("e2e") ?: return
         if (!dir.exists()) dir.mkdirs()
         val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return

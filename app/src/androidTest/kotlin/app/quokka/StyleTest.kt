@@ -80,7 +80,18 @@ class StyleTest {
             assertEquals("In ${face.name}", before, after)
             assertEquals("In ${face.name}", top, onMain { view.lineTopOf(after.position) })
             assertTrue("${face.name} isn't checked", ui.findObject(By.res(tagOf(face))).isChecked)
-            screenshot("face-${face.name.lowercase()}")
+            screenshot("face-${face.name.lowercase()}") {
+                val bounds = ui.findObject(By.res(tagOf(face))).visibleBounds
+                val color = Device.activity().getColor(R.color.theme_secondary_container)
+                Device.waitFor(what = "the selected typeface swatch to finish changing color") {
+                    val shot = Device.pixels()
+                    try {
+                        Unit.takeIf { shot.getPixel(bounds.left + bounds.width() / 8, bounds.centerY()) == color }
+                    } finally {
+                        shot.recycle()
+                    }
+                }
+            }
         }
     }
 

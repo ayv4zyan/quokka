@@ -51,6 +51,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.res.painterResource
@@ -227,8 +228,10 @@ private fun Description(text: String) {
 
 @Composable
 private fun Action(icon: Int, label: Int, tag: String, onClick: () -> Unit) {
+    // Keep the book actions' 16 dp icon gap with Material's 12 dp list spacing.
+    val iconPadding = with(LocalDensity.current) { (16.dp.roundToPx() - 12.dp.roundToPx()).toDp() }
     ListItem(
-        leadingContent = { Icon(painterResource(icon), contentDescription = null) },
+        leadingContent = { Icon(painterResource(icon), contentDescription = null, modifier = Modifier.padding(end = iconPadding)) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp).testTag(tag),
     ) { Text(stringResource(label)) }
