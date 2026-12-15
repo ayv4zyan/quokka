@@ -1,7 +1,6 @@
 package app.quokka
 
 import android.graphics.Color
-import android.os.SystemClock
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.toArgb
@@ -158,7 +157,7 @@ class LibraryTest {
         onMain { back.dispatchOnBackStarted(BackEventCompat(0f, y, 0f, BackEventCompat.EDGE_LEFT)) }
         for (step in 1..10) {
             onMain { back.dispatchOnBackProgressed(BackEventCompat(x * step / 10, y, step / 10f, BackEventCompat.EDGE_LEFT)) }
-            SystemClock.sleep(16)
+            Device.pace(16)
         }
         // Held part way: the library shows around the book, which has drawn back.
         assertTrue("The library isn't under the book", ui.wait(Until.hasObject(By.res(TAG_CONTINUE)), 5_000))
@@ -224,15 +223,20 @@ class LibraryTest {
             openFromAnotherApp(Books.GEORGIA)
             reader(Books.GEORGIA_TITLE)
             backToLibrary()
-            val tile = tile(Books.GEORGIA_TITLE).visibleBounds
-            SystemClock.sleep(600)
+            // The wide picture stands on paper in the bottom two thirds of the cover's place.
+            Device.waitFor(what = "Georgia's cover to render on paper") {
+                val tile = tile(Books.GEORGIA_TITLE).visibleBounds
+                val shot = Device.pixels()
+                val light = try {
+                    (1..9).flatMap { x -> (1..9).map { y ->
+                        shot.getPixel(tile.left + tile.width() * x / 10, tile.top + tile.width() / 2 + tile.width() * y / 10)
+                    } }.count { Color.red(it) + Color.green(it) + Color.blue(it) > 3 * 200 }
+                } finally {
+                    shot.recycle()
+                }
+                Unit.takeIf { light > 60 }
+            }
             screenshot("library-dark-see-through-cover")
-            // The picture is wider than a book, so it stands in the bottom of the cover's place, two thirds of it.
-            val shot = Device.pixels()
-            val light = (1..9).flatMap { x -> (1..9).map { y -> shot.getPixel(tile.left + tile.width() * x / 10, tile.top + tile.width() / 2 + tile.width() * y / 10) } }
-                .count { Color.red(it) + Color.green(it) + Color.blue(it) > 3 * 200 }
-            shot.recycle()
-            assertTrue("Only $light of 81 points of the cover are paper", light > 60)
         } finally {
             onMain { app.style.choose(Theme.AUTO) }
         }

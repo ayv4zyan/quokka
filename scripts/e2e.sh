@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # Checks Quokka end to end on the running emulator (or a connected phone):
 # builds the app and its instrumented tests, installs both, ensures corpus books are in Downloads,
-# drives the real UI with UI Automator, and checks all functional suites plus AcceptanceTest F1-F20.
+# drives the real UI with UI Automator, and checks all functional suites plus AcceptanceTest.
 #
 # Modes:
-#   scripts/e2e.sh                  Fast CI mode: 100% of functional assertions (suites + F1-F20),
+#   scripts/e2e.sh                  Fast CI mode: 100% of functional assertions (suites and acceptance),
 #                                   skips visual-only tour galleries and PNG capture.
-#   scripts/e2e.sh --acceptance     AcceptanceTest F1-F20 only (~1.5 min).
+#   scripts/e2e.sh --acceptance     AcceptanceTest only (~1.5 min).
 #   scripts/e2e.sh --acceptance-part 1|2  Run half of AcceptanceTest for parallel CI sharding.
 #   scripts/e2e.sh --suites         Feature suites only (skip AcceptanceTest).
 #   scripts/e2e.sh --classes A,B    Run only specific test class(es) (short names or FQCNs).
+#   scripts/e2e.sh --shard NAME    Run a named CI shard from scripts/e2e-suites.txt.
+#   scripts/e2e.sh --visual        Run visual review tests and capture screenshots.
 #   scripts/e2e.sh --screenshots    Enable fast async PNG screenshots.
-#   scripts/e2e.sh --full           Everything: functional suites, visual tours, F1-F20, all screenshots.
+#   scripts/e2e.sh --full           Everything: functional suites, visual tours, acceptance, all screenshots.
 #   scripts/e2e.sh --no-build       Reuse existing debug APKs without invoking Gradle.
 #
 # Needs the corpus (scripts/fetch-corpus.sh, or shared from the main git worktree) and one device
@@ -33,6 +35,8 @@ run_acceptance=1
 acceptance_part=0
 do_build=1
 selected_classes=""
+shard=""
+visual_only=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -54,15 +58,38 @@ while [[ $# -gt 0 ]]; do
       run_suites=0
       run_acceptance=0
       ;;
+    --shard)
+      shift
+      [[ $# -gt 0 ]] || { echo "--shard requires a shard name" >&2; exit 2; }
+      shard="$1"
+      ;;
+    --visual) visual_only=1; full=1; screenshots=1 ;;
     --no-build) do_build=0 ;;
     -h|--help)
-      sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *) echo "Unknown flag: $1" >&2; exit 2 ;;
   esac
   shift
 done
+
+suites=(python3 "$root/scripts/e2e-suites.py")
+if [[ $visual_only -eq 1 ]]; then
+  selected_classes="$("${suites[@]}" visual)"
+  run_suites=0
+  run_acceptance=0
+elif [[ -n "$shard" ]]; then
+  run_suites=0
+  case "$shard" in
+    acceptance-1|acceptance-2) run_acceptance=1; acceptance_part="${shard#acceptance-}" ;;
+    *) run_acceptance=0; selected_classes="$("${suites[@]}" classes "$shard")" ;;
+  esac
+elif [[ $run_suites -eq 1 ]]; then
+  scope=all
+  if [[ $full -eq 1 ]]; then scope=full; fi
+  selected_classes="$("${suites[@]}" classes "$scope")"
+fi
 
 # Locate the corpus: explicit QUOKKA_CORPUS, local corpus/, or the main git worktree's corpus/.
 resolve_corpus() {
@@ -246,7 +273,7 @@ failed=0
 instrument() {
   local result
   result="$("$adb" shell am instrument -w "${runner_args[@]}" "$@" "$runner" 2>&1)"
-  echo "$result" | grep -E "^(OK|FAILURES|Tests run|There w)" || true
+  echo "$result" | grep -E "^(app\.quokka\.|OK|FAILURES|Tests run|There w)" || true
   if ! grep -q "^OK (" <<<"$result"; then
     echo "$result" >&2
     failed=1
@@ -291,7 +318,7 @@ if [[ -n "$selected_classes" ]]; then
   if [[ ${#batch_classes[@]} -gt 0 ]]; then
     IFS=, batch_arg="${batch_classes[*]}"
     unset IFS
-    echo "== Selected suites: $batch_arg"
+    echo "== Device-test suites: $batch_arg"
     instrument -e class "$batch_arg"
     mark_step
   fi
@@ -304,86 +331,42 @@ if [[ -n "$selected_classes" ]]; then
   fi
 fi
 
-if [[ $run_suites -eq 1 ]]; then
-  echo "== Functional suites (batched)"
-  batch_classes=(
-    app.quokka.LibraryStoreTest
-    app.quokka.LibraryTest
-    app.quokka.BookShortcutsDeviceTest
-    app.quokka.ReaderTest
-    app.quokka.ChromeTest
-    app.quokka.SelectionTest
-    app.quokka.NoteTest
-    app.quokka.PictureTest
-    app.quokka.SearchTest
-    app.quokka.StyleTest
-    app.quokka.AccessTest
-    app.quokka.PolishTest
-  )
-  if [[ $full -eq 1 ]]; then
-    batch_classes+=(app.quokka.TourTest app.quokka.WideTableTour)
-  fi
-  IFS=, batch_arg="${batch_classes[*]}"
-  unset IFS
-  instrument -e class "$batch_arg"
-  mark_step
-
-  echo "== Process-kill persistence (relaunch, highlights, style)"
-  run_kill_relaunch
-  run_kill_highlight
-  run_kill_style
-  mark_step
-fi
-
 if [[ $run_acceptance -eq 1 ]]; then
-  echo "== Acceptance: every feature of the plan, F1 to F20, through the real UI"
-  acceptance=app.quokka.AcceptanceTest
+  echo "== Acceptance: every feature of the plan, through the real UI"
   accept() {
     local log="$out/acceptance-$1.log"
     shift
     "$adb" shell am instrument -w -r "${runner_args[@]}" "$@" "$runner" > "$log" 2>&1 || true
     grep -q "^OK (" "$log" || failed=1
   }
-  part1_methods=(
-    "$acceptance#f01_openFromAnotherApp"
-    "$acceptance#f03_reentryMarkOnTheLastLineRead"
-    "$acceptance#f04_oneContinuousScrollThroughTheBook"
-    "$acceptance#f05_pinchResizesTheTextAroundTheFingers"
-    "$acceptance#f06_typefacesPreviewedLiveAndThemeFollowsThePhone"
-    "$acceptance#f07_aWordShowsItsMeaningASentenceWhatToDoWithIt"
-    "$acceptance#f08_aFootnoteOpensInASheet"
-    "$acceptance#f09_aPictureOpensFullscreenAndZooms"
-    "$acceptance#f10_theScrubberIsTheTableOfContents"
-  )
-  part2_methods=(
-    "$acceptance#f11_progressIsTimeLeftInTheChapter"
-    "$acceptance#f12_textIsEdgeToEdgeAndBarsFollowTheScroll"
-    "$acceptance#f13_theLibraryIsOneBackGestureAway"
-    "$acceptance#f14_searchInsideTheBook"
-    "$acceptance#f16_joyAtTheEdges"
-    "$acceptance#f17_booksQuokkaCantReadAreExplainedKindly"
-    "$acceptance#f18_talkBackReadsTheBookText"
-    "$acceptance#f19_predictiveBackShowsTheLibraryAsTheGestureGoes"
-    "$acceptance#f20_quokkasOwnColorsOnTheChrome"
-  )
-  if [[ $acceptance_part -eq 0 || $acceptance_part -eq 1 ]]; then
-    # Leave halves run separately so f15 (which empties the library) runs before f02; return halves
-    # run in alphabetical order (f02 then f15), matching @FixMethodOrder(NAME_ASCENDING).
-    accept 1 -e acceptance leave -e class "$acceptance#f15_highlightsPersistAndCanBeRevisited"
-    accept 2 -e acceptance leave -e class "$acceptance#f02_launchOpensTheLastBookAtTheExactLine"
+  "${suites[@]}" acceptance > "$out/acceptance.tsv"
+  methods=()
+  declare -A persistence=()
+  persistence_part=""
+  while IFS=$'\t' read -r feature part test label; do
+    case "$feature" in
+      f02|f15)
+        persistence["$feature"]="$test"
+        persistence_part="$part"
+        ;;
+      *)
+        if [[ $acceptance_part -eq 0 || "$acceptance_part" == "$part" ]]; then
+          methods+=("$test")
+        fi
+        ;;
+    esac
+  done < "$out/acceptance.tsv"
+  if [[ $acceptance_part -eq 0 || "$acceptance_part" == "$persistence_part" ]]; then
+    # The f15 leave half empties the library, so run it before f02. Returns run in name order.
+    accept 1 -e acceptance leave -e class "${persistence[f15]}"
+    accept 2 -e acceptance leave -e class "${persistence[f02]}"
     "$adb" shell am force-stop "$package"
-    accept 3 -e acceptance return -e class "$acceptance#f02_launchOpensTheLastBookAtTheExactLine,$acceptance#f15_highlightsPersistAndCanBeRevisited"
+    accept 3 -e acceptance return -e class "${persistence[f02]},${persistence[f15]}"
   fi
-  if [[ $acceptance_part -eq 0 ]]; then
-    accept 4 -e class "$acceptance"
-  elif [[ $acceptance_part -eq 1 ]]; then
-    IFS=, part1_arg="${part1_methods[*]}"
+  if [[ ${#methods[@]} -gt 0 ]]; then
+    IFS=, part_arg="${methods[*]}"
     unset IFS
-    accept 4 -e class "$part1_arg"
-  else
-    IFS=, part2_arg="${part2_methods[*]}"
-    unset IFS
-    accept 4 -e class "$part2_arg"
+    accept 4 -e class "$part_arg"
   fi
   mark_step
 fi
@@ -399,28 +382,8 @@ import glob, os, sys
 
 out = sys.argv[1]
 part = int(sys.argv[2])
-features = [
-    "Open an EPUB from another app (Files, Telegram) straight into reading",
-    "Launching the app opens the last book at the exact line",
-    "Re-entry mark on the last line read",
-    "One continuous scroll through the whole book, chapters joined seamlessly",
-    "Pinch to resize text; the sentence under the fingers stays put",
-    "Typeface choice (3-4 curated fonts) previewed live; light/dark follows the system",
-    "Select a word: definition sheet first. Select a sentence: highlight, copy, share first",
-    "Tap a footnote: the note opens in a sheet",
-    "Tap an image: fullscreen, pinch to zoom",
-    "Chapter scrubber showing chapter names, which is also the table of contents",
-    "Progress as time: \"6 min left in chapter\"",
-    "Edge-to-edge text; system bars hide on scroll down, return on scroll up",
-    "Library one back gesture away: covers, continue reading, add and remove books",
-    "Search inside the book",
-    "Highlights persist and can be revisited",
-    "Quokka joy at the edges: empty library, finishing a book",
-    "Unsupported or broken books get a kind explanation",
-    "TalkBack reads the book text",
-    "Predictive back gesture",
-    "Quokka's own colors on app chrome, the same whatever the wallpaper",
-]
+with open(os.path.join(out, "acceptance.tsv")) as plan:
+    features = [line.rstrip("\n").split("\t", 3) for line in plan]
 
 outcomes, why = {}, {}
 for log in sorted(glob.glob(os.path.join(out, "acceptance-*.log"))):
@@ -437,7 +400,8 @@ for log in sorted(glob.glob(os.path.join(out, "acceptance-*.log"))):
             else:
                 outcomes.setdefault(test, []).append(code)
                 if code in (-1, -2):
-                    why[test] = status.get("stack", "").strip().splitlines()[0][:240]
+                    stack = status.get("stack", "").strip().splitlines()
+                    why[test] = stack[0][:240] if stack else f"instrumentation status {code}"
                 started = None
             status, key = {}, None
         elif line.startswith("INSTRUMENTATION_"):
@@ -450,14 +414,10 @@ for log in sorted(glob.glob(os.path.join(out, "acceptance-*.log"))):
 
 rows = ["| # | Feature | Result | Screenshots |", "|---|---|---|---|"]
 failures = 0
-part1_nums = set(range(1, 11)) | {15}
-part2_nums = set(range(11, 21)) - {15}
-expected = part1_nums if part == 1 else part2_nums if part == 2 else set(range(1, 21))
-for number, feature in enumerate(features, 1):
-    if number not in expected:
+for tag, assigned, qualified, feature in features:
+    if part and int(assigned) != part:
         continue
-    tag = f"f{number:02d}"
-    test = next((t for t in outcomes if t.startswith(tag + "_")), None)
+    test = qualified.split("#", 1)[1]
     codes = outcomes.get(test, [])
     if any(c in (-1, -2) for c in codes):
         result = "FAIL: " + why.get(test, "").replace("|", "/")
@@ -468,8 +428,8 @@ for number, feature in enumerate(features, 1):
     failures += result != "pass"
     shots = sorted(os.path.basename(p) for p in glob.glob(os.path.join(out, f"acceptance-{tag}*.png")))
     shots.sort(key=lambda name: name != f"acceptance-{tag}.png")
-    rows.append(f"| F{number} | {feature} | {result} | " + " ".join(f"[{name}]({name})" for name in shots) + " |")
-table = "# Acceptance: F1 to F20\n\n" + "\n".join(rows) + "\n"
+    rows.append(f"| {tag.upper()} | {feature} | {result} | " + " ".join(f"[{name}]({name})" for name in shots) + " |")
+table = "# Acceptance\n\n" + "\n".join(rows) + "\n"
 open(os.path.join(out, "acceptance.md"), "w").write(table)
 print(table)
 sys.exit(1 if failures else 0)

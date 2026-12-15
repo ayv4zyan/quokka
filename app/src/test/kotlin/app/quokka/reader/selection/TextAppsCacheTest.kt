@@ -6,6 +6,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -89,6 +90,7 @@ class TextAppsCacheTest {
         val calls = AtomicInteger()
         val refreshStarted = CountDownLatch(1)
         val releaseRefresh = CountDownLatch(1)
+        val job = SupervisorJob()
         val cache = TextAppsCache(
             locales = { "en-US" },
             load = {
@@ -100,16 +102,16 @@ class TextAppsCacheTest {
                     second
                 }
             },
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            scope = CoroutineScope(job + Dispatchers.IO),
         )
         assertSame(first, cache.get(72))
         cache.refresh(72)
         assertTrue(refreshStarted.await(5, TimeUnit.SECONDS))
         // While refresh is still running, selections immediately get the previous cached result.
         assertSame(first, cache.get(72))
+        val refresh = job.children.single()
         releaseRefresh.countDown()
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-        while (cache.peek(72) !== second && System.nanoTime() < deadline) Thread.sleep(10)
+        withTimeout(5_000) { refresh.join() }
         assertSame(second, cache.get(72))
         assertEquals(2, calls.get())
     }

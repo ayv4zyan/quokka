@@ -63,7 +63,7 @@ fun SheetTitle(title: String, subtitle: String? = null) {
  * The title of a group of rows, [title] as the book writes it, staying at the top of [list] while
  * the rows after it, at [index], pass under it: in small capitals in the reader's face, [fonts], with
  * a quiet [label] after it, in the sheet's own color, [background], with a hairline under it while
- * rows pass. A heading that is also a place to go takes its tap and its pill from [pill], and the
+ * rows pass. A heading that is also a place to go takes its tap and its pill from [modifier], and the
  * colors that sit on that pill, [color] and [labelColor].
  */
 @Composable
@@ -74,7 +74,7 @@ fun SheetHeading(
     list: LazyListState,
     index: Int,
     background: Color,
-    pill: Modifier = Modifier,
+    modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
     labelColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
@@ -96,7 +96,7 @@ fun SheetHeading(
             }
             .heightIn(min = SheetHeadingHeight)
             .padding(horizontal = SheetPillInset)
-            .then(pill)
+            .then(modifier)
             .semantics { heading() }
             .padding(horizontal = SheetPillPadding),
         contentAlignment = Alignment.CenterStart,

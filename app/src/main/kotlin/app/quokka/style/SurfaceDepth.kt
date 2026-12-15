@@ -151,7 +151,7 @@ fun SheetBackdropShadow(sheet: SheetState, modifier: Modifier = Modifier) {
 }
 
 /**
- * Soft upward shadow behind a [androidx.compose.material3.ModalBottomSheet]. Applied to the
+ * Soft upward shadow behind a [QuokkaSheet]. Applied to the
  * sheet's modifier, which sits outside its drag-offset node, so the shadow tracks [sheet]'s offset
  * in the draw phase without recomposing. Uses tiny process-cached shadow textures instead of
  * Compose's `dropShadow` block modifier, which allocates full-sheet software bitmaps and blurs

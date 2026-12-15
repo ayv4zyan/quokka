@@ -2,7 +2,6 @@ package app.quokka
 
 import android.content.Intent
 import android.graphics.Color
-import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -52,15 +51,14 @@ class HighlightTest {
         // The sentence is highlighted on screen, and stored.
         assertTrue("Still selected", onMain { view.selected } == null)
         assertTrue("Not highlighted on screen", share(view, saw.at(saw.start), highlight) > 0.8f)
-        val stored = waitFor { app.highlights.inBook(bookId).singleOrNull() }
+        val stored = Device.waitFor(what = "the highlight to be saved") { app.highlights.inBook(bookId).singleOrNull() }
         assertEquals(text, stored.text)
         assertEquals(saw.at(saw.start), stored.start.position)
         screenshot("highlight")
 
         // Leaving the app saves the place, as the reader's home gesture would.
         ui.pressHome()
-        ui.waitForIdle()
-        SystemClock.sleep(1000)
+        Device.waitForStopped()
     }
 
     @Test
@@ -103,18 +101,8 @@ class HighlightTest {
         screenshot("highlight-selected")
         bar.findObject(By.res("action-remove_highlight")).click()
         Selecting.barGone()
-        waitFor { app.highlights.inBook(bookId).takeIf { it.isEmpty() } }
+        Device.waitFor(what = "the highlight to be removed") { app.highlights.inBook(bookId).takeIf { it.isEmpty() } }
         assertTrue("Still highlighted on screen", share(view, start, Color.WHITE) > 0.95f)
         screenshot("highlight-removed")
-    }
-
-    /** Waits for the disk to catch up: [value] once it isn't null. */
-    private fun <T : Any> waitFor(value: () -> T?): T {
-        val deadline = SystemClock.uptimeMillis() + 5_000
-        while (SystemClock.uptimeMillis() < deadline) {
-            value()?.let { return it }
-            SystemClock.sleep(50)
-        }
-        error("The library never caught up")
     }
 }

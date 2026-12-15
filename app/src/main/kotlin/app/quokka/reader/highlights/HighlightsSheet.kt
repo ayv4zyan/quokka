@@ -13,9 +13,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -23,19 +21,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quokka.R
 import app.quokka.library.OpenBook
 import app.quokka.style.BookTitle
 import app.quokka.style.FaceFonts
-import app.quokka.style.SheetDragHandle
-import app.quokka.style.SheetShape
+import app.quokka.style.QuokkaSheet
 import app.quokka.style.SheetTextInset
 import app.quokka.style.SheetTitle
 import app.quokka.style.inBookFace
-import app.quokka.style.modalSheetShadow
+import app.quokka.style.rememberQuokkaSheetState
 import app.quokka.style.sheetContainerColor
 
 /**
@@ -46,14 +42,11 @@ import app.quokka.style.sheetContainerColor
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun HighlightsSheet(book: OpenBook, highlights: List<PlacedHighlight>, fonts: FaceFonts, onJump: (PlacedHighlight) -> Unit, onDismiss: () -> Unit) {
-    val sheet = rememberModalBottomSheetState()
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheet,
-        shape = SheetShape,
-        containerColor = sheetContainerColor(),
-        dragHandle = { SheetDragHandle() },
-        modifier = Modifier.modalSheetShadow(sheet).semantics { testTagsAsResourceId = true }.testTag("highlights-sheet"),
+    val sheet = rememberQuokkaSheetState(skipPartial = false)
+    QuokkaSheet(
+        onDismiss = onDismiss,
+        sheet = sheet,
+        tag = "highlights-sheet",
     ) {
         SheetTitle(stringResource(R.string.highlights))
         if (highlights.isEmpty()) {
@@ -63,7 +56,7 @@ fun HighlightsSheet(book: OpenBook, highlights: List<PlacedHighlight>, fonts: Fa
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = SheetTextInset, vertical = 16.dp).navigationBarsPadding().testTag("no-highlights"),
             )
-            return@ModalBottomSheet
+            return@QuokkaSheet
         }
         val highlightStyle = inBookFace(fonts, MaterialTheme.typography.bodyLarge)
         LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding()) {

@@ -14,7 +14,6 @@ import app.quokka.Device.screenshot
 import app.quokka.Device.settled
 import app.quokka.Device.ui
 import app.quokka.engine.position.Contents
-import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
 import app.quokka.reader.ReaderView
@@ -61,7 +60,7 @@ class ChromeTest {
     @Test
     fun theChromeAndTheStatusBarFollowTheFingerAndComeToRestWhenItLifts() {
         openAt(Position(8, 2))
-        val restingTop = ui.findObject(By.res(TAG_BAR)).visibleBounds.top
+        val restingTop = Device.steadyNode(By.res(TAG_BAR)).visibleBounds.top
         val barHeight = statusBarHeight()
         val restingClock = statusBarClockBottom(below = barHeight * 3 / 4)
         assertTrue("No clock in the status bar", restingClock > 0)
@@ -69,25 +68,33 @@ class ChromeTest {
         val x = ui.displayWidth / 2f
         val fromY = ui.displayHeight / 2f
 
-        // Reading on: the finger pushes the text up a little and holds it there.
-        holdDrag(x, fromY, fromY - 48 * dp) {
-            val pushedTop = ui.findObject(By.res(TAG_BAR)).visibleBounds.top
-            assertTrue("The bar didn't slide with the text: at $pushedTop from $restingTop", pushedTop > restingTop + 16 * dp)
-            assertTrue("The bar left the screen with the finger still down", pushedTop < ui.displayHeight)
-            // The window's insets report only where the status bar comes to rest, so its clock shows where it is.
-            val clock = statusBarClockBottom(below = restingClock)
-            val minSlide = minOf((8 * dp).toInt(), barHeight / 4)
-            assertTrue("The status bar didn't slide with the bar: its clock ends at row $clock, at rest $restingClock", clock in 1 until restingClock - minSlide)
+        // Move through about half of the bar's travel, leaving both bars partly on screen.
+        val dragDistance = (ui.displayHeight - restingTop) * 0.55f
+        holdDrag(x, fromY, fromY - dragDistance) {
+            Device.waitFor(what = "the bar to slide with the text and stay on screen") {
+                ui.findObject(By.res(TAG_BAR))?.let(Device::boundsOrNull)?.top
+                    ?.takeIf { it > restingTop + 16 * dp && it < ui.displayHeight }
+            }
+            // Insets report where the status bar comes to rest. Its clock must move visibly while
+            // the finger is still down, even on displays where the system bar has little travel.
+            val minSlide = (2 * dp).toInt().coerceAtLeast(2)
+            var clock = restingClock
+            val moved = Device.waitForOrNull(5_000) {
+                clock = statusBarClockBottom(below = restingClock)
+                clock.takeIf { it in 1..(restingClock - minSlide) }
+            }
             screenshot("chrome-following")
+            assertNotNull("The status bar clock ends at row $clock, at rest $restingClock", moved)
         }
         // Let go, and the chrome moves on to hidden by itself.
         assertChrome(shown = false)
 
         // Looking back a line: the bar starts to come, then goes away again once the finger lifts.
         holdDrag(x, fromY, fromY + 40 * dp) {
-            val peekingTop = ui.findObject(By.res(TAG_BAR))?.visibleBounds?.top
-            assertNotNull("The bar didn't start to come back", peekingTop)
-            assertTrue("The bar came all the way back for a line of rereading", peekingTop!! > restingTop)
+            val peekingTop = Device.waitFor(what = "the bar to start coming back") {
+                ui.findObject(By.res(TAG_BAR))?.let(Device::boundsOrNull)?.top
+            }
+            assertTrue("The bar came all the way back for a line of rereading", peekingTop > restingTop)
         }
         assertChrome(shown = false)
     }
@@ -132,7 +139,7 @@ class ChromeTest {
         Device.touch(downTime, MotionEvent.ACTION_DOWN, x, from.y.toFloat())
         for (step in 1..20) {
             Device.touch(downTime, MotionEvent.ACTION_MOVE, x, from.y + (toY - from.y) * step / 20)
-            SystemClock.sleep(16)
+            Device.pace(16)
         }
         val bubble: UiObject2? = ui.wait(Until.findObject(By.res(TAG_BUBBLE)), 5_000)
         assertNotNull("No bubble while dragging", bubble)
@@ -181,7 +188,7 @@ class ChromeTest {
                 assertTrue("The text never reached ${next.title}", y < ui.displayHeight * 0.9f)
                 y += dp
                 Device.touch(downTime, MotionEvent.ACTION_MOVE, x, y)
-                SystemClock.sleep(32)
+                Device.pace(32)
             }
             // The finger stopped short of the chapter's mark, and the handle went ahead to sit on it.
             val center = ui.findObject(By.res(TAG_SCRUBBER)).visibleCenter.y
@@ -243,7 +250,7 @@ class ChromeTest {
         context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         ui.wait(Until.hasObject(By.pkg(PACKAGE)), 5_000)
         val here = settled(view).position
-        assertEquals(here, waitFor { onMain { view.markedLine } })
+        assertEquals(here, Device.waitFor(5_000) { onMain { view.markedLine } })
     }
 
     @Test
@@ -285,7 +292,7 @@ class ChromeTest {
                 if (dictionary.lookup(text.substring(start, end)) != null) x to y.toFloat() else null
             }
         }
-        Device.longPress(x, y)
+        Device.longPress(x, y) { view.selected != null }
         val sheet = Selecting.sheet()
         assertTrue("The text didn't move for the sheet", settled(view).position != before.position)
         // The actions ride up with the word and stay just under it, clear of the sheet.
@@ -323,7 +330,7 @@ class ChromeTest {
         assertChrome(shown = false)
         ui.pressBack()
         Device.library()
-        assertEquals(true, waitFor { Device.statusBarVisible().takeIf { it } })
+        assertEquals(true, Device.waitFor(5_000) { Device.statusBarVisible().takeIf { it } })
     }
 
     /** Opens Frankenstein at [position] with the chrome shown, as a book opens; nothing is left for back to undo. */
@@ -332,10 +339,7 @@ class ChromeTest {
         val view = reader(Books.FRANKENSTEIN_TITLE)
         if (!ui.wait(Until.hasObject(By.res(TAG_BAR)), 1_500)) Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
         assertChrome(shown = true)
-        onMain {
-            while (view.goBack()) Unit
-            view.restore(Locators.locate(view.book!!, position))
-        }
+        Device.restoreAt(view, position)
         settled(view)
         return view
     }
@@ -344,7 +348,7 @@ class ChromeTest {
         val bar = if (shown) ui.wait(Until.hasObject(By.res(TAG_BAR)), 5_000) else ui.wait(Until.gone(By.res(TAG_BAR)), 5_000)
         assertTrue("The chrome should be ${if (shown) "shown" else "hidden"}", bar)
         // The system bars follow the chrome.
-        assertEquals(shown, waitFor { Device.statusBarVisible().takeIf { it == shown } })
+        assertEquals(shown, Device.waitFor(5_000) { Device.statusBarVisible().takeIf { it == shown } })
     }
 
     /** Puts a finger down at ([x], [fromY]) and drags it to [toY], where it is [held] before it lifts. */
@@ -354,10 +358,8 @@ class ChromeTest {
         try {
             for (step in 1..20) {
                 Device.touch(downTime, MotionEvent.ACTION_MOVE, x, fromY + (toY - fromY) * step / 20)
-                SystemClock.sleep(16)
+                Device.pace(16)
             }
-            // The frames after the last move draw.
-            SystemClock.sleep(300)
             held()
         } finally {
             Device.touch(downTime, MotionEvent.ACTION_UP, x, toY)
@@ -430,16 +432,6 @@ class ChromeTest {
         val stream = ReadingStream(view.book!!)
         val contents = Contents(stream)
         return contents.sections[contents.sectionAt(stream.indexAtOrAfter(position))].title
-    }
-
-    /** Polls [value] until it isn't null, for up to five seconds. */
-    private fun <T : Any> waitFor(value: () -> T?): T? {
-        val deadline = SystemClock.uptimeMillis() + 5_000
-        while (SystemClock.uptimeMillis() < deadline) {
-            value()?.let { return it }
-            SystemClock.sleep(50)
-        }
-        return null
     }
 
     private companion object {

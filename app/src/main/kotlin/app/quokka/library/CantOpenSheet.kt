@@ -11,25 +11,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.quokka.R
-import app.quokka.style.SheetDragHandle
-import app.quokka.style.SheetShape
-import app.quokka.style.modalSheetShadow
-import app.quokka.style.sheetContainerColor
+import app.quokka.style.QuokkaSheet
 
 /**
  * Why the files the reader opened or added can't be read: the puzzled quokka, each file's name,
@@ -39,14 +32,9 @@ import app.quokka.style.sheetContainerColor
 @Composable
 fun CantOpenSheet(files: List<CantOpen>, onDismiss: () -> Unit) {
     if (files.isEmpty()) return
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheet,
-        shape = SheetShape,
-        containerColor = sheetContainerColor(),
-        dragHandle = { SheetDragHandle() },
-        modifier = Modifier.modalSheetShadow(sheet).semantics { testTagsAsResourceId = true }.testTag(TAG_CANT_OPEN),
+    QuokkaSheet(
+        onDismiss = onDismiss,
+        tag = TAG_CANT_OPEN,
     ) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),

@@ -68,18 +68,23 @@ class LibraryStoreTest {
         assertEquals(1, Highlights(library).inBook("a").size)
     }
 
+    private fun waitForNextTimestamp() {
+        val previous = System.currentTimeMillis()
+        Device.waitFor(what = "the next library timestamp") { Unit.takeIf { System.currentTimeMillis() > previous } }
+    }
+
     @Test
     fun theMostRecentlyReadOrAddedBookComesFirst() {
         library.describe("old", facts("Old"))
-        Thread.sleep(5)
+        waitForNextTimestamp()
         library.describe("new", facts("New"))
         assertEquals(listOf("new", "old"), library.shelf().map { it.id })
 
         // Opening the older book puts it first; adding it again does too.
-        Thread.sleep(5)
+        waitForNextTimestamp()
         library.opened("old")
         assertEquals(listOf("old", "new"), library.shelf().map { it.id })
-        Thread.sleep(5)
+        waitForNextTimestamp()
         assertTrue(library.touch("new"))
         assertEquals(listOf("new", "old"), library.shelf().map { it.id })
         assertFalse(library.touch("absent"))

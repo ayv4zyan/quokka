@@ -24,8 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -38,23 +36,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import app.quokka.R
 import app.quokka.engine.position.Contents.Entry
 import app.quokka.readingTime
 import app.quokka.style.BookTitle
 import app.quokka.style.FaceFonts
-import app.quokka.style.SheetDragHandle
+import app.quokka.style.QuokkaSheet
 import app.quokka.style.SheetHeading
 import app.quokka.style.SheetHeadingHeight
 import app.quokka.style.SheetLabel
 import app.quokka.style.SheetLabelGap
 import app.quokka.style.SheetPillInset
 import app.quokka.style.SheetPillPadding
-import app.quokka.style.SheetShape
 import app.quokka.style.SheetTitle
-import app.quokka.style.modalSheetShadow
+import app.quokka.style.rememberQuokkaSheetState
 import app.quokka.style.sheetContainerColor
 import kotlinx.coroutines.launch
 
@@ -81,19 +77,17 @@ fun ContentsSheet(
     onJump: (Entry) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheet = rememberModalBottomSheetState()
+    val sheet = rememberQuokkaSheetState(skipPartial = false)
     val scope = rememberCoroutineScope()
     val list = rememberContentsListState(outline, current)
     val container = sheetContainerColor()
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheet,
-        shape = SheetShape,
+    QuokkaSheet(
+        onDismiss = onDismiss,
+        sheet = sheet,
         containerColor = container,
-        dragHandle = { SheetDragHandle() },
         // The entries scroll on under the navigation bar, and the last one stops above it.
-        contentWindowInsets = { BottomSheetDefaults.windowInsets.only(WindowInsetsSides.Top) },
-        modifier = Modifier.modalSheetShadow(sheet).semantics { testTagsAsResourceId = true }.testTag(TAG_CONTENTS_SHEET),
+        windowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top) },
+        tag = TAG_CONTENTS_SHEET,
     ) {
         SheetTitle(
             stringResource(R.string.contents),
@@ -159,7 +153,7 @@ private fun PartRow(entry: Entry, fonts: FaceFonts, place: Place, time: String, 
         list,
         index,
         background,
-        pill = pill(place, onClick),
+        modifier = Modifier.contentsEntryPill(place, onClick),
         color = if (here) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary,
         labelColor = if (here) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -175,7 +169,7 @@ private fun EntryRow(entry: Entry, fonts: FaceFonts, place: Place, time: String,
                 .fillMaxWidth()
                 .heightIn(min = ROW_HEIGHT)
                 .padding(start = SheetPillInset + DEPTH_INDENT * entry.depth, end = SheetPillInset)
-                .then(pill(place, onClick))
+                .contentsEntryPill(place, onClick)
                 .padding(horizontal = SheetPillPadding, vertical = ROW_PADDING),
             contentAlignment = Alignment.CenterStart,
         ) {
@@ -198,7 +192,7 @@ private fun EntryRow(entry: Entry, fonts: FaceFonts, place: Place, time: String,
  * entry, which TalkBack hears as selected.
  */
 @Composable
-private fun pill(place: Place, onClick: () -> Unit): Modifier = Modifier
+private fun Modifier.contentsEntryPill(place: Place, onClick: () -> Unit): Modifier = this
     .clip(CircleShape)
     .then(if (place == Place.HERE) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
     .clickable(onClick = onClick)

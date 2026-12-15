@@ -2,7 +2,6 @@ package app.quokka
 
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -63,19 +62,20 @@ class SearchTest {
 
         // The keyboard's search key puts it away, to show more results.
         pressSearchKey()
-        val hid = waitFor(3_000, pollMs = 200) { (!Device.keyboardShown()).takeIf { it } } == true || run {
+        val hid = Device.waitForOrNull(3_000) { (!Device.keyboardShown()).takeIf { it } } == true || run {
             pressSearchKey()
-            waitFor(7_000, pollMs = 200) { (!Device.keyboardShown()).takeIf { it } } == true
+            Device.waitForOrNull(7_000) { (!Device.keyboardShown()).takeIf { it } } == true
         }
         assertTrue("The keyboard stayed up", hid)
-        SystemClock.sleep(500)
+        Device.keyboardGone()
+        Device.steadyNode(By.res(TAG_SHEET))
         screenshot("search-results")
 
         // A tap on the second result goes there, a quarter of the way down the screen, and marks it.
         results()[1].click()
         val landed = expected[1].inStream()
         // The mark on the match lasts a moment, so it is read as the tap lands, before the sheet's slide away, which a slow device stretches.
-        assertEquals(landed, waitFor { onMain { view.landedMatch } })
+        assertEquals(landed, Device.waitForOrNull(5_000) { onMain { view.landedMatch } })
         assertTrue("The sheet stayed up", ui.wait(Until.gone(By.res(TAG_SHEET)), 5_000))
         val pixels = Device.pixels()
         assertTrue("The match isn't marked on screen", tint(view, pixels, landed) > 0.3f)
@@ -85,22 +85,22 @@ class SearchTest {
         assertTrue("The match sits at the top ($top)", top > readingTop + Device.px(18f * 1.5f * 3))
         assertTrue("The match sits low ($top)", top < ui.displayHeight / 2)
         // The mark fades.
-        assertNotNull("The mark never faded", waitFor { if (onMain { view.landedMatch } == null) Unit else null })
+        assertNotNull("The mark never faded", Device.waitForOrNull(5_000) { if (onMain { view.landedMatch } == null) Unit else null })
         assertTrue("Still marked after fading", tint(view, Device.pixels(), landed) < 0.1f)
 
         // Reopened, the sheet keeps the query and its results, and the next result is one tap away.
         val again = openSearch()
         assertEquals("Clerval", again.text)
         assertEquals("${expected.size} matches", waitForCount("${expected.size} matches"))
-        SystemClock.sleep(500)
-        assertFalse("The keyboard came up over the results", Device.keyboardShown())
+        Device.steadyNode(By.res(TAG_SHEET))
+        Device.assertStays(500, "the reopened results remain free of the keyboard") { !Device.keyboardShown() }
         screenshot("search-reopened")
         // The match gone to shows above the sheet, marked with the others on screen.
         val landedAt = checkNotNull(onMain { view.centerOf(landed.start.position(view)) }).y
         assertTrue("The sheet (top ${sheetTop()}) covers the match gone to (at $landedAt)", landedAt < sheetTop())
         assertTrue("The match gone to isn't marked above the sheet", tint(view, Device.pixels(), landed, soft = true) > 0.5f)
         results()[2].click()
-        assertEquals(expected[2].inStream(), waitFor { onMain { view.landedMatch } })
+        assertEquals(expected[2].inStream(), Device.waitForOrNull(5_000) { onMain { view.landedMatch } })
         assertTrue(ui.wait(Until.gone(By.res(TAG_SHEET)), 5_000))
 
         // Results gone to one after another share one step back, to where the reader was before searching.
@@ -119,7 +119,7 @@ class SearchTest {
         assertEquals("4 matches", waitForCount("4 matches"))
         screenshot("search-accents")
         results().first().click()
-        val landed = checkNotNull(waitFor { onMain { view.landedMatch } })
+        val landed = checkNotNull(Device.waitForOrNull(5_000) { onMain { view.landedMatch } })
         assertTrue(ui.wait(Until.gone(By.res(TAG_SHEET)), 5_000))
         assertEquals("Salêve", text(view, landed))
         Device.keyboardGone()
@@ -155,11 +155,12 @@ class SearchTest {
         Device.keyboardUp()
         field.text = "Elizabeth"
         waitForCount(null)
-        SystemClock.sleep(500)
+        val share = Device.waitFor(what = "the match above the sheet to be marked") {
+            tint(view, Device.pixels(), range, soft = true).takeIf { it > 0.5f }
+        }
         screenshot("search-marks")
         val at = checkNotNull(onMain { view.centerOf(range.start.position(view)) }).y
         assertTrue("The sheet (top ${sheetTop()}) covers the match (at $at)", at < sheetTop())
-        val share = tint(view, Device.pixels(), range, soft = true)
         assertTrue("The match above the sheet isn't marked ($share)", share > 0.5f)
 
         // Closing the sheet takes the marks away.
@@ -167,8 +168,9 @@ class SearchTest {
         Device.keyboardGone()
         if (ui.hasObject(By.res(TAG_SHEET))) ui.pressBack()
         assertTrue(ui.wait(Until.gone(By.res(TAG_SHEET)), 5_000))
-        SystemClock.sleep(300)
-        assertTrue("Still marked after closing", tint(view, Device.pixels(), range) < 0.1f)
+        Device.waitFor(what = "the marks to clear after closing search") {
+            Unit.takeIf { tint(view, Device.pixels(), range) < 0.1f }
+        }
     }
 
     @Test
@@ -190,7 +192,7 @@ class SearchTest {
         // outlive its 1.5s hold timer while UI Automator waits for sheet bounds to settle.
         val activity = Device.activity()
         val (passage, landed) = checkNotNull(
-            waitFor(10_000) {
+            Device.waitForOrNull(10_000) {
                 onMain {
                     val found = activity.findViewById<app.quokka.reader.notes.PassageView>(R.id.note)
                     val mark = found?.landedMatch
@@ -255,14 +257,9 @@ class SearchTest {
 
     /** Waits for the line above the results to read [text], or to show at all when [text] is null; returns what it reads. */
     private fun waitForCount(text: String?): String {
-        val deadline = SystemClock.uptimeMillis() + 15_000
-        var last: String? = null
-        while (SystemClock.uptimeMillis() < deadline) {
-            last = ui.findObject(By.res(TAG_COUNT))?.text
-            if (last != null && (text == null || last == text)) return last
-            SystemClock.sleep(100)
+        return Device.waitFor(15_000, "the search count to read \"$text\"") {
+            ui.findObject(By.res(TAG_COUNT))?.text?.takeIf { text == null || it == text }
         }
-        error("The count reads \"$last\", not \"$text\"")
     }
 
     /** Where the search sheet's top edge is on screen: its drag handle sits above the field. */
@@ -324,15 +321,6 @@ class SearchTest {
             .map { (p, a) -> (255 - p) / (255f - a) }
         if (channels.isEmpty() || channels.max() - channels.min() > 0.12f) return -1f
         return channels.average().toFloat()
-    }
-
-    private fun <T : Any> waitFor(timeoutMs: Long = 5_000, pollMs: Long = 50, value: () -> T?): T? {
-        val deadline = SystemClock.uptimeMillis() + timeoutMs
-        while (SystemClock.uptimeMillis() < deadline) {
-            value()?.let { return it }
-            SystemClock.sleep(pollMs)
-        }
-        return null
     }
 
     private inline fun time(block: () -> Unit): Double {

@@ -1,0 +1,41 @@
+# Device-test class and shard. AcceptanceTest's features are assigned below.
+LibraryStoreTest library
+LibraryTest library
+BookShortcutsDeviceTest library
+LicenseFilesTest library
+ReaderTest reader-chrome
+ChromeTest reader-chrome
+NoteTest notes-pictures
+PictureTest notes-pictures
+JustifiedTest search-selection-access-polish
+SearchTest search-selection-access-polish
+SelectionTest search-selection-access-polish
+AccessTest search-selection-access-polish
+PolishTest search-selection-access-polish
+RelaunchTest persistence-style
+HighlightTest persistence-style
+StyleTest persistence-style
+TourTest visual
+WideTableTour visual
+
+# Feature ID, acceptance part, and report label.
+f01 1 Open an EPUB from another app straight into reading
+f02 1 Launching the app opens the last book at the exact line
+f03 1 Re-entry mark on the last line read
+f04 1 One continuous scroll through the whole book, chapters joined seamlessly
+f05 1 Pinch to resize text while keeping the sentence under the fingers
+f06 1 Typeface preview and light/dark theme
+f07 1 Definitions for words and actions for sentences
+f08 1 Footnote sheet
+f09 1 Fullscreen picture and pinch to zoom
+f10 1 Chapter scrubber and table of contents
+f11 2 Progress as time left in the chapter
+f12 2 Edge-to-edge text and system bars that follow the scroll
+f13 2 Library one back gesture away
+f14 2 Search inside the book
+f15 1 Highlights persist and can be revisited
+f16 2 Joy in the empty library and at the end of a book
+f17 2 Kind explanations for unsupported or broken books
+f18 2 TalkBack reads the book text
+f19 2 Predictive back gesture
+f20 2 Quokka colors independent of the wallpaper

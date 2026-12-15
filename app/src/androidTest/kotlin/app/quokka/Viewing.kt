@@ -2,12 +2,10 @@ package app.quokka
 
 import android.graphics.Color
 import android.graphics.Rect
-import android.os.SystemClock
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import app.quokka.Device.ui
-import org.junit.Assert.assertNull
 
 /** The fullscreen picture viewer, watched the way a reader sees it: a picture on black. */
 object Viewing {
@@ -16,31 +14,14 @@ object Viewing {
     }
 
     fun viewerGone() {
-        val deadline = SystemClock.uptimeMillis() + 5_000
-        while (SystemClock.uptimeMillis() < deadline) {
-            if (ui.findObject(By.res("picture-viewer")) == null) return
-            SystemClock.sleep(100)
-        }
-        assertNull("The picture stayed open", ui.findObject(By.res("picture-viewer")))
+        check(ui.wait(Until.gone(By.res("picture-viewer")), 5_000)) { "The picture stayed open" }
     }
 
     /** Waits until the picture stops moving, and returns where on screen it is: what isn't black. */
-    fun still(): Rect {
-        var last = Rect()
-        var since = SystemClock.uptimeMillis()
-        val deadline = since + 8_000
-        while (SystemClock.uptimeMillis() < deadline) {
-            SystemClock.sleep(50)
-            val now = pictureOnScreen()
-            if (now != last) {
-                last = now
-                since = SystemClock.uptimeMillis()
-            } else if (SystemClock.uptimeMillis() - since > 200) {
-                return now
-            }
+    fun still(after: (Rect) -> Boolean = { true }): Rect =
+        Device.waitForStable("the picture to stop moving", timeoutMs = 8_000, stableMs = 200) {
+            pictureOnScreen().takeIf { !it.isEmpty && after(it) }
         }
-        error("The picture never stopped moving")
-    }
 
     /** The smallest rectangle holding everything that isn't black, below the status bar and above the navigation bar. */
     private fun pictureOnScreen(): Rect {

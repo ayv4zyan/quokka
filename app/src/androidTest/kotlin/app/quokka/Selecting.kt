@@ -3,9 +3,7 @@ package app.quokka
 import android.graphics.Color
 import android.graphics.PointF
 import android.graphics.Rect
-import android.os.SystemClock
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiObject2
 import app.quokka.Device.onMain
 import app.quokka.Device.settled
@@ -53,7 +51,7 @@ object Selecting {
         onMain { view.jumpTo(Position(found.chapter, found.block)) }
         settled(view)
         val middle = checkNotNull(onMain { view.centerOf(found.at((found.start + found.end) / 2)) }) { "The word isn't on screen" }
-        Device.longPress(middle.x, middle.y)
+        Device.longPress(middle.x, middle.y) { view.selected != null }
         return bar()
     }
 
@@ -67,31 +65,14 @@ object Selecting {
     }
 
     /** Waits for the action bar to show by the selection and hold still. */
-    fun bar(): UiObject2 {
-        val deadline = SystemClock.uptimeMillis() + 15_000
-        var last: Rect? = null
-        while (SystemClock.uptimeMillis() < deadline) {
-            val bar = ui.findObject(By.res("selection-actions"))
-            val bounds = bar?.let(::boundsOrNull)
-            if (bounds != null && !bounds.isEmpty) {
-                if (bounds == last) return bar
-                last = bounds
-            }
-            SystemClock.sleep(150)
-        }
-        val sheet = ui.findObject(By.res("selection-sheet"))?.let(::boundsOrNull)
-        error("The action bar never held still by the selection: last at $last, the sheet at $sheet")
-    }
+    fun bar(): UiObject2 = Device.steadyNode(By.res("selection-actions"), timeoutMs = 15_000)
 
     /** Waits until the action bar has faded away. */
     fun barGone() {
-        val deadline = SystemClock.uptimeMillis() + 5_000
-        while (SystemClock.uptimeMillis() < deadline) {
-            val bar = ui.findObject(By.res("selection-actions")) ?: return
-            if (boundsOrNull(bar)?.isEmpty == true) return
-            SystemClock.sleep(100)
+        Device.waitFor(5_000, "the selection action bar to go away") {
+            val bar = ui.findObject(By.res("selection-actions"))
+            Unit.takeIf { bar == null || Device.boundsOrNull(bar)?.isEmpty == true }
         }
-        error("The action bar stayed")
     }
 
     /**
@@ -106,20 +87,7 @@ object Selecting {
     }
 
     /** Waits for the selection sheet to be up and still. A hidden sheet keeps its last content below the screen. */
-    fun sheet(): UiObject2 {
-        val deadline = SystemClock.uptimeMillis() + 10_000
-        var last: Rect? = null
-        while (SystemClock.uptimeMillis() < deadline) {
-            val sheet = ui.findObject(By.res("selection-sheet"))
-            val bounds = sheet?.let(::boundsOrNull)
-            if (bounds != null && shown(bounds)) {
-                if (bounds == last) return sheet
-                last = bounds
-            }
-            SystemClock.sleep(150)
-        }
-        error("The selection sheet never came up")
-    }
+    fun sheet(): UiObject2 = Device.steadyNode(By.res("selection-sheet"), shown = ::shown)
 
     /** A sheet holding only a line saying the dictionary lacks a word is low, but its top is in sight; a hidden one is below the screen. */
     private fun shown(bounds: Rect) = !bounds.isEmpty && bounds.top < ui.displayHeight * 19 / 20
@@ -153,20 +121,9 @@ object Selecting {
 
     /** Waits until the selection sheet has slid away. */
     fun sheetGone() {
-        val deadline = SystemClock.uptimeMillis() + 5_000
-        while (SystemClock.uptimeMillis() < deadline) {
-            val sheet = ui.findObject(By.res("selection-sheet")) ?: return
-            val bounds = boundsOrNull(sheet)
-            if (bounds != null && !shown(bounds)) return
-            SystemClock.sleep(100)
+        Device.waitFor(5_000, "the selection sheet to slide away") {
+            val sheet = ui.findObject(By.res("selection-sheet"))
+            Unit.takeIf { sheet == null || Device.boundsOrNull(sheet)?.let(::shown) == false }
         }
-        error("The selection sheet stayed up")
-    }
-
-    /** [sheet]'s bounds, or null when its node changed between finding it and reading it; the callers look again. */
-    private fun boundsOrNull(sheet: UiObject2): Rect? = try {
-        sheet.visibleBounds
-    } catch (_: StaleObjectException) {
-        null
     }
 }

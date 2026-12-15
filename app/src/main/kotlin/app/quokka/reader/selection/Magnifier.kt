@@ -12,6 +12,7 @@ import android.graphics.drawable.Drawable
 import android.view.Choreographer
 import android.view.View
 import android.view.animation.PathInterpolator
+import androidx.core.graphics.withTranslation
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
@@ -214,12 +215,11 @@ internal class Magnifier(private val view: View) {
         val recording = lens.beginRecording()
         try {
             recording.drawColor(background)
-            recording.save()
-            recording.translate(lensWidth / 2f, lensHeight / 2f)
-            recording.scale(zoom, zoom)
-            recording.translate(-frame.contentX, -frame.contentY)
-            recording.drawRenderNode(content)
-            recording.restore()
+            recording.withTranslation(lensWidth / 2f, lensHeight / 2f) {
+                scale(zoom, zoom)
+                translate(-frame.contentX, -frame.contentY)
+                drawRenderNode(content)
+            }
             if (Color.luminance(background) < 0.5f) {
                 val inset = rim.strokeWidth / 2
                 recording.drawRoundRect(inset, inset, lensWidth - inset, lensHeight - inset, corner - inset, corner - inset, rim)

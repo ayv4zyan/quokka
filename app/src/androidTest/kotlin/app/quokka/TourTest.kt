@@ -1,7 +1,6 @@
 package app.quokka
 
 import android.graphics.PointF
-import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
@@ -106,7 +105,7 @@ class WideTableTour {
                     ?: continue
                 Device.tap(cell.x.toInt(), cell.y.toInt())
                 if (Device.ui.wait(Until.findObject(By.res("picture-viewer")), 1_500) != null) {
-                    SystemClock.sleep(800)
+                    Viewing.still()
                     screenshot("$shot-open")
                     Device.ui.pressBack()
                     Device.ui.wait(Until.gone(By.res("picture-viewer")), 3_000)

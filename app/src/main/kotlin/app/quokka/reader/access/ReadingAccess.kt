@@ -226,21 +226,12 @@ internal class ReadingAccess(private val host: View, private val surface: Readin
         if (placed == null) {
             // TalkBack still holds an id from a passage that is gone.
             node.contentDescription = ""
-            node.setBoundsInParent(Rect())
+            setBoundsInScreenFromBoundsInParent(node, Rect())
             return
         }
         val readable = placed.readable
         val shown = surface.shown
         val near = placed.index in (shown.first - NEAR)..(shown.last + NEAR)
-        // A cell's bounds are in its table's, which ExploreByTouchHelper adds to place it; anything else's are in the view's.
-        val parent = if (readable.isTopLevel) null else tableOf(placed).readable.bounds
-        node.setBoundsInParent(
-            when {
-                !near -> Rect()
-                parent != null -> Rect(readable.bounds).apply { offset(-parent.left, -parent.top) }
-                else -> Rect(readable.bounds).apply { offset(0, surface.topOf(placed.index)) }
-            },
-        )
         if (surface.scrolls) node.addAction(AccessibilityActionCompat.ACTION_SHOW_ON_SCREEN)
         val resources = host.resources
         when (readable) {
@@ -270,6 +261,16 @@ internal class ReadingAccess(private val host: View, private val surface: Readin
                 node.addAction(AccessibilityActionCompat.ACTION_CLICK)
             }
         }
+        // A cell's bounds are in its table's, which ExploreByTouchHelper adds to place it; anything else's are in the view's.
+        val parent = if (readable.isTopLevel) null else tableOf(placed).readable.bounds
+        setBoundsInScreenFromBoundsInParent(
+            node,
+            when {
+                !near -> Rect()
+                parent != null -> Rect(readable.bounds).apply { offset(-parent.left, -parent.top) }
+                else -> Rect(readable.bounds).apply { offset(0, surface.topOf(placed.index)) }
+            },
+        )
     }
 
     private fun populateText(id: Int, placed: Placed, text: Readable.Text, node: AccessibilityNodeInfoCompat) {

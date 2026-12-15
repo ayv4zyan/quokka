@@ -1,6 +1,5 @@
 package app.quokka
 
-import android.os.SystemClock
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Direction
@@ -75,20 +74,8 @@ object Picker {
 
     /** Waits for [selector] to appear and stop moving (e.g. while the roots drawer slides in). */
     private fun waitForStable(selector: BySelector): UiObject2? {
-        val deadline = SystemClock.uptimeMillis() + 5_000
-        var lastBounds: android.graphics.Rect? = null
-        while (SystemClock.uptimeMillis() < deadline) {
-            val found = ui.findObject(selector)
-            val bounds = try {
-                found?.visibleBounds
-            } catch (_: StaleObjectException) {
-                null
-            }
-            if (found != null && bounds != null && !bounds.isEmpty && bounds == lastBounds) return found
-            lastBounds = bounds
-            SystemClock.sleep(100)
-        }
-        return ui.findObject(selector)
+        Device.waitForOrNull(5_000) { ui.findObject(selector) } ?: return null
+        return Device.steadyNode(selector, timeoutMs = 5_000)
     }
 
     /** The file named [name] in the list, scrolled clear of the toolbar and bottom edge. */
@@ -99,21 +86,18 @@ object Picker {
             file = list.scrollUntil(Direction.DOWN, Until.findObject(By.text(name)))
                 ?: list.scrollUntil(Direction.UP, Until.findObject(By.text(name)))
                 ?: error("$name is not in Downloads; run scripts/e2e.sh, which puts the test books there")
-            SystemClock.sleep(150)
-            file = ui.findObject(By.text(name)) ?: file
+            file = Device.steadyNode(By.text(name))
         }
         // dir_list runs behind the toolbar/action bar, and a name near either edge may be covered or clipped.
         val topBar = (ui.findObject(By.res(id("action_mode_bar"))) ?: ui.findObject(By.res(id("toolbar"))))?.visibleBounds?.bottom
             ?: list.visibleBounds.top
         if (file.visibleBounds.bottom > list.visibleBounds.bottom - EDGE) {
             list.scroll(Direction.DOWN, 0.3f)
-            SystemClock.sleep(150)
-            return ui.findObject(By.text(name)) ?: file
+            return Device.steadyNode(By.text(name))
         }
         if (file.visibleBounds.top < topBar + EDGE) {
             list.scroll(Direction.UP, 0.3f)
-            SystemClock.sleep(150)
-            return ui.findObject(By.text(name)) ?: file
+            return Device.steadyNode(By.text(name))
         }
         return file
     }
@@ -129,7 +113,6 @@ object Picker {
                 return action()
             } catch (e: StaleObjectException) {
                 if (attempt == ATTEMPTS - 1) throw e
-                SystemClock.sleep(200)
             }
         }
     }

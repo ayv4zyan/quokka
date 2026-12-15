@@ -136,7 +136,7 @@ class NoteTest {
         val note = Noting.sheet().second
         val word = Noting.text().indexOf("nomenclature")
         val middle = Noting.centerOf(note, 0, word + 5)
-        Device.longPress(middle.x, middle.y)
+        Device.longPress(middle.x, middle.y) { note.selected != null }
 
         // The word's meaning comes first, as in the text, with the actions by the word. A note isn't
         // highlighted: highlights belong to the text.
@@ -166,15 +166,15 @@ class NoteTest {
         val center = checkNotNull(onMain { view.centerOf(ref.at) })
         Device.tap(center.x.toInt(), center.y.toInt())
         Noting.sheet()
-        assertTrue("The note tap toggled the chrome", Noting.chromeShown())
+        assertTrue("The note tap toggled the chrome", Device.statusBarVisible())
         screenshot("note-over-chrome")
 
         // Back closes the note first; the next back hides the chrome.
         ui.pressBack()
         Noting.sheetGone()
-        assertTrue("Back hid the chrome before the note", Noting.chromeShown())
+        assertTrue("Back hid the chrome before the note", Device.statusBarVisible())
         ui.pressBack()
-        assertFalse("Back left the chrome up", Noting.chromeShown())
+        Device.waitFor(what = "the status bar to hide") { Unit.takeUnless { Device.statusBarVisible() } }
     }
 
     @Test
@@ -189,18 +189,15 @@ class NoteTest {
         // Plain text, a line below the reference.
         Device.tap(ui.displayWidth / 2, center.y.toInt() + Device.px(18f * 1.5f * 3).toInt())
         Noting.sheetGone()
-        assertTrue("The tap that closed the note toggled the chrome", Noting.chromeShown())
+        assertTrue("The tap that closed the note toggled the chrome", Device.statusBarVisible())
     }
 
     /** Waits for the sheet to show a page other than [page]'s. */
-    private fun waitForAnotherNote(page: PassageView): PassageView {
-        repeat(50) {
+    private fun waitForAnotherNote(page: PassageView): PassageView =
+        Device.waitFor(5_000, "the sheet to show another note") {
             val (_, note) = Noting.sheet()
-            if (note !== page && onMain { !page.isAttachedToWindow }) return note
-            Thread.sleep(100)
+            note.takeIf { it !== page && onMain { !page.isAttachedToWindow } }
         }
-        error("The sheet still shows the same page")
-    }
 
     /** A block's first line, whose middle is at [line], is the sheet's first, just below its [top]. */
     private fun assertNearTop(top: Int, line: Float) {

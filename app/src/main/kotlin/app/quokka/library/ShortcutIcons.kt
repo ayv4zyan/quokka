@@ -12,6 +12,7 @@ import android.graphics.RectF
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.IconCompat
+import androidx.core.graphics.withClip
 import app.quokka.QuokkaApp
 import app.quokka.style.Face
 import java.io.File
@@ -82,10 +83,10 @@ internal class ShortcutIcons(private val context: Context) {
         val left = ((cover.width - sourceWidth) / 2).roundToInt()
         val top = ((cover.height - sourceHeight) / 2).roundToInt()
         val source = Rect(left, top, left + sourceWidth.roundToInt(), top + sourceHeight.roundToInt())
-        canvas.save()
-        canvas.clipPath(Path().apply { addRoundRect(frame, corner, corner, Path.Direction.CW) })
-        canvas.drawBitmap(cover, source, frame, Paint(Paint.FILTER_BITMAP_FLAG))
-        canvas.restore()
+        val clip = Path().apply { addRoundRect(frame, corner, corner, Path.Direction.CW) }
+        canvas.withClip(clip) {
+            drawBitmap(cover, source, frame, Paint(Paint.FILTER_BITMAP_FLAG))
+        }
         canvas.drawRoundRect(frame, corner, corner, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = RIM
             style = Paint.Style.STROKE

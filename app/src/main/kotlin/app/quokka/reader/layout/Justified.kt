@@ -497,7 +497,7 @@ private fun isBreakBetweenWords(c: Char) = Character.isWhitespace(c) || c == '-'
 private fun Layout.languageAt(offset: Int): String? {
     val spanned = text as? Spanned
     val span = spanned?.getSpans(offset, offset + 1, LocaleSpan::class.java)?.lastOrNull()
-    return (span?.locale ?: paint.textLocale)?.language
+    return (span?.locale ?: paint.textLocale).language
 }
 
 /** Languages whose hyphenation repeats, at the start of the next line, a hyphen the line breaks at. */
