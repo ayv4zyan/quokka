@@ -171,6 +171,7 @@ case "$mode" in
 esac
 
 gradle_tasks=(
+  ktlintCheck
   :engine:test
   :dictionary:test
   :app:testDebugUnitTest

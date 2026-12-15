@@ -24,7 +24,6 @@ import app.quokka.engine.model.NoteRef
 import app.quokka.engine.model.Paragraph
 import app.quokka.engine.model.Superscript
 import app.quokka.engine.position.ReadingStream
-import app.quokka.reader.ReaderView
 import app.quokka.reader.chrome.TAG_BAR
 import app.quokka.reader.chrome.TAG_BUBBLE
 import app.quokka.reader.chrome.TAG_SCRUBBER

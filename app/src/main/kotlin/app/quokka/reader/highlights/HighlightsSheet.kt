@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quokka.R
@@ -32,7 +31,6 @@ import app.quokka.style.SheetTextInset
 import app.quokka.style.SheetTitle
 import app.quokka.style.inBookFace
 import app.quokka.style.rememberQuokkaSheetState
-import app.quokka.style.sheetContainerColor
 
 /**
  * Every highlight in [book] in reading order, each under the title of its place in the contents,
