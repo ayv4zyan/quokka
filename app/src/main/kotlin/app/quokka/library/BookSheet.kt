@@ -32,7 +32,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -60,10 +59,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.quokka.style.rememberQuokkaSheetState
+import app.quokka.style.quokkaSheetTag
 import app.quokka.R
 import app.quokka.reader.access.touchExplorationEnabled
 import app.quokka.style.SheetBackdropShadow
@@ -77,17 +77,14 @@ import kotlinx.coroutines.launch
  * What a long press on a book shows: its cover, title, author and the publisher's description,
  * with sharing it and removing it from the library below.
  *
- * Lives in the activity window rather than a `ModalBottomSheet` dialog so opening never allocates
+ * Lives in the activity window rather than a separate window so opening never allocates
  * a new window, surface, or render pipeline mid-animation, and waits one frame after anchoring so
  * the spring rises cleanly at full display refresh rate.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun BookSheet(book: Shelved, onShare: () -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
-    val sheet = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
+    val sheet = rememberQuokkaSheetState()
     val scope = rememberCoroutineScope()
     var anchored by remember { mutableStateOf(false) }
     var dismissing by remember { mutableStateOf(false) }
@@ -177,8 +174,7 @@ fun BookSheet(book: Shelved, onShare: () -> Unit, onRemove: () -> Unit, onDismis
                 .align(Alignment.TopCenter)
                 .consumeWindowInsets(topInsets)
                 .preferredFrameRate(FrameRateCategory.High)
-                .semantics { testTagsAsResourceId = true }
-                .testTag(TAG_SHEET),
+                .quokkaSheetTag(TAG_SHEET),
         ) {
             Column(
                 Modifier

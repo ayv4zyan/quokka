@@ -29,13 +29,9 @@ settles how they fit together on screen.
   contents; there is no contents screen or button.
 - **Re-entry mark:** when a book is opened, the line where reading stopped gets a gentle
   accent mark in the margin that fades out after the reader scrolls past it.
-- **Sheets:** every secondary surface is a Material 3 bottom sheet that follows the
-  finger. That covers the selection sheet, notes, search, highlights, contents and typography.
-  There are no dialogs, and the back gesture closes the sheet first. The sheets that list places
-  in the book (contents, search, highlights) start their title and rows 28 dp from the sheet's
-  edge, set every title the book wrote in the reader's typeface through `BookTitle`, and title a
-  group of rows with one heading that stays at the top while the rows pass under it
-  (`style/ListSheet.kt`).
+- **Sheets:** `style/QuokkaSheet.kt` gives secondary surfaces their shared shape,
+  drag handle and shadow. Contents, search and highlights share the list typography
+  and row spacing in `style/ListSheet.kt`.
 - **Taps on text:**
   - A link jumps, and back returns.
   - A note reference opens the note in a sheet.

@@ -14,19 +14,17 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -51,7 +49,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -63,17 +60,16 @@ import app.quokka.R
 import app.quokka.engine.search.Match
 import app.quokka.engine.search.Place
 import app.quokka.style.FaceFonts
-import app.quokka.style.SheetDragHandle
+import app.quokka.style.QuokkaSheet
 import app.quokka.style.SheetHeading
-import app.quokka.style.SheetShape
 import app.quokka.style.SheetTextInset
 import app.quokka.style.inBookFace
-import app.quokka.style.modalSheetShadow
+import app.quokka.style.rememberQuokkaSheetState
 import app.quokka.style.sheetContainerColor
 import app.quokka.style.sheetControlSurfaceColor
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /**
  * The search sheet: a field, and below it what the query finds as the reader types, grouped under
@@ -85,7 +81,7 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun SearchSheet(search: SearchState, fonts: FaceFonts, onShown: (Boolean) -> Unit, onResult: (Destination) -> Unit) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheet = rememberQuokkaSheetState()
     // The page dims as the sheet starts to come and brightens as it starts to go, in step with it.
     LaunchedEffect(sheet) { snapshotFlow { sheet.targetValue != SheetValue.Hidden }.collect(onShown) }
     DisposableEffect(Unit) { onDispose { onShown(false) } }
@@ -95,16 +91,14 @@ fun SearchSheet(search: SearchState, fonts: FaceFonts, onShown: (Boolean) -> Uni
 
     val container = sheetContainerColor()
     val fieldContainer = sheetControlSurfaceColor()
-    ModalBottomSheet(
-        onDismissRequest = search::close,
-        sheetState = sheet,
-        shape = SheetShape,
+    QuokkaSheet(
+        onDismiss = search::close,
+        sheet = sheet,
         containerColor = container,
-        dragHandle = { SheetDragHandle() },
         // The page draws its own dimming, which leaves its matches out.
-        scrimColor = Color.Transparent,
-        contentWindowInsets = { WindowInsets(0) },
-        modifier = Modifier.modalSheetShadow(sheet).semantics { testTagsAsResourceId = true }.testTag(TAG_SHEET),
+        scrim = Color.Transparent,
+        windowInsets = { WindowInsets(0) },
+        tag = TAG_SHEET,
     ) {
         // The sheet is a window of its own, with its own focus and keyboard.
         val focusManager = LocalFocusManager.current

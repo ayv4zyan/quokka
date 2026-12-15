@@ -24,16 +24,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,7 +48,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -63,7 +59,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -80,18 +75,18 @@ import app.quokka.dictionary.PartOfSpeech
 import app.quokka.dictionary.Sense
 import app.quokka.library.OpenBook
 import app.quokka.reader.access.touchExplorationEnabled
-import app.quokka.style.SheetBackdropShadow
-import app.quokka.style.SheetDragHandle
-import app.quokka.style.SheetShape
+import app.quokka.style.QuokkaSheetScaffold
 import app.quokka.style.offsetOrNull
+import app.quokka.style.quokkaSheetTag
+import app.quokka.style.rememberQuokkaSheetState
 import app.quokka.style.sheetContainerColor
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 /** What the floating action bar needs for one settled selection, available without waiting on the dictionary. */
 internal class BarActions(val selection: SelectionState.Settled, val plan: SheetPlan, val apps: TextApps) {
@@ -222,16 +217,7 @@ private fun SheetScaffold(
     val scope = rememberCoroutineScope()
     // A standard sheet, so the text behind it still scrolls. For a word it opens as far as the
     // definition, low in the thumb's reach, and the rest waits below that line for a drag up.
-    val sheet = remember(density) {
-        SheetState(
-            skipPartiallyExpanded = false,
-            positionalThreshold = { with(density) { 56.dp.toPx() } },
-            velocityThreshold = { with(density) { 125.dp.toPx() } },
-            initialValue = SheetValue.Hidden,
-            confirmValueChange = { true },
-            skipHiddenState = false,
-        )
-    }
+    val sheet = rememberQuokkaSheetState(skipPartial = false)
     // How many of the actions fit on the bar; the rest wait in the sheet, with the other apps.
     var fit by remember { mutableIntStateOf(Int.MAX_VALUE) }
     // The room the bar takes under the selection, which the text keeps clear as the sheet rises.
@@ -342,8 +328,10 @@ private fun SheetScaffold(
     }
     BackHandler(enabled = barActions != null || content != null) { if (more && !content.defines) moreFor = null else onDismiss() }
 
-    BottomSheetScaffold(
-        sheetContent = {
+    QuokkaSheetScaffold(
+        sheet = sheet,
+        body = body,
+        content = {
             shown?.let { item ->
                 // Placement runs after StandardBottomSheet updates its anchors for this peekPx,
                 // telling the open effect the sheet's anchors match this content.
@@ -393,45 +381,37 @@ private fun SheetScaffold(
                 }
             }
         },
-        scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheet),
-        sheetPeekHeight = opens,
-        sheetShape = SheetShape,
-        sheetContainerColor = sheetContainerColor(stacked = stacked),
-        sheetShadowElevation = 0.dp,
-        sheetDragHandle = { SheetDragHandle(Modifier.onSizeChanged { handle = it.height }) },
+        peekHeight = opens,
+        containerColor = sheetContainerColor(stacked = stacked),
+        dragHandleModifier = Modifier.onSizeChanged { handle = it.height },
         modifier = Modifier.onSizeChanged { screen = it.height },
-        containerColor = Color.Transparent,
-        content = {
-            Box {
-                body()
-                SheetBackdropShadow(sheet)
-                FloatingActions(
-                    actions = barActions,
-                    adjusting = adjusting,
-                    anchor = anchor,
-                    sheetTop = { keptSheetTop },
-                    exploring = exploring,
-                    defines = content?.defines,
-                    onFit = { fit = it },
-                    onHeight = { barRoom = it },
-                    onAction = onAction,
-                    onMore = {
-                        val current = content ?: return@FloatingActions
-                        if (!current.defines) {
-                            moreFor = if (more) null else current
-                        } else {
-                            meaningsJob?.cancel()
-                            meaningsJob = scope.launch {
-                                if (sheet.currentValue == SheetValue.Expanded) {
-                                    if (sheet.hasPartiallyExpandedState) sheet.partialExpand()
-                                } else if (sheet.hasExpandedState) {
-                                    sheet.expand()
-                                }
+        overlay = {
+            FloatingActions(
+                actions = barActions,
+                adjusting = adjusting,
+                anchor = anchor,
+                sheetTop = { keptSheetTop },
+                exploring = exploring,
+                defines = content?.defines,
+                onFit = { fit = it },
+                onHeight = { barRoom = it },
+                onAction = onAction,
+                onMore = {
+                    val current = content ?: return@FloatingActions
+                    if (!current.defines) {
+                        moreFor = if (more) null else current
+                    } else {
+                        meaningsJob?.cancel()
+                        meaningsJob = scope.launch {
+                            if (sheet.currentValue == SheetValue.Expanded) {
+                                if (sheet.hasPartiallyExpandedState) sheet.partialExpand()
+                            } else if (sheet.hasExpandedState) {
+                                sheet.expand()
                             }
                         }
-                    },
-                )
-            }
+                    }
+                },
+            )
         },
     )
 }
@@ -453,8 +433,7 @@ private fun SheetBody(
     Column(
         Modifier
             .fillMaxWidth()
-            .semantics { testTagsAsResourceId = true }
-            .testTag("selection-sheet")
+            .quokkaSheetTag("selection-sheet")
             .verticalScroll(scroll)
             .navigationBarsPadding()
             .padding(bottom = 8.dp),

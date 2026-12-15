@@ -14,11 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -26,35 +23,32 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.quokka.R
-import app.quokka.reader.access.touchExplorationEnabled
 import app.quokka.engine.position.Excerpt
 import app.quokka.library.OpenBook
+import app.quokka.reader.access.touchExplorationEnabled
 import app.quokka.reader.layout.Typography
 import app.quokka.reader.selection.TextRange
 import app.quokka.style.FaceFonts
-import app.quokka.style.SheetBackdropShadow
-import app.quokka.style.SheetDragHandle
-import app.quokka.style.SheetShape
+import app.quokka.style.QuokkaSheetScaffold
+import app.quokka.style.quokkaSheetTag
+import app.quokka.style.rememberQuokkaSheetState
 import app.quokka.style.sheetContainerColor
-import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 
 /**
  * An excerpt open in the note sheet, and how far the reader scrolled it. [found] is a match that
@@ -124,18 +118,8 @@ fun NoteSheet(
     onViewReleased: (PassageView) -> Unit,
     body: @Composable () -> Unit,
 ) {
-    val density = LocalDensity.current
     // A standard sheet with no half-open state, like the selection sheet: it is up or down.
-    val sheet = remember(density) {
-        SheetState(
-            skipPartiallyExpanded = true,
-            positionalThreshold = { with(density) { 56.dp.toPx() } },
-            velocityThreshold = { with(density) { 125.dp.toPx() } },
-            initialValue = SheetValue.Hidden,
-            confirmValueChange = { true },
-            skipHiddenState = false,
-        )
-    }
+    val sheet = rememberQuokkaSheetState()
     // The last pages stay on the sheet while it slides away.
     var shown by remember { mutableStateOf(notes.pages) }
     var anchoredPage by remember { mutableStateOf<NotePage?>(null) }
@@ -170,9 +154,11 @@ fun NoteSheet(
     BackHandler(enabled = notes.isOpen && !selecting, onBack = notes::back)
 
     val sheetColor = sheetContainerColor()
-    BottomSheetScaffold(
-        sheetContent = {
-            val page = shown.lastOrNull() ?: return@BottomSheetScaffold
+    QuokkaSheetScaffold(
+        sheet = sheet,
+        body = body,
+        content = {
+            val page = shown.lastOrNull() ?: return@QuokkaSheetScaffold
             Box(
                 Modifier.layout { measurable, constraints ->
                     val placeable = measurable.measure(constraints)
@@ -186,25 +172,13 @@ fun NoteSheet(
                     targetState = page,
                     transitionSpec = { fadeIn(tween(220, delayMillis = 90)) togetherWith fadeOut(tween(90)) using SizeTransform(clip = false) },
                     label = "note",
-                    modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("note-sheet"),
+                    modifier = Modifier.quokkaSheetTag("note-sheet"),
                 ) { shownPage ->
                     Page(shownPage, book, textSizeSp, colors, fonts, sheetColor.toArgb(), listener, onView, onViewReleased)
                 }
             }
         },
-        scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheet),
-        sheetPeekHeight = 0.dp,
-        sheetShape = SheetShape,
-        sheetContainerColor = sheetColor,
-        sheetShadowElevation = 0.dp,
-        sheetDragHandle = { SheetDragHandle() },
-        containerColor = Color.Transparent,
-        content = {
-            Box {
-                body()
-                SheetBackdropShadow(sheet)
-            }
-        },
+        containerColor = sheetColor,
     )
 }
 
