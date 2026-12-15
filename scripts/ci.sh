@@ -5,10 +5,10 @@
 #
 # Usage:
 #   scripts/ci.sh                Smart fast CI: Gradle checks + only the E2E suites affected by
-#                                your git diff (or AcceptanceTest F1-F20 for core app changes;
+#                                your git diff (or AcceptanceTest for core app changes;
 #                                skips emulator completely when only engine/dictionary/docs changed).
-#   scripts/ci.sh --acceptance   Gradle checks + AcceptanceTest F1-F20 (~1.5-2 min).
-#   scripts/ci.sh --all          Gradle checks + all 95 functional E2E tests (no visual galleries/PNGs).
+#   scripts/ci.sh --acceptance   Gradle checks + AcceptanceTest (~1.5-2 min).
+#   scripts/ci.sh --all          Gradle checks + all functional E2E tests (no visual galleries/PNGs).
 #   scripts/ci.sh --screenshots  Adds fast async PNG screenshots to the E2E run.
 #   scripts/ci.sh --full         Complete release gate: adds assembleRelease, visual tours & all screenshots.
 #   scripts/ci.sh --no-e2e       Gradle checks only (unit tests, lint, corpusTest); no emulator.
@@ -59,6 +59,7 @@ for arg in "$@"; do
 done
 
 cd "$root"
+scripts/check-e2e-suites.sh
 t_start="$(date +%s)"
 
 # Determine which E2E scope is needed in smart mode based on changed files vs origin/main (or main).
@@ -79,51 +80,46 @@ resolve_smart_e2e() {
   changed+=$'\n'"$(git ls-files --others --exclude-standard 2>/dev/null || true)"
   changed="$(printf '%s\n' "$changed" | sed '/^$/d' | sort -u)"
 
-  # Clean tree with no diff: run AcceptanceTest F1-F20.
+  # Clean tree with no diff: run AcceptanceTest.
   if [[ -z "$changed" ]]; then
     echo "acceptance"
     return
   fi
 
-  local need_e2e=0
-  local need_acceptance=0
-  declare -A classes=()
+  local need_e2e=0 need_acceptance=0 path name shard list
+  declare -A classes=() test_files=()
+  while IFS=$'\t' read -r path name; do
+    test_files["$path"]="${test_files[$path]:-} $name"
+  done < <(python3 scripts/e2e-suites.py paths)
 
   while IFS= read -r path; do
+    if [[ -n "${test_files[$path]:-}" ]]; then
+      need_e2e=1
+      for name in ${test_files[$path]}; do
+        classes["$name"]=1
+      done
+      continue
+    fi
     case "$path" in
-      app/src/main/*/reader/chrome/*|app/src/androidTest/*/ChromeTest.kt)
-        need_e2e=1; classes[ChromeTest]=1 ;;
-      app/src/main/*/reader/search/*|app/src/androidTest/*/SearchTest.kt)
-        need_e2e=1; classes[SearchTest]=1 ;;
-      app/src/main/*/reader/selection/*|app/src/androidTest/*/SelectionTest.kt|app/src/androidTest/*/Selecting.kt)
-        need_e2e=1; classes[SelectionTest]=1; classes[HighlightTest]=1 ;;
-      app/src/androidTest/*/HighlightTest.kt)
-        need_e2e=1; classes[HighlightTest]=1 ;;
-      app/src/main/*/reader/notes/*|app/src/androidTest/*/NoteTest.kt|app/src/androidTest/*/Noting.kt)
-        need_e2e=1; classes[NoteTest]=1 ;;
-      app/src/main/*/reader/pictures/*|app/src/androidTest/*/PictureTest.kt|app/src/androidTest/*/Viewing.kt)
-        need_e2e=1; classes[PictureTest]=1 ;;
-      app/src/main/*/reader/access/*|app/src/androidTest/*/AccessTest.kt)
-        need_e2e=1; classes[AccessTest]=1 ;;
-      app/src/main/*/library/*|app/src/androidTest/*/LibraryTest.kt|app/src/androidTest/*/LibraryStoreTest.kt|app/src/androidTest/*/Picker.kt)
-        need_e2e=1; classes[LibraryStoreTest]=1; classes[LibraryTest]=1 ;;
-      app/src/main/*/style/*|app/src/androidTest/*/StyleTest.kt)
-        need_e2e=1; classes[StyleTest]=1 ;;
-      app/src/androidTest/*/ReaderTest.kt)
-        need_e2e=1; classes[ReaderTest]=1 ;;
-      app/src/androidTest/*/RelaunchTest.kt)
-        need_e2e=1; classes[RelaunchTest]=1 ;;
-      app/src/androidTest/*/PolishTest.kt)
-        need_e2e=1; classes[PolishTest]=1 ;;
-      app/src/androidTest/*/TourTest.kt)
-        need_e2e=1; classes[TourTest]=1; classes[WideTableTour]=1 ;;
-      app/src/androidTest/*/AcceptanceTest.kt)
-        need_e2e=1; need_acceptance=1 ;;
+      app/src/main/*/reader/chrome/*) shard=reader-chrome ;;
+      app/src/main/*/reader/notes/*|app/src/main/*/reader/pictures/*|app/src/androidTest/*/Noting.kt|app/src/androidTest/*/Viewing.kt)
+        shard=notes-pictures ;;
+      app/src/main/*/reader/search/*|app/src/main/*/reader/selection/*|app/src/main/*/reader/access/*|app/src/androidTest/*/Selecting.kt)
+        shard=search-selection-access-polish
+        if [[ "$path" == */selection/* || "$path" == */Selecting.kt ]]; then
+          list="$(python3 scripts/e2e-suites.py classes persistence-style)"
+          for name in ${list//,/ }; do classes["$name"]=1; done
+        fi
+        ;;
+      app/src/main/*/library/*|app/src/androidTest/*/Picker.kt) shard=library ;;
+      app/src/main/*/style/*) shard=persistence-style ;;
       app/src/main/*|app/src/androidTest/*|app/build.gradle.kts|gradle/libs.versions.toml)
-        need_e2e=1; need_acceptance=1 ;;
-      # Engine, dictionary, unit tests, scripts, docs, Gradle config: Gradle checks cover them without booting QEMU.
-      *) ;;
+        need_e2e=1; need_acceptance=1; continue ;;
+      *) continue ;;
     esac
+    need_e2e=1
+    list="$(python3 scripts/e2e-suites.py classes "$shard")"
+    for name in ${list//,/ }; do classes["$name"]=1; done
   done <<<"$changed"
 
   if [[ $need_e2e -eq 0 ]]; then
@@ -131,7 +127,6 @@ resolve_smart_e2e() {
   elif [[ $need_acceptance -eq 1 ]]; then
     echo "acceptance"
   else
-    local list
     list="$(printf '%s\n' "${!classes[@]}" | sort | paste -sd, -)"
     echo "classes:$list"
   fi
@@ -163,7 +158,7 @@ case "$mode" in
         run_e2e=0
         ;;
       acceptance)
-        echo "== Smart CI: running AcceptanceTest F1-F20 (use --all for all 95 tests)"
+        echo "== Smart CI: running AcceptanceTest (use --all for all tests)"
         e2e_args+=(--acceptance)
         ;;
       classes:*)

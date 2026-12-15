@@ -32,7 +32,16 @@ jobs:
     outputs:
       run_e2e: ${{ steps.filter.outputs.run_e2e }}
       run_full: ${{ steps.filter.outputs.run_full }}
+      e2e_matrix: ${{ steps.suites.outputs.matrix }}
     steps:
+      - uses: actions/checkout@v4
+
+      - name: Check device-test assignments
+        id: suites
+        run: |
+          scripts/check-e2e-suites.sh
+          echo "matrix=$(python3 scripts/e2e-suites.py matrix)" >> "$GITHUB_OUTPUT"
+
       - name: Determine scope
         id: filter
         env:
@@ -53,7 +62,7 @@ jobs:
             --json files --jq '.files[].path')"
           echo "Changed files:"
           echo "$files"
-          if grep -Eq '^(app/src/main/|app/src/androidTest/|app/build\.gradle\.kts|gradle/|gradle\.properties|build\.gradle\.kts|settings\.gradle\.kts|scripts/e2e\.sh|scripts/test-books\.py|\.github/workflows/ci\.yml)' <<<"$files"; then
+          if grep -Eq '^(app/src/main/|app/src/androidTest/|app/build\.gradle\.kts|gradle/|gradle\.properties|build\.gradle\.kts|settings\.gradle\.kts|scripts/(e2e[.-]|check-e2e-suites\.sh)|scripts/test-books\.py|\.github/workflows/ci\.yml)' <<<"$files"; then
             echo "run_e2e=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_e2e=false" >> "$GITHUB_OUTPUT"
@@ -184,7 +193,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: echo "QuickBoot snapshot ready."
 
-  # Stage 2: 7 balanced parallel KVM emulator shards covering all 95 functional tests + F1-F20.
+  # Stage 2: Parallel KVM emulator shards covering the functional and acceptance suites.
   e2e:
     needs: [changes, build, corpus, avd-cache]
     if: needs.changes.outputs.run_e2e == 'true'
@@ -192,22 +201,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - name: library
-            args: --classes LibraryStoreTest,LibraryTest,BookShortcutsDeviceTest
-          - name: reader-chrome
-            args: --classes ReaderTest,ChromeTest
-          - name: notes-pictures
-            args: --classes NoteTest,PictureTest
-          - name: search-selection-access-polish
-            args: --classes JustifiedTest,SearchTest,SelectionTest,AccessTest,PolishTest
-          - name: persistence-style
-            args: --classes RelaunchTest,HighlightTest,StyleTest
-          - name: acceptance-1
-            args: --acceptance-part 1
-          - name: acceptance-2
-            args: --acceptance-part 2
+      matrix: ${{ fromJSON(needs.changes.outputs.e2e_matrix) }}
     name: E2E (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v4
@@ -253,7 +247,7 @@ jobs:
           force-avd-creation: false
           disable-animations: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: scripts/e2e.sh --no-build ${{ matrix.args }} ${{ needs.changes.outputs.run_full == 'true' && '--screenshots' || '' }}
+          script: scripts/e2e.sh --no-build --shard ${{ matrix.name }} ${{ needs.changes.outputs.run_full == 'true' && '--screenshots' || '' }}
 
       - name: Upload E2E artifacts on failure or full run
         if: failure() || needs.changes.outputs.run_full == 'true'
@@ -315,7 +309,7 @@ jobs:
           force-avd-creation: false
           disable-animations: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: scripts/e2e.sh --no-build --full --classes TourTest,WideTableTour,StyleTest#everyFaceInEveryThemeForReview,StyleTest#theAppInTheDarkForReview
+          script: scripts/e2e.sh --no-build --visual
 
       - name: Upload visual review screenshots
         if: always()

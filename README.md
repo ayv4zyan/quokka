@@ -55,7 +55,7 @@ With more than one device attached, set `ANDROID_SERIAL` for the scripts below.
 ```sh
 scripts/ci.sh                  # fast, resource-bounded local CI: Gradle checks + diff-aware E2E
 scripts/ci.sh --acceptance     # Gradle checks + all 20 AcceptanceTest features (F1-F20)
-scripts/ci.sh --all            # Gradle checks + all 95 functional E2E tests (no visual galleries)
+scripts/ci.sh --all            # Gradle checks + all functional E2E tests (no visual galleries)
 scripts/ci.sh --full           # release gate: adds assembleRelease, visual tours and all screenshots
 scripts/e2e.sh                 # fast device checks through the real UI (--acceptance, --classes, --screenshots, --full)
 scripts/scroll-perf.sh         # scroll smoothness: frame times while flinging through War and Peace
