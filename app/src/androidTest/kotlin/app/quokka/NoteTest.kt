@@ -136,7 +136,7 @@ class NoteTest {
         val note = Noting.sheet().second
         val word = Noting.text().indexOf("nomenclature")
         val middle = Noting.centerOf(note, 0, word + 5)
-        Device.longPress(middle.x, middle.y)
+        Device.longPress(middle.x, middle.y) { note.selected != null }
 
         // The word's meaning comes first, as in the text, with the actions by the word. A note isn't
         // highlighted: highlights belong to the text.

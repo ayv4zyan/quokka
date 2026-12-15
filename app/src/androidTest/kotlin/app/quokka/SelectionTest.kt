@@ -141,7 +141,7 @@ class SelectionTest {
                     .maxByOrNull { it.second.x }
             },
         ) { "No word on screen" }
-        Device.longPress(rightEdge.second.x, rightEdge.second.y)
+        Device.longPress(rightEdge.second.x, rightEdge.second.y) { view.selected != null }
         Selecting.bar()
         assertEquals(rightEdge.first, selectedText(view))
         ui.pressBack()

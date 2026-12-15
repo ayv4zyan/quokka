@@ -14,7 +14,6 @@ import android.util.TypedValue
 import android.view.FrameMetrics
 import android.view.InputDevice
 import android.view.MotionEvent
-import android.view.ViewConfiguration
 import android.view.Window
 import android.view.WindowInsets
 import androidx.activity.ComponentActivity
@@ -302,16 +301,12 @@ object Device {
         return onMain { ViewModelProvider(activity)[ReaderViewModel::class.java] }
     }
 
-    /** A finger held still at ([x], [y]) past the long-press timeout, then lifted. */
-    fun longPress(x: Float, y: Float) {
+    /** Holds a finger on the text until Android's long press has selected a word. */
+    fun longPress(x: Float, y: Float, selected: () -> Boolean) {
         val down = SystemClock.uptimeMillis()
         touch(down, MotionEvent.ACTION_DOWN, x, y)
         try {
-            val deadline = down + ViewConfiguration.getLongPressTimeout() + 120L
-            while (SystemClock.uptimeMillis() < deadline) {
-                pace(40)
-                touch(down, MotionEvent.ACTION_MOVE, x, y)
-            }
+            waitFor(5_000, "the long press to select text") { Unit.takeIf { onMain(selected) } }
         } finally {
             touch(down, MotionEvent.ACTION_UP, x, y)
         }

@@ -51,7 +51,7 @@ object Selecting {
         onMain { view.jumpTo(Position(found.chapter, found.block)) }
         settled(view)
         val middle = checkNotNull(onMain { view.centerOf(found.at((found.start + found.end) / 2)) }) { "The word isn't on screen" }
-        Device.longPress(middle.x, middle.y)
+        Device.longPress(middle.x, middle.y) { view.selected != null }
         return bar()
     }
 

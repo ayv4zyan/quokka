@@ -287,7 +287,7 @@ class ChromeTest {
                 if (dictionary.lookup(text.substring(start, end)) != null) x to y.toFloat() else null
             }
         }
-        Device.longPress(x, y)
+        Device.longPress(x, y) { view.selected != null }
         val sheet = Selecting.sheet()
         assertTrue("The text didn't move for the sheet", settled(view).position != before.position)
         // The actions ride up with the word and stay just under it, clear of the sheet.
