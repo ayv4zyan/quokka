@@ -70,13 +70,15 @@ class ChromeTest {
 
         // Reading on: the finger pushes the text up a little and holds it there.
         holdDrag(x, fromY, fromY - 48 * dp) {
-            val pushedTop = ui.findObject(By.res(TAG_BAR)).visibleBounds.top
-            assertTrue("The bar didn't slide with the text: at $pushedTop from $restingTop", pushedTop > restingTop + 16 * dp)
-            assertTrue("The bar left the screen with the finger still down", pushedTop < ui.displayHeight)
+            Device.waitFor(what = "the bar to slide with the text and stay on screen") {
+                ui.findObject(By.res(TAG_BAR))?.let(Device::boundsOrNull)?.top
+                    ?.takeIf { it > restingTop + 16 * dp && it < ui.displayHeight }
+            }
             // The window's insets report only where the status bar comes to rest, so its clock shows where it is.
-            val clock = statusBarClockBottom(below = restingClock)
             val minSlide = minOf((8 * dp).toInt(), barHeight / 4)
-            assertTrue("The status bar didn't slide with the bar: its clock ends at row $clock, at rest $restingClock", clock in 1 until restingClock - minSlide)
+            Device.waitFor(what = "the status bar clock to slide up") {
+                statusBarClockBottom(below = restingClock).takeIf { it in 1 until restingClock - minSlide }
+            }
             screenshot("chrome-following")
         }
         // Let go, and the chrome moves on to hidden by itself.
@@ -84,9 +86,10 @@ class ChromeTest {
 
         // Looking back a line: the bar starts to come, then goes away again once the finger lifts.
         holdDrag(x, fromY, fromY + 40 * dp) {
-            val peekingTop = ui.findObject(By.res(TAG_BAR))?.visibleBounds?.top
-            assertNotNull("The bar didn't start to come back", peekingTop)
-            assertTrue("The bar came all the way back for a line of rereading", peekingTop!! > restingTop)
+            val peekingTop = Device.waitFor(what = "the bar to start coming back") {
+                ui.findObject(By.res(TAG_BAR))?.let(Device::boundsOrNull)?.top
+            }
+            assertTrue("The bar came all the way back for a line of rereading", peekingTop > restingTop)
         }
         assertChrome(shown = false)
     }

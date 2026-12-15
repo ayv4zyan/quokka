@@ -18,9 +18,10 @@ object Viewing {
     }
 
     /** Waits until the picture stops moving, and returns where on screen it is: what isn't black. */
-    fun still(): Rect = Device.waitForStable("the picture to stop moving", timeoutMs = 8_000, stableMs = 200) {
-        pictureOnScreen().takeUnless { it.isEmpty }
-    }
+    fun still(after: (Rect) -> Boolean = { true }): Rect =
+        Device.waitForStable("the picture to stop moving", timeoutMs = 8_000, stableMs = 200) {
+            pictureOnScreen().takeIf { !it.isEmpty && after(it) }
+        }
 
     /** The smallest rectangle holding everything that isn't black, below the status bar and above the navigation bar. */
     private fun pictureOnScreen(): Rect {

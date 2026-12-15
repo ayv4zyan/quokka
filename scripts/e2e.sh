@@ -400,7 +400,8 @@ for log in sorted(glob.glob(os.path.join(out, "acceptance-*.log"))):
             else:
                 outcomes.setdefault(test, []).append(code)
                 if code in (-1, -2):
-                    why[test] = status.get("stack", "").strip().splitlines()[0][:240]
+                    stack = status.get("stack", "").strip().splitlines()
+                    why[test] = stack[0][:240] if stack else f"instrumentation status {code}"
                 started = None
             status, key = {}, None
         elif line.startswith("INSTRUMENTATION_"):
