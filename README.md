@@ -31,12 +31,16 @@ dictionary the app maps from its assets.
 ## Test
 
 ```sh
-mise exec -- ./gradlew :engine:test :dictionary:test :app:testDebugUnitTest :app:lint
+mise exec -- ./gradlew ktlintCheck :engine:test :dictionary:test :app:testDebugUnitTest :app:lint
 scripts/fetch-corpus.sh                         # the real-EPUB corpus, not committed
 mise exec -- ./gradlew :engine:corpusTest       # convert every corpus book and check it
 mise exec -- ./gradlew :engine:dump --args="corpus/gutenberg/pg84.epub3.epub 3"   # read a converted chapter
 mise exec -- ./gradlew :dictionary:define --args="running geese 'ice cream'"      # what a selection finds
 ```
+
+`ktlintCheck` reports `<file>:<line>:<column> Unused import` for Kotlin sources. Open the
+reported line and delete the named import. If Android Studio's Optimize Imports keeps a symbol
+used only in KDoc, link to it as `[Name]` so ktlint sees the reference.
 
 ## Run on an emulator
 

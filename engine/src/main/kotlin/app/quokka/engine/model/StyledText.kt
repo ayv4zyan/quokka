@@ -13,8 +13,6 @@ data class StyledText(
     val text: String,
     val spans: List<Span> = emptyList(),
 ) {
-    fun stylesAt(index: Int): List<SpanStyle> = spans.filter { index >= it.start && index < it.end }.map { it.style }
-
     companion object {
         const val OBJECT_REPLACEMENT = '\uFFFC'
     }

@@ -1,0 +1,7 @@
+root = true
+
+[*.{kt,kts}]
+ktlint_standard = disabled
+
+[*.kt]
+ktlint_standard_no-unused-imports = enabled
