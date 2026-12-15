@@ -62,13 +62,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.quokka.style.rememberQuokkaSheetState
-import app.quokka.style.quokkaSheetTag
 import app.quokka.R
 import app.quokka.reader.access.touchExplorationEnabled
 import app.quokka.style.SheetBackdropShadow
 import app.quokka.style.SheetDragHandle
 import app.quokka.style.SheetShape
+import app.quokka.style.quokkaSheetTag
+import app.quokka.style.rememberQuokkaSheetState
 import app.quokka.style.sheetContainerColor
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -119,7 +119,7 @@ fun BookSheet(book: Shelved, onShare: () -> Unit, onRemove: () -> Unit, onDismis
         label = "book-sheet-scrim",
     )
     val scrimColor = BottomSheetDefaults.ScrimColor
-    val closeSheet = stringResource(R.string.close_sheet)
+    val closeSheet = stringResource(R.string.close_book_sheet)
     val topInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
 
     Box(Modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
@@ -228,11 +228,10 @@ private fun Description(text: String) {
 @Composable
 private fun Action(icon: Int, label: Int, tag: String, onClick: () -> Unit) {
     ListItem(
-        headlineContent = { Text(stringResource(label)) },
         leadingContent = { Icon(painterResource(icon), contentDescription = null) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp).testTag(tag),
-    )
+    ) { Text(stringResource(label)) }
 }
 
 private const val DESCRIPTION_LINES = 5

@@ -37,13 +37,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import app.quokka.style.QuokkaSheet
-import app.quokka.style.rememberQuokkaSheetState
 import app.quokka.R
 import app.quokka.engine.position.Contents.Entry
 import app.quokka.readingTime
 import app.quokka.style.BookTitle
 import app.quokka.style.FaceFonts
+import app.quokka.style.QuokkaSheet
 import app.quokka.style.SheetHeading
 import app.quokka.style.SheetHeadingHeight
 import app.quokka.style.SheetLabel
@@ -51,6 +50,7 @@ import app.quokka.style.SheetLabelGap
 import app.quokka.style.SheetPillInset
 import app.quokka.style.SheetPillPadding
 import app.quokka.style.SheetTitle
+import app.quokka.style.rememberQuokkaSheetState
 import app.quokka.style.sheetContainerColor
 import kotlinx.coroutines.launch
 
@@ -153,7 +153,7 @@ private fun PartRow(entry: Entry, fonts: FaceFonts, place: Place, time: String, 
         list,
         index,
         background,
-        pill = pill(place, onClick),
+        modifier = Modifier.contentsEntryPill(place, onClick),
         color = if (here) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary,
         labelColor = if (here) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -169,7 +169,7 @@ private fun EntryRow(entry: Entry, fonts: FaceFonts, place: Place, time: String,
                 .fillMaxWidth()
                 .heightIn(min = ROW_HEIGHT)
                 .padding(start = SheetPillInset + DEPTH_INDENT * entry.depth, end = SheetPillInset)
-                .then(pill(place, onClick))
+                .contentsEntryPill(place, onClick)
                 .padding(horizontal = SheetPillPadding, vertical = ROW_PADDING),
             contentAlignment = Alignment.CenterStart,
         ) {
@@ -192,7 +192,7 @@ private fun EntryRow(entry: Entry, fonts: FaceFonts, place: Place, time: String,
  * entry, which TalkBack hears as selected.
  */
 @Composable
-private fun pill(place: Place, onClick: () -> Unit): Modifier = Modifier
+private fun Modifier.contentsEntryPill(place: Place, onClick: () -> Unit): Modifier = this
     .clip(CircleShape)
     .then(if (place == Place.HERE) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
     .clickable(onClick = onClick)

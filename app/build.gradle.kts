@@ -62,13 +62,18 @@ android {
     }
 
     lint {
-        warningsAsErrors = false
+        warningsAsErrors = true
         abortOnError = true
+        // The app deliberately targets API 36 while compiling against API 37.2.
+        disable += "OldTargetApi"
+        // Android draws the splash icon at its specified 288 dp vector size.
+        disable += "VectorRaster"
     }
 }
 
 kotlin {
     jvmToolchain(21)
+    compilerOptions { allWarningsAsErrors.set(true) }
 }
 
 dependencies {
@@ -97,6 +102,9 @@ dependencies {
 }
 
 tasks.withType<Test> {
+    // The source rules read these trees directly, including instrumentation tests.
+    inputs.files(fileTree("src/main/kotlin"), fileTree("src/androidTest/kotlin"))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     maxHeapSize = "1g"
     useJUnitPlatform()
 }
