@@ -2,9 +2,7 @@ package app.quokka
 
 import android.graphics.PointF
 import android.graphics.Rect
-import android.os.SystemClock
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import app.quokka.Device.onMain
@@ -13,7 +11,6 @@ import app.quokka.Device.ui
 import app.quokka.engine.model.Book
 import app.quokka.engine.model.Paragraph
 import app.quokka.engine.model.SpanStyle
-import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
 import app.quokka.reader.ReaderView
@@ -50,64 +47,31 @@ object Noting {
 
     /** Waits for the note sheet to be up and still, and returns it with the view showing the note. */
     fun sheet(): Pair<UiObject2, PassageView> {
-        val deadline = SystemClock.uptimeMillis() + 10_000
-        var last: Rect? = null
-        while (SystemClock.uptimeMillis() < deadline) {
-            val found = ui.findObject(By.res("note-sheet"))
-            val bounds = found?.let(::boundsOrNull)
-            if (bounds != null && shown(bounds)) {
-                if (bounds == last) {
-                    val activity = Device.activity()
-                    val note = checkNotNull(onMain { activity.findViewById<PassageView>(R.id.note) })
-                    return (ui.findObject(By.res("note-sheet")) ?: found) to note
-                }
-                last = bounds
-            }
-            SystemClock.sleep(150)
+        val sheet = Device.steadyNode(By.res("note-sheet"), shown = ::shown)
+        val note = Device.waitFor(what = "the note view") {
+            val activity = Device.activity()
+            onMain { activity.findViewById<PassageView>(R.id.note) }
         }
-        Device.screenshot("note-sheet-missing")
-        error("The note sheet never came up")
+        return sheet to note
     }
 
     /** Waits until the note sheet has slid away. */
     fun sheetGone() {
-        val deadline = SystemClock.uptimeMillis() + 5_000
-        while (SystemClock.uptimeMillis() < deadline) {
-            val found = ui.findObject(By.res("note-sheet")) ?: return
-            val bounds = boundsOrNull(found)
-            if (bounds != null && !shown(bounds)) return
-            SystemClock.sleep(100)
+        Device.waitFor(5_000, "the note sheet to slide away") {
+            val sheet = ui.findObject(By.res("note-sheet"))
+            Unit.takeIf { sheet == null || Device.boundsOrNull(sheet)?.let(::shown) == false }
         }
-        error("The note sheet stayed up")
-    }
-
-    private fun boundsOrNull(sheet: UiObject2): Rect? = try {
-        sheet.visibleBounds
-    } catch (_: StaleObjectException) {
-        null
     }
 
     /** A hidden sheet keeps its last page below the screen; a short note shows only a line or two above its bottom. */
     private fun shown(bounds: Rect) = !bounds.isEmpty && bounds.height() > Device.px(18f)
 
-    /**
-     * Whether the reader's chrome is up, once it has settled. The system bars come and go with it,
-     * and unlike its bottom bar, a sheet never covers the status bar.
-     */
-    fun chromeShown(): Boolean {
-        SystemClock.sleep(250)
-        return Device.statusBarVisible()
-    }
-
     /** Shows the line holding [at] at the top, with nothing for back to undo, and the chrome up. */
     fun showWithChrome(view: ReaderView, at: Position) {
-        onMain {
-            while (view.goBack()) Unit
-            view.restore(Locators.locate(view.book!!, at))
-        }
+        Device.restoreAt(view, at)
         settled(view)
         // A short drag back down the page, as a reader looks back, brings the chrome.
-        if (!chromeShown()) ui.swipe(ui.displayWidth / 2, ui.displayHeight / 3, ui.displayWidth / 2, ui.displayHeight / 3 + ui.displayHeight / 10, 40)
+        if (!Device.statusBarVisible()) ui.swipe(ui.displayWidth / 2, ui.displayHeight / 3, ui.displayWidth / 2, ui.displayHeight / 3 + ui.displayHeight / 10, 40)
         check(ui.wait(Until.hasObject(By.res(TAG_BAR)), 5_000)) { "The chrome never came" }
         settled(view)
     }

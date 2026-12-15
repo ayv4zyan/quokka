@@ -133,8 +133,7 @@ class StyleTest {
         Device.waitFor { pageIs(night = true).takeIf { it } }
         ui.pressBack()
         ui.pressHome()
-        ui.waitForIdle()
-        SystemClock.sleep(1000)
+        Device.waitForStopped()
     }
 
     @Test
@@ -207,7 +206,7 @@ class StyleTest {
         Device.launch()
         Device.library()
         assertNotNull(ui.wait(Until.findObject(By.res(TAG_EMPTY)), 5_000))
-        SystemClock.sleep(500)
+        Device.steadyNode(By.res(TAG_EMPTY))
         screenshot("dark-library-empty")
 
         val view = open(Books.FRANKENSTEIN, Books.FRANKENSTEIN_TITLE, Position(8, 2))
@@ -229,8 +228,7 @@ class StyleTest {
         screenshot("dark-highlight")
         if (!ui.hasObject(By.res(TAG_BAR))) Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
         ui.wait(Until.findObject(By.res(TAG_BAR)), 5_000).findObject(By.desc("Highlights")).click()
-        assertNotNull(ui.wait(Until.findObject(By.res("highlights-sheet")), 5_000))
-        SystemClock.sleep(600)
+        Device.steadyNode(By.res("highlights-sheet"))
         screenshot("dark-highlights-sheet")
         ui.pressBack()
         assertTrue(ui.wait(Until.gone(By.res("highlights-sheet")), 5_000))
@@ -238,11 +236,13 @@ class StyleTest {
         // Search, with the matches marked on the text above the sheet.
         ui.wait(Until.findObject(By.res(TAG_BAR)), 5_000).findObject(By.desc("Search")).click()
         ui.wait(Until.findObject(By.res(SEARCH_FIELD)), 5_000).text = "the"
-        ui.wait(Until.findObject(By.res(SEARCH_COUNT)), 15_000)
-        SystemClock.sleep(800)
+        Device.keyboardUp()
+        Device.steadyNode(By.res(SEARCH_COUNT), timeoutMs = 15_000)
         screenshot("dark-search")
         // Back puts the keyboard away, then the sheet.
-        repeat(3) { if (ui.hasObject(By.res(SEARCH_SHEET))) ui.pressBack().also { SystemClock.sleep(400) } }
+        ui.pressBack()
+        Device.keyboardGone()
+        if (ui.hasObject(By.res(SEARCH_SHEET))) ui.pressBack()
         assertTrue(ui.wait(Until.gone(By.res(SEARCH_SHEET)), 5_000))
 
         // A footnote in its sheet.
@@ -268,12 +268,10 @@ class StyleTest {
 
         val button = checkNotNull(onMain { poem.finishButton() }) { "The card's button isn't on screen" }
         Device.tap(button.centerX(), button.centerY())
-        Device.library()
-        SystemClock.sleep(800)
+        Device.steadyNode(By.res(TAG_BOOK))
         screenshot("dark-library")
         ui.findObjects(By.res(TAG_BOOK)).first().longClick()
-        assertNotNull(ui.wait(Until.findObject(By.res(BOOK_SHEET)), 5_000))
-        SystemClock.sleep(600)
+        Device.steadyNode(By.res(BOOK_SHEET))
         screenshot("dark-book-sheet")
         ui.pressBack()
     }
@@ -282,10 +280,7 @@ class StyleTest {
     private fun open(file: String, title: String, at: Position): ReaderView {
         openFromAnotherApp(file)
         val view = reader(title)
-        onMain {
-            while (view.goBack()) Unit
-            view.restore(Locators.locate(view.book!!, at))
-        }
+        Device.restoreAt(view, at)
         settled(view)
         if (!ui.wait(Until.hasObject(By.res(TAG_BAR)), 2_000)) Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
         assertNotNull("The chrome isn't up", ui.wait(Until.findObject(By.res(TAG_BAR)), 5_000))
@@ -296,8 +291,7 @@ class StyleTest {
         ui.findObject(By.res(TAG_BUTTON)).click()
         assertNotNull("The sheet didn't open", ui.wait(Until.findObject(By.res(TAG_SHEET)), 5_000))
         // Up and still, so its buttons are where they will stay.
-        ui.wait(Until.findObject(By.res(tagOf(Theme.AUTO))), 5_000)
-        SystemClock.sleep(600)
+        Device.steadyNode(By.res(tagOf(Theme.AUTO)))
     }
 
     private fun hideChrome() {

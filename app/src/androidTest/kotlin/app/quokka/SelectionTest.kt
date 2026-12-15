@@ -96,7 +96,7 @@ class SelectionTest {
         try {
             for (step in 1..10) {
                 finger(downScroll, MotionEvent.ACTION_MOVE, scrollX, fromY + deltaY * step / 10)
-                SystemClock.sleep(16)
+                Device.pace(16)
             }
             val midBar = ui.findObject(By.res("selection-actions"))
             assertTrue("The bar hid while scrolling", midBar != null && !midBar.visibleBounds.isEmpty)
@@ -189,8 +189,7 @@ class SelectionTest {
         ui.pressBack()
         Selecting.sheetGone()
         Selecting.barGone()
-        SystemClock.sleep(200)
-        assertNull(onMain { view.selected })
+        Device.waitFor(what = "the selection to clear") { Unit.takeIf { onMain { view.selected } == null } }
     }
 
     /** A finger touching the screen, as the system reports one: Material's tooltips answer a finger's long-press, not an unknown pointer's. */

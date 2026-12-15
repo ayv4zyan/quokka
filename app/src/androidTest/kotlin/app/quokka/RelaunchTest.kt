@@ -1,7 +1,6 @@
 package app.quokka
 
 import android.content.Intent
-import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.quokka.Device.flingForward
@@ -39,8 +38,7 @@ class RelaunchTest {
         Device.writeShared(FILE, "${here.chapter} ${here.block} ${here.offset}")
         // Leaving the app saves the place, as the reader's home gesture would.
         Device.ui.pressHome()
-        Device.ui.waitForIdle()
-        Thread.sleep(1000)
+        Device.waitForStopped()
     }
 
     @Test
@@ -63,9 +61,9 @@ class RelaunchTest {
         val marked = Device.waitFor { Device.markPixels(lineTop, lineHeight.toInt()).takeIf { it > 100 } }
         assertTrue("Only $marked accent pixels beside the line", marked > 100)
         screenshot("reentry-mark")
-        SystemClock.sleep(ReentryMark.HOLD_MS + 1_500)
-        assertEquals(null, onMain { view.markedLine })
-        assertEquals(0, Device.markPixels(lineTop, lineHeight.toInt()))
+        Device.waitFor(ReentryMark.HOLD_MS + 1_500, "the re-entry mark to fade") {
+            Unit.takeIf { onMain { view.markedLine } == null && Device.markPixels(lineTop, lineHeight.toInt()) == 0 }
+        }
     }
 
     private companion object {

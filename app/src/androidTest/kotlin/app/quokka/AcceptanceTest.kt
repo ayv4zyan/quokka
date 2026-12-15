@@ -138,8 +138,7 @@ class AcceptanceTest {
             Device.writeShared(F02_PLACE, "${here.chapter} ${here.block} ${here.offset}")
             shot("f02-left")
             ui.pressHome()
-            ui.waitForIdle()
-            SystemClock.sleep(1_000)
+            Device.waitForStopped()
             return
         }
         val (chapter, block, offset) = checkNotNull(Device.readShared(F02_PLACE)) { "The leave half didn't run" }.trim().split(' ').map(String::toInt)
@@ -265,8 +264,7 @@ class AcceptanceTest {
         val top = Device.readingTop(view)
         ui.findObject(By.res(STYLE_BUTTON)).click()
         assertNotNull("The Aa sheet didn't open", ui.wait(Until.findObject(By.res(STYLE_SHEET)), 5_000))
-        ui.wait(Until.findObject(By.res(tagOf(Theme.AUTO))), 5_000)
-        SystemClock.sleep(300)
+        Device.steadyNode(By.res(tagOf(Theme.AUTO)))
         // The page above the sheet, which starts a drag handle above the swatches.
         val above = Rect(0, top, ui.displayWidth, ui.findObject(By.res(tagOf(Face.DEFAULT))).visibleBounds.top - Device.px(64f).toInt())
         assertTrue("The sheet covers the page: $above", above.height() > ui.displayHeight / 4)
@@ -398,15 +396,19 @@ class AcceptanceTest {
         Device.touch(down, MotionEvent.ACTION_DOWN, x, handle.y.toFloat())
         for (step in 1..20) {
             Device.touch(down, MotionEvent.ACTION_MOVE, x, handle.y + (toY - handle.y) * step / 20)
-            SystemClock.sleep(16)
+            Device.pace(16)
         }
-        val bubble = checkNotNull(ui.wait(Until.findObject(By.res(TAG_BUBBLE)), 5_000)) { "No bubble while dragging" }
-        SystemClock.sleep(300)
-        val title = ui.findObject(By.res(TAG_BUBBLE)).text ?: bubble.text
-        val following = settled(view)
-        assertEquals("The bubble doesn't name where the text is", sectionTitle(view, following.position), title)
-        shot("f10")
-        Device.touch(down, MotionEvent.ACTION_UP, x, toY)
+        val title = try {
+            val following = settled(view)
+            val chapter = sectionTitle(view, following.position)
+            val label = waitFor(5_000, "the scrubber to name $chapter") {
+                ui.findObject(By.res(TAG_BUBBLE))?.text?.takeIf { it == chapter }
+            }
+            shot("f10")
+            label
+        } finally {
+            Device.touch(down, MotionEvent.ACTION_UP, x, toY)
+        }
 
         // Let go, the reader is in that chapter, and the bar names it too.
         val landed = settled(view)
@@ -570,8 +572,7 @@ class AcceptanceTest {
             Device.writeShared(F15_PLACE, "${saw.chapter} ${saw.block} ${saw.start} $text")
             shot("f15-made")
             ui.pressHome()
-            ui.waitForIdle()
-            SystemClock.sleep(1_000)
+            Device.waitForStopped()
             return
         }
         val shared = checkNotNull(Device.readShared(F15_PLACE)) { "The leave half didn't run" }.trim().split(' ', limit = 4)
@@ -580,17 +581,14 @@ class AcceptanceTest {
         openFromAnotherApp(Books.FRANKENSTEIN)
         val view = reader(Books.FRANKENSTEIN_TITLE)
         // Elsewhere in the book, the highlights button lists it under its chapter.
-        onMain {
-            while (view.goBack()) Unit
-            view.restore(Locators.locate(view.book!!, Position(start.chapter + 2, 0)))
-        }
+        Device.restoreAt(view, Position(start.chapter + 2, 0))
         settled(view)
         showChrome()
         ui.findObject(By.res(TAG_BAR)).findObject(By.desc("Highlights")).click()
         val item = checkNotNull(ui.wait(Until.findObject(By.textContains(text.take(24))), 5_000)) { "The highlight isn't listed" }
         val chapterTitle = sectionTitle(view, start)
         assertTrue("No chapter title", item.text.contains(chapterTitle) || ui.findObject(By.text(chapterTitle)) != null)
-        SystemClock.sleep(500)
+        Device.steadyNode(By.res("highlights-sheet"))
         shot("f15")
 
         // A tap goes back to it, at the reader's line, still highlighted.
@@ -696,7 +694,6 @@ class AcceptanceTest {
         // What the book still covers isn't on screen, so only the library's edges are.
         edgeSwipe(ui.displayWidth / 2f, lift = false) {
             assertTrue("The library isn't around the book", waitFor { hasNode(TAG_SHELF).takeIf { it } })
-            SystemClock.sleep(300)
             shot("f19")
         }
         // Taken back to the edge and let go, the book returns, at the same place.
@@ -725,10 +722,12 @@ class AcceptanceTest {
             // The phone's colors change to red: Quokka's stay its own.
             // No shell parses this command: the value goes as it is, so it has no spaces and no quotes around it.
             Device.shell("settings put secure $PALETTE $RED_PALETTE")
-            waitFor(15_000) { systemColor(android.R.color.system_primary_container_light).takeIf { hueDistance(hue(it), 4f) < 30 } }
-            // The activity may be recreated for the overlay; give it the time a palette change takes to land.
-            SystemClock.sleep(2_000)
+            waitFor(15_000, "Android to apply the new palette to the activity") {
+                Device.activityColor(android.R.color.system_primary_container_light)
+                    ?.takeIf { hueDistance(hue(it), 4f) < 30 }
+            }
             library()
+            Device.steadyNode(By.res(TAG_ADD))
             assertClose(own, addButtonColor())
             shot("f20-red")
         } finally {
@@ -766,10 +765,7 @@ class AcceptanceTest {
     private fun open(file: String, title: String, at: Position): ReaderView {
         openFromAnotherApp(file)
         val view = reader(title)
-        onMain {
-            while (view.goBack()) Unit
-            view.restore(Locators.locate(view.book!!, at))
-        }
+        Device.restoreAt(view, at)
         settled(view)
         return view
     }
@@ -777,7 +773,7 @@ class AcceptanceTest {
     private fun showChrome() {
         if (!ui.wait(Until.hasObject(By.res(TAG_BAR)), 1_500)) Device.scrollBack(ui.displayHeight / 10)
         assertChrome(shown = true)
-        SystemClock.sleep(150)
+        Device.steadyNode(By.res(TAG_BAR))
     }
 
     /** A book opens with its chrome up; back puts it away first. */
@@ -896,20 +892,18 @@ class AcceptanceTest {
         }
         touch(MotionEvent.ACTION_DOWN, 0f)
         for (step in 1..20) {
-            SystemClock.sleep(16)
+            Device.pace(16)
             touch(MotionEvent.ACTION_MOVE, toX * step / 20)
         }
-        SystemClock.sleep(200)
         // The thumb lifts even when a check fails while it is down: a finger left down refuses every later touch.
         try {
             held()
         } finally {
             if (!lift) {
                 for (step in 19 downTo 0) {
-                    SystemClock.sleep(16)
+                    Device.pace(16)
                     touch(MotionEvent.ACTION_MOVE, toX * step / 20)
                 }
-                SystemClock.sleep(100)
             }
             touch(MotionEvent.ACTION_UP, if (lift) toX else 0f)
         }
@@ -973,8 +967,6 @@ class AcceptanceTest {
         pixels.recycle()
         return color
     }
-
-    private fun systemColor(id: Int): Int = Device.activity().getColor(id)
 
     /** How many different colors show inside [area]: a picture has many, a flat fill one or two. */
     private fun colorsIn(area: Rect): Int {

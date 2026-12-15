@@ -71,7 +71,6 @@ class PolishTest {
         }
         onMain { view.jumpTo(stream.position(inline)) }
         settled(view)
-        SystemClock.sleep(1_000)
         screenshot("svg-math")
         val display = (inline until stream.size).first { (stream.block(it) as? Image)?.source?.endsWith(".svg") == true }
         val formula = stream.block(display) as Image
@@ -86,9 +85,9 @@ class PolishTest {
         // Opened, it zooms sharp: a drawing, not pixels.
         assertTrue(node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         assertNotNull(ui.wait(Until.findObject(By.res("picture-viewer")), 5_000))
-        SystemClock.sleep(800)
+        val picture = Viewing.still()
         Device.doubleTap(ui.displayWidth / 2f, ui.displayHeight / 2f)
-        SystemClock.sleep(800)
+        Device.waitFor(what = "the SVG to zoom") { Viewing.still().takeIf { it.width() > picture.width() || it.height() > picture.height() } }
         screenshot("svg-zoomed")
         ui.pressBack()
         assertTrue(ui.wait(Until.gone(By.res("picture-viewer")), 5_000))
@@ -126,13 +125,13 @@ class PolishTest {
         val top = checkNotNull(onMain { view.lineTopOf(stream.position(index)) })
         Device.tap(ui.displayWidth / 2, top + ui.displayHeight / 6)
         assertNotNull(ui.wait(Until.findObject(By.res("picture-viewer")), 5_000))
-        SystemClock.sleep(1_000)
-        val rest = bright()
+        val rest = Device.waitForStable("the picture to stop opening") { bright().takeUnless { it.isEmpty } }
         // A back gesture from the screen's left edge, held partway: the picture heads for its place in the text, smaller.
         var held = Rect()
         Device.drag(PointF(1f, ui.displayHeight / 2f), PointF(ui.displayWidth * 0.45f, ui.displayHeight / 2f)) {
-            SystemClock.sleep(300)
-            held = bright()
+            held = Device.waitFor(what = "the picture to follow the back gesture") {
+                bright().takeIf { !it.isEmpty && it.width() < rest.width() && it.top < rest.top }
+            }
             screenshot("picture-back-gesture")
         }
         assertTrue("At rest $rest, held $held", held.width() < rest.width() && held.top < rest.top)
@@ -145,10 +144,7 @@ class PolishTest {
         val view = reader(Books.WAR_AND_PEACE_TITLE)
         val stream = ReadingStream(view.book!!)
         val chapter = (0 until stream.size).first { (stream.block(it) as? Heading)?.text?.text == "CHAPTER III" }
-        onMain {
-            while (view.goBack()) Unit
-            view.jumpTo(stream.position(chapter))
-        }
+        Device.restoreAt(view, stream.position(chapter))
         settled(view)
         if (!ui.hasObject(By.res(TAG_BAR))) Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
         val handle = checkNotNull(ui.wait(Until.findObject(By.res(TAG_SCRUBBER)), 5_000)).visibleCenter
@@ -156,7 +152,7 @@ class PolishTest {
         touch(MotionEvent.ACTION_DOWN, handle.x.toFloat(), handle.y.toFloat(), down)
         for (step in 1..20) {
             touch(MotionEvent.ACTION_MOVE, handle.x.toFloat(), handle.y + (ui.displayHeight / 2f - handle.y) * step / 20, down)
-            SystemClock.sleep(16)
+            Device.pace(16)
         }
         val bubble = checkNotNull(ui.wait(Until.findObject(By.res(TAG_BUBBLE)), 5_000)).text
         screenshot("scrub-bubble-part")

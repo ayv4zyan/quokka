@@ -2,7 +2,6 @@ package app.quokka
 
 import android.graphics.PointF
 import android.graphics.Rect
-import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import app.quokka.Device.onMain
@@ -25,7 +24,6 @@ import app.quokka.engine.position.ReadingStream
 import app.quokka.reader.ReaderView
 import app.quokka.style.Theme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -140,8 +138,9 @@ class PictureTest {
         // The list of illustrations: two columns, titles and pages.
         val (at, text) = table(view) { table -> table.rows.any { row -> row.cells.any { it.text.text == "Title-page" } } }
         tapTableText(view, at, text, "Title-page")
-        SystemClock.sleep(1_500)
-        assertNull("A table that fits opened", ui.findObject(By.res("picture-viewer")))
+        Device.assertStays(1_500, "a table that fits stays in the reader") {
+            !ui.hasObject(By.res("picture-viewer"))
+        }
     }
 
     @Test
@@ -204,9 +203,9 @@ class PictureTest {
 
         ui.pressBack()
         viewerGone()
-        assertTrue("The picture tap or back toggled the chrome", Noting.chromeShown())
+        assertTrue("The picture tap or back toggled the chrome", Device.statusBarVisible())
         ui.pressBack()
-        assertTrue("Back left the chrome up", !Noting.chromeShown())
+        Device.waitFor(what = "the status bar to hide") { Unit.takeUnless { Device.statusBarVisible() } }
     }
 
     /** The first table in the reading stream that passes [accept], and its plain text. */

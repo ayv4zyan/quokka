@@ -200,13 +200,9 @@ class AccessTest {
 
     /** Puts stream block [index] at the reading line and waits for the nodes to follow. */
     private fun show(view: ReaderView, stream: ReadingStream, index: Int) {
-        onMain {
-            while (view.goBack()) Unit
-            view.jumpTo(stream.position(index))
-        }
+        Device.restoreAt(view, stream.position(index))
         settled(view)
-        // The view tells accessibility services it moved a moment after it did.
-        Thread.sleep(300)
+        automation.clearCache()
     }
 
     private fun readerNode(): AccessibilityNodeInfo = waitFor { find(automation.rootInActiveWindow, "reader") }

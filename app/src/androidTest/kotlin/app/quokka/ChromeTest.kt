@@ -14,7 +14,6 @@ import app.quokka.Device.screenshot
 import app.quokka.Device.settled
 import app.quokka.Device.ui
 import app.quokka.engine.position.Contents
-import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
 import app.quokka.reader.ReaderView
@@ -132,7 +131,7 @@ class ChromeTest {
         Device.touch(downTime, MotionEvent.ACTION_DOWN, x, from.y.toFloat())
         for (step in 1..20) {
             Device.touch(downTime, MotionEvent.ACTION_MOVE, x, from.y + (toY - from.y) * step / 20)
-            SystemClock.sleep(16)
+            Device.pace(16)
         }
         val bubble: UiObject2? = ui.wait(Until.findObject(By.res(TAG_BUBBLE)), 5_000)
         assertNotNull("No bubble while dragging", bubble)
@@ -181,7 +180,7 @@ class ChromeTest {
                 assertTrue("The text never reached ${next.title}", y < ui.displayHeight * 0.9f)
                 y += dp
                 Device.touch(downTime, MotionEvent.ACTION_MOVE, x, y)
-                SystemClock.sleep(32)
+                Device.pace(32)
             }
             // The finger stopped short of the chapter's mark, and the handle went ahead to sit on it.
             val center = ui.findObject(By.res(TAG_SCRUBBER)).visibleCenter.y
@@ -243,7 +242,7 @@ class ChromeTest {
         context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         ui.wait(Until.hasObject(By.pkg(PACKAGE)), 5_000)
         val here = settled(view).position
-        assertEquals(here, waitFor { onMain { view.markedLine } })
+        assertEquals(here, Device.waitFor(5_000) { onMain { view.markedLine } })
     }
 
     @Test
@@ -323,7 +322,7 @@ class ChromeTest {
         assertChrome(shown = false)
         ui.pressBack()
         Device.library()
-        assertEquals(true, waitFor { Device.statusBarVisible().takeIf { it } })
+        assertEquals(true, Device.waitFor(5_000) { Device.statusBarVisible().takeIf { it } })
     }
 
     /** Opens Frankenstein at [position] with the chrome shown, as a book opens; nothing is left for back to undo. */
@@ -332,10 +331,7 @@ class ChromeTest {
         val view = reader(Books.FRANKENSTEIN_TITLE)
         if (!ui.wait(Until.hasObject(By.res(TAG_BAR)), 1_500)) Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
         assertChrome(shown = true)
-        onMain {
-            while (view.goBack()) Unit
-            view.restore(Locators.locate(view.book!!, position))
-        }
+        Device.restoreAt(view, position)
         settled(view)
         return view
     }
@@ -344,7 +340,7 @@ class ChromeTest {
         val bar = if (shown) ui.wait(Until.hasObject(By.res(TAG_BAR)), 5_000) else ui.wait(Until.gone(By.res(TAG_BAR)), 5_000)
         assertTrue("The chrome should be ${if (shown) "shown" else "hidden"}", bar)
         // The system bars follow the chrome.
-        assertEquals(shown, waitFor { Device.statusBarVisible().takeIf { it == shown } })
+        assertEquals(shown, Device.waitFor(5_000) { Device.statusBarVisible().takeIf { it == shown } })
     }
 
     /** Puts a finger down at ([x], [fromY]) and drags it to [toY], where it is [held] before it lifts. */
@@ -354,10 +350,8 @@ class ChromeTest {
         try {
             for (step in 1..20) {
                 Device.touch(downTime, MotionEvent.ACTION_MOVE, x, fromY + (toY - fromY) * step / 20)
-                SystemClock.sleep(16)
+                Device.pace(16)
             }
-            // The frames after the last move draw.
-            SystemClock.sleep(300)
             held()
         } finally {
             Device.touch(downTime, MotionEvent.ACTION_UP, x, toY)
@@ -433,15 +427,6 @@ class ChromeTest {
     }
 
     /** Polls [value] until it isn't null, for up to five seconds. */
-    private fun <T : Any> waitFor(value: () -> T?): T? {
-        val deadline = SystemClock.uptimeMillis() + 5_000
-        while (SystemClock.uptimeMillis() < deadline) {
-            value()?.let { return it }
-            SystemClock.sleep(50)
-        }
-        return null
-    }
-
     private companion object {
         const val PACKAGE = "app.quokka.reader"
     }

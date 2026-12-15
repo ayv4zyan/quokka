@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PointF
+import android.graphics.Rect
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.ParcelFileDescriptor
@@ -30,6 +31,8 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import app.quokka.engine.position.Locator
+import app.quokka.engine.position.Locators
+import app.quokka.engine.position.Position
 import app.quokka.library.TAG_SHELF
 import app.quokka.reader.ReaderView
 import app.quokka.reader.ReaderViewModel
@@ -146,14 +149,25 @@ object Device {
     }
 
     /** Waits until the reader shows the book whose title starts with [title] and has laid it out. */
-    fun reader(title: String, timeoutMs: Long = 60_000): ReaderView {
-        val deadline = SystemClock.uptimeMillis() + timeoutMs
-        while (SystemClock.uptimeMillis() < deadline) {
-            val view = resumedActivity()?.let { activity -> onMain { activity.findViewById<ReaderView>(R.id.reader) } }
-            if (view != null && onMain { view.book?.metadata?.title?.startsWith(title) == true && view.currentLocator() != null }) return view
-            SystemClock.sleep(100)
+    fun reader(title: String, timeoutMs: Long = 60_000): ReaderView =
+        waitFor(timeoutMs, "the reader to lay out \"$title\"") {
+            val activity = resumedActivity() ?: return@waitFor null
+            onMain {
+                activity.findViewById<ReaderView>(R.id.reader)?.takeIf {
+                    it.book?.metadata?.title?.startsWith(title) == true && it.currentLocator() != null
+                }
+            }
         }
-        error("The reader never showed \"$title\"")
+
+    /** Waits for the active activity to expose the new system color after an overlay change. */
+    fun activityColor(id: Int): Int? = resumedActivity()?.getColor(id)
+
+    /** Shows [position] with an empty history of reader jumps. */
+    fun restoreAt(view: ReaderView, position: Position) = onMain {
+        while (view.goBack()) {
+            // Each call removes one jump.
+        }
+        view.restore(Locators.locate(checkNotNull(view.book), position))
     }
 
     /** Whether the status bar shows over the app on screen. */
@@ -168,20 +182,7 @@ object Device {
             val locator = view.currentLocator() ?: return@onMain null
             Triple(locator, view.lineTopOf(locator.position), view.isSettled)
         }
-        var last = state()
-        var stableSince = SystemClock.uptimeMillis()
-        val deadline = stableSince + 15_000
-        while (SystemClock.uptimeMillis() < deadline) {
-            val now = state()
-            if (now != null && now.third && last != null && now.first == last.first && now.second == last.second) {
-                if (SystemClock.uptimeMillis() - stableSince >= 150) return now.first
-            } else {
-                last = now
-                stableSince = SystemClock.uptimeMillis()
-            }
-            SystemClock.sleep(25)
-        }
-        error("The text never stopped moving")
+        return waitForStable("the reading line", timeoutMs = 15_000) { state()?.takeIf { it.third } }.first
     }
 
     /** Where the reader's line sits: below the status bar and the display cutout. */
@@ -305,8 +306,15 @@ object Device {
     fun longPress(x: Float, y: Float) {
         val down = SystemClock.uptimeMillis()
         touch(down, MotionEvent.ACTION_DOWN, x, y)
-        SystemClock.sleep(ViewConfiguration.getLongPressTimeout() + 120L)
-        touch(down, MotionEvent.ACTION_UP, x, y)
+        try {
+            val deadline = down + ViewConfiguration.getLongPressTimeout() + 120L
+            while (SystemClock.uptimeMillis() < deadline) {
+                pace(40)
+                touch(down, MotionEvent.ACTION_MOVE, x, y)
+            }
+        } finally {
+            touch(down, MotionEvent.ACTION_UP, x, y)
+        }
     }
 
     /** A finger put down at [from], moved to [to] at a reader's pace, and lifted; [held] runs while it is still down at [to]. */
@@ -315,10 +323,13 @@ object Device {
         touch(down, MotionEvent.ACTION_DOWN, from.x, from.y)
         val steps = 16
         for (step in 1..steps) {
-            SystemClock.sleep(12)
+            pace(12)
             touch(down, MotionEvent.ACTION_MOVE, from.x + (to.x - from.x) * step / steps, from.y + (to.y - from.y) * step / steps)
         }
-        SystemClock.sleep(150)
+        repeat(2) {
+            pace(60)
+            touch(down, MotionEvent.ACTION_MOVE, to.x, to.y)
+        }
         // The finger lifts even when a check fails while it is down: a finger left down refuses every later touch.
         try {
             held()
@@ -332,9 +343,9 @@ object Device {
         repeat(2) {
             val down = SystemClock.uptimeMillis()
             touch(down, MotionEvent.ACTION_DOWN, x, y)
-            SystemClock.sleep(30)
+            pace(30)
             touch(down, MotionEvent.ACTION_UP, x, y)
-            SystemClock.sleep(60)
+            pace(60)
         }
     }
 
@@ -350,10 +361,10 @@ object Device {
         val steps = 12
         for (step in 1..steps) {
             touch(downTime, MotionEvent.ACTION_MOVE, x, from - pixels * step / steps.toFloat())
-            SystemClock.sleep(12)
+            pace(12)
         }
         repeat(2) {
-            SystemClock.sleep(40)
+            pace(40)
             touch(downTime, MotionEvent.ACTION_MOVE, x, from - pixels)
         }
         touch(downTime, MotionEvent.ACTION_UP, x, from - pixels)
@@ -437,10 +448,8 @@ object Device {
         waitFor(CONVERTING_MS) { app.shelf.state.value.adding.isEmpty().takeIf { it } }
         closeReader()
         for (id in app.library.ids() + app.books.ids()) app.shelf.remove(id)
-        val deadline = SystemClock.uptimeMillis() + 10_000
-        while (app.library.ids().isNotEmpty() || app.books.ids().isNotEmpty()) {
-            check(SystemClock.uptimeMillis() < deadline) { "The library never emptied" }
-            SystemClock.sleep(50)
+        waitFor(what = "the library to empty") {
+            Unit.takeIf { app.library.ids().isEmpty() && app.books.ids().isEmpty() }
         }
     }
 
@@ -492,24 +501,87 @@ object Device {
 
     /** What [selector] finds on screen, top to bottom, looking again when a list redraws while it's read. */
     fun onScreen(selector: BySelector): List<UiObject2> {
-        repeat(5) { attempt ->
+        return waitFor(what = "$selector to finish redrawing") {
             try {
-                return ui.findObjects(selector).sortedBy { it.visibleBounds.top }
-            } catch (e: StaleObjectException) {
-                if (attempt == 4) throw e
-                SystemClock.sleep(100)
+                ui.findObjects(selector).sortedBy { it.visibleBounds.top }
+            } catch (_: StaleObjectException) {
+                null
             }
         }
-        error("unreachable")
+    }
+
+    /** Waits for an element to appear and stop moving. */
+    fun steadyNode(
+        selector: BySelector,
+        timeoutMs: Long = 10_000,
+        shown: (Rect) -> Boolean = { !it.isEmpty },
+    ): UiObject2 {
+        waitForStable("$selector to stop moving", timeoutMs) {
+            ui.findObject(selector)?.let(::boundsOrNull)?.takeIf(shown)
+        }
+        return waitFor(what = "$selector to be visible") { ui.findObject(selector) }
+    }
+
+    fun boundsOrNull(node: UiObject2): Rect? = try {
+        node.visibleBounds
+    } catch (_: StaleObjectException) {
+        null
+    }
+
+    /** Polls an observation until it has held the same non-null value for [stableMs]. */
+    fun <T : Any> waitForStable(
+        what: String,
+        timeoutMs: Long = 10_000,
+        stableMs: Long = 150,
+        value: () -> T?,
+    ): T {
+        var last: T? = null
+        var since = SystemClock.uptimeMillis()
+        return waitFor(timeoutMs, what) {
+            val now = value()
+            val at = SystemClock.uptimeMillis()
+            if (now != last) {
+                last = now
+                since = at
+            }
+            now?.takeIf { at - since >= stableMs }
+        }
+    }
+
+    /** Keeps a finger's injected events at a human cadence. */
+    fun pace(ms: Long) {
+        require(ms in 1..100)
+        SystemClock.sleep(ms)
+    }
+
+    /** Checks [holds] throughout an observation window. */
+    fun assertStays(forMs: Long, what: String, holds: () -> Boolean) {
+        require(forMs >= 0)
+        val deadline = SystemClock.uptimeMillis() + forMs
+        do {
+            check(holds()) { "$what stopped holding during ${forMs} ms" }
+            val remaining = deadline - SystemClock.uptimeMillis()
+            if (remaining <= 0) return
+            SystemClock.sleep(minOf(remaining, 50))
+        } while (true)
+    }
+
+    private class WaitTimeout(message: String) : IllegalStateException(message)
+
+    fun <T : Any> waitForOrNull(timeoutMs: Long, value: () -> T?): T? = try {
+        waitFor(timeoutMs, value = value)
+    } catch (_: WaitTimeout) {
+        null
     }
 
     /** Polls [value] until it isn't null, for up to [timeoutMs]. */
-    fun <T : Any> waitFor(timeoutMs: Long = 10_000, value: () -> T?): T {
+    fun <T : Any> waitFor(timeoutMs: Long = 10_000, what: String = "the condition", value: () -> T?): T {
         val deadline = SystemClock.uptimeMillis() + timeoutMs
-        while (SystemClock.uptimeMillis() < deadline) {
+        do {
             value()?.let { return it }
-            SystemClock.sleep(50)
-        }
-        error("Waited ${timeoutMs / 1000} s in vain")
+            val remaining = deadline - SystemClock.uptimeMillis()
+            if (remaining <= 0) throw WaitTimeout("Waited ${timeoutMs} ms for $what")
+            SystemClock.sleep(minOf(remaining, 50))
+        } while (true)
     }
 }
