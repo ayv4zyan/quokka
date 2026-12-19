@@ -80,6 +80,6 @@ each with its outcome and screenshots.
 | `dictionary/` | Pure Kotlin: compiles Open English WordNet at build time, and looks words up in the compiled file in place. |
 | `app/` | The Android app: the reading surface, layout, selection, notes, pictures, chrome, library, search and style. |
 | `fonts/` | `build.py` builds the bundled typefaces (Literata, Fira Sans, Andika) from pinned upstream files. |
-| `art/` | The quokka art as SVG sources; `build.py` turns them into the app's drawables. |
+| `art/` | Transparent PNG paintings and the themed icon SVG. Run `mise exec -- python3 art/build.py` to build and check Android drawables and review them in `art/renders/`. |
 | `scripts/` | The corpus download, the end-to-end check and the device measurements. |
 | `.audit/` | The build plan, the decision log and the polish list. |

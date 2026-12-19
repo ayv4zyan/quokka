@@ -66,8 +66,6 @@ android {
         abortOnError = true
         // The app deliberately targets API 36 while compiling against API 37.2.
         disable += "OldTargetApi"
-        // Android draws the splash icon at its specified 288 dp vector size.
-        disable += "VectorRaster"
     }
 }
 

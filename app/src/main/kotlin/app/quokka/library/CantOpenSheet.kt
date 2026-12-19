@@ -40,7 +40,7 @@ fun CantOpenSheet(files: List<CantOpen>, onDismiss: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Image(painterResource(R.drawable.quokka_puzzled), contentDescription = null, modifier = Modifier.size(160.dp))
+            Image(painterResource(R.drawable.quokka_puzzled), contentDescription = null, modifier = Modifier.size(160.dp, 120.dp))
             Text(
                 stringResource(if (files.size == 1) R.string.problem_title else R.string.problem_title_many),
                 style = MaterialTheme.typography.headlineSmall,

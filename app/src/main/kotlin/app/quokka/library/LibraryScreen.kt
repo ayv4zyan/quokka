@@ -229,7 +229,7 @@ private fun EmptyLibrary(onAdd: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
     ) {
-        Image(painterResource(R.drawable.quokka_empty_library), contentDescription = null, modifier = Modifier.size(220.dp))
+        Image(painterResource(R.drawable.quokka_empty_library), contentDescription = null, modifier = Modifier.size(220.dp, 168.dp))
         Text(
             stringResource(R.string.empty_library),
             style = MaterialTheme.typography.bodyLarge,

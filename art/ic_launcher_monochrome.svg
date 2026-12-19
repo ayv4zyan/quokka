@@ -1,21 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="432" height="432" viewBox="0 0 108 108">
-  <title>Quokka launcher icon, monochrome layer for themed icons</title>
-  <!-- One color only: the launcher tints it. The eyes, the nose with the smile, and the inner
-       ears are holes, so the face reads in any tint. -->
-  <g id="face" transform="translate(54 57) scale(0.44)">
-    <g id="ear_left" transform="rotate(-24 -32 -52)">
-      <path d="M-46.5,-52a14.5,18.5 0 1,0 29,0a14.5,18.5 0 1,0 -29,0ZM-40,-50a8,11 0 1,0 16,0a8,11 0 1,0 -16,0Z" fill="#FFFFFF" fill-rule="evenodd"/>
-    </g>
-    <g id="ear_right" transform="rotate(24 32 -52)">
-      <path d="M17.5,-52a14.5,18.5 0 1,0 29,0a14.5,18.5 0 1,0 -29,0ZM24,-50a8,11 0 1,0 16,0a8,11 0 1,0 -16,0Z" fill="#FFFFFF" fill-rule="evenodd"/>
-    </g>
-    <path id="head" fill="#FFFFFF" fill-rule="evenodd" d="
-      M0,-58C36,-58 60,-34 64,-4C68,28 48,60 0,62C-48,60 -68,28 -64,-4C-60,-34 -36,-58 0,-58Z
-      M-33.5,-14a7.5,8.5 0 1,0 15,0a7.5,8.5 0 1,0 -15,0Z
-      M18.5,-14a7.5,8.5 0 1,0 15,0a7.5,8.5 0 1,0 -15,0Z
-      M-26.2,-17.4a2.8,2.8 0 1,0 5.6,0a2.8,2.8 0 1,0 -5.6,0Z
-      M25.8,-17.4a2.8,2.8 0 1,0 5.6,0a2.8,2.8 0 1,0 -5.6,0Z
-      M-13,8C-13,2 13,2 13,8C13,13 7,17.2 2,18.6L2,28.6C9,31.5 18,30.5 27.5,23C26.5,26 25,28 23.8,30C21,43 12,49 0,49C-12,49 -21,43 -23.8,30C-25,28 -26.5,26 -27.5,23C-18,30.5 -9,31.5 -2,28.6L-2,18.6C-7,17.2 -13,13 -13,8Z
-      M-11,44C-7,38 7,38 11,44C7,48 -7,48 -11,44Z"/>
-  </g>
+  <title>Quokka smiling up at the reader</title>
+  <!-- The launcher supplies the tint. The cheeks lift the eyes and the corners of the smile. -->
+  <path fill="#FFFFFF" fill-rule="evenodd" d="
+    M32,46C26,43 27,33 34,30Q40,27 46,34Q50,32 54,33L52,31L58,32
+    C62,25 70,25 74,32Q77,36 74,41L77,43L75,44
+    Q82,47 83,52L80,51Q85,57 83,64L81,61Q80,70 73,74L74,71
+    Q68,77 58,78L55,81Q50,77 45,78L46,76Q37,77 31,70L32,73
+    Q26,69 26,62L24,65Q23,59 28,53L25,54Q27,49 32,46Z
+    M34,43C28,37 35,28 42,36Q37,38 34,43Z
+    M62,33C66,27 74,31 71,39Q67,34 62,33Z
+    M37,52C37,43 47,40 48,49Q48,51 46,51Q42,50 37,52Z
+    M63,45C62,38 70,39 72,47Q69,46 66,48Q64,48 63,45Z
+    M42,47a1.6,1.6 0 1,0 3.2,0a1.6,1.6 0 1,0 -3.2,0Z
+    M65,44a1.4,1.4 0 1,0 2.8,0a1.4,1.4 0 1,0 -2.8,0Z
+    M50,52C50,46 63,44 64,51C65,55 61,57 59,58V60
+    Q65,62 69,55Q71,52 72,56C68,60 69,72 61,72C54,72 51,62 43,60
+    Q43,57 46,59Q52,62 56,60V58C53,56 50,56 50,52Z
+    M55,65Q58,63 61,65Q64,62 66,64C65,71 59,72 55,65Z"/>
 </svg>
