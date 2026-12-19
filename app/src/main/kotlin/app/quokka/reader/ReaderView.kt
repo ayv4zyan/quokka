@@ -142,6 +142,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     }
 
     private var session: Session? = null
+    private val laidOut get() = session?.takeIf { it.cache.factory != null }
     private var systemInsets = Insets.NONE
 
     /** Where to go once the view has a size. */
@@ -194,7 +195,6 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     private val access = ReadingAccess(
         this,
         object : ReadingSurface {
-            private val laidOut get() = session?.takeIf { it.cache.factory != null }
             private val current get() = checkNotNull(laidOut) { "Reading a book that isn't laid out" }
             override val count get() = laidOut?.stream?.size ?: 0
             override fun layout(index: Int) = current.cache.get(index)
@@ -395,13 +395,13 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     }
 
     /**
-     * Shows the line holding [position], remembering the current place so [goBack] can return to
-     * it. Returns false when the position is outside the reading stream.
+     * Shows the line holding [position]. Only the first jump of a drag needs to [remember] the
+     * current place for [goBack]. Returns false for a position outside the reading stream.
      */
-    fun jumpTo(position: Position): Boolean {
+    fun jumpTo(position: Position, remember: Boolean = true): Boolean {
         val session = session ?: return false
         if (session.stream.indexOf(position.chapter, position.block) == null) return false
-        val here = currentLocator()
+        val here = if (remember) currentLocator() else null
         mark.clear()
         markOnLayout = false
         if (session.cache.factory == null) {
@@ -411,8 +411,10 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
             session.viewport.show(position, systemInsets.top)
             scrolled()
         }
-        if (here != null) jumps.addLast(here)
-        listener?.onBackStackChanged(jumps.isNotEmpty())
+        if (here != null) {
+            jumps.addLast(here)
+            listener?.onBackStackChanged(true)
+        }
         return true
     }
 
@@ -453,10 +455,19 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     /** Dims the page, all but the matches on it, while the search sheet is [shown] over it. */
     fun dimUnderSearch(shown: Boolean) = found.dimUnder(shown)
 
-    /** Returns to where the reader was before the last jump. */
-    fun goBack(): Boolean {
+    internal fun scrubAnchor() = laidOut?.viewport?.anchor()
+
+    /** Within a drag the layout is unchanged, so the return marker can restore even the pixel offset. */
+    internal fun goBack(anchor: Viewport.Anchor? = null): Boolean {
         val locator = jumps.removeLastOrNull() ?: return false
-        restore(locator)
+        val viewport = laidOut?.viewport
+        if (anchor != null && viewport != null) {
+            stopFling()
+            viewport.restore(anchor)
+            scrolled()
+        } else {
+            restore(locator)
+        }
         listener?.onBackStackChanged(jumps.isNotEmpty())
         return true
     }

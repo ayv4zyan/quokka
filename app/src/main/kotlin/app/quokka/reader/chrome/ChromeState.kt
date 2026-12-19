@@ -9,12 +9,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.hapticfeedback.HapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
 import app.quokka.engine.text.TextStats
 import app.quokka.reader.ReaderView
+import app.quokka.reader.viewport.Viewport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -125,6 +123,9 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
     /** The screen a drag started from, which sets how words map to the handle for the whole drag. */
     private var scrubFrom: Place? = null
     private var scrubJumped = false
+    private var scrubOrigin: Viewport.Anchor? = null
+    var scrubStart by mutableFloatStateOf(0f)
+        private set
 
     /** The reader's finger or fling moved the text: the chrome slides with it, taking over from any move of its own. */
     fun scrolled(requested: Int, moved: Int) {
@@ -225,37 +226,36 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
     fun startScrub() {
         val place = place ?: return
         scrubFrom = place
+        scrubOrigin = reader?.scrubAnchor()
+        scrubStart = handle
         scrubJumped = false
         scrubbing = place.section
         marks = progress.marks(place)
     }
 
     /**
-     * Shows the place at [to] on the handle's track, or, when a section's mark is no farther than
-     * [within] from it, that section's first line, with the handle on the mark. The first move
-     * remembers where the reader was, so back returns there; [haptics] ticks as the handle
-     * crosses into another section.
+     * Free dragging follows the finger exactly. In the bubble the handle points at the chosen
+     * chapter's first line. Both share a single jump, so Back always returns to the original line.
      */
-    fun scrubTo(to: Float, haptics: HapticFeedback, within: Float) {
+    fun scrubTo(to: Float, chapter: Int? = null) {
         val from = scrubFrom ?: return
         val reader = reader ?: return
-        val free = to.coerceIn(0f, 1f)
-        val snapped = snap(marks, free, within)
-        handle = if (snapped == null) free else marks[snapped]
-        val target = if (snapped == null) progress.at(handle, from) else progress.startOf(snapped)
-        val section = progress.sectionOf(target)
-        if (section != scrubbing) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-        scrubbing = section
-        val book = reader.book ?: return
-        when {
-            scrubJumped -> reader.restore(Locators.locate(book, target))
-            target != first -> scrubJumped = reader.jumpTo(target)
+        handle = if (chapter == null) to.coerceIn(0f, 1f) else marks[chapter]
+        if (chapter == null && handle == scrubStart) {
+            if (scrubJumped) reader.goBack(scrubOrigin)
+            scrubJumped = false
+            scrubbing = from.section
+            return
         }
+        val target = if (chapter == null) progress.at(handle, from) else progress.startOf(chapter)
+        scrubbing = chapter ?: progress.sectionOf(target)
+        if (target != first && reader.jumpTo(target, remember = !scrubJumped)) scrubJumped = true
     }
 
     /** Ends a drag. The handle stays where the finger left it until the screen moves some other way. */
     fun endScrub() {
         scrubFrom = null
+        scrubOrigin = null
         scrubbing = -1
         marks = NO_MARKS
     }

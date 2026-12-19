@@ -54,6 +54,24 @@ class ViewportTest {
     private val total = geometry.sumOf { it.height }
 
     @Test
+    fun `a scrub anchor keeps the exact offset and any held position`() {
+        val viewport = viewport()
+        val held = Locators.locate(book, Position(0, 3, 3))
+        viewport.restore(held, 30)
+        val anchor = viewport.anchor()
+        viewport.scrollBy(2000)
+        viewport.restore(anchor)
+        assertEquals(held, viewport.locator(30))
+        viewport.scrollBy(23)
+        val middle = viewport.anchor()
+        val top = viewport.hit(0)
+        viewport.scrollBy(-1000)
+        viewport.restore(middle)
+        assertEquals(top, viewport.hit(0))
+        assertEquals(middle, viewport.anchor())
+    }
+
+    @Test
     fun `scrolling moves the anchor across blocks and uses the whole distance`() {
         val viewport = viewport()
         assertEquals(1000, viewport.scrollBy(1000))
