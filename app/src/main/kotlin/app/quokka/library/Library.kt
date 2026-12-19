@@ -3,9 +3,12 @@ package app.quokka.library
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
+import android.database.DatabaseErrorHandler
 import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.core.database.sqlite.transaction
 import app.quokka.engine.position.Locator
 import app.quokka.engine.position.Position
 import app.quokka.engine.text.TextStats
@@ -42,10 +45,21 @@ data class Shelved(
 class BookFacts(val title: String, val author: String?, val description: String?, val cover: File?, val words: Int)
 
 /** What Quokka remembers about the reader's books: what each is, where each was left, which was read last, and their highlights. */
-class Library(context: Context, name: String = "library.db") : SQLiteOpenHelper(context, name, null, 3) {
+class Library(context: Context, name: String = "library.db") :
+    SQLiteOpenHelper(context, name, null, 3, Quarantine(context.noBackupFilesDir)) {
+    // A process can die after SQLite recreates the database but before the shelf finishes
+    // indexing the EPUBs. Keep the marker across restarts, outside both backup transports.
+    private val rebuild = File(context.noBackupFilesDir, "$name.rebuild")
+    val needsRebuild: Boolean get() = rebuild.exists()
+
+    fun rebuilt() {
+        rebuild.delete()
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         createBooks(db, BOOKS)
         Highlights.create(db)
+        if (!rebuild.isDirectory && !rebuild.mkdir()) throw SQLiteException("Can't mark library for rebuilding")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -65,19 +79,22 @@ class Library(context: Context, name: String = "library.db") : SQLiteOpenHelper(
     }
 
     /** Records what book [id] is. A book new to the library arrives at the top. */
-    fun describe(id: String, facts: BookFacts) {
+    fun describe(id: String, facts: BookFacts, added: Boolean = false) {
         val values = ContentValues().apply {
             put("title", facts.title)
             put("author", facts.author)
             put("description", facts.description)
             put("cover", facts.cover?.path)
             put("words", facts.words)
+            if (added) put("added_at", System.currentTimeMillis())
         }
         val db = writableDatabase
-        if (db.update(BOOKS, values, "id = ?", arrayOf(id)) == 0) {
-            values.put("id", id)
-            values.put("added_at", System.currentTimeMillis())
-            db.insert(BOOKS, null, values)
+        db.transaction {
+            if (update(BOOKS, values, "id = ?", arrayOf(id)) == 0) {
+                values.put("id", id)
+                values.put("added_at", System.currentTimeMillis())
+                insertOrThrow(BOOKS, null, values)
+            }
         }
     }
 
@@ -189,6 +206,23 @@ class Library(context: Context, name: String = "library.db") : SQLiteOpenHelper(
                 )
                 """.trimIndent(),
             )
+        }
+    }
+}
+
+/** Only SQLite's own corruption report can move a database aside. The framework retries open. */
+private class Quarantine(private val root: File) : DatabaseErrorHandler {
+    override fun onCorruption(dbObj: SQLiteDatabase) {
+        val file = File(dbObj.path ?: throw SQLiteException("Missing database path"))
+        if (dbObj.isOpen) dbObj.close()
+        val directory = File(root, "${file.name}.corrupt-${System.currentTimeMillis()}")
+        if (!directory.mkdir()) throw SQLiteException("Can't quarantine ${file.name}")
+        // Move the main file last, so a failed move can never leave a new database with old journals.
+        for (suffix in listOf("-journal", "-wal", "-shm", "")) {
+            val source = File(file.path + suffix)
+            if (source.exists() && !source.renameTo(File(directory, source.name))) {
+                throw SQLiteException("Can't quarantine ${source.name}")
+            }
         }
     }
 }

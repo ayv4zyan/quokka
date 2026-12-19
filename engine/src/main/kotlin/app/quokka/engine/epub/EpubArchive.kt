@@ -13,7 +13,10 @@ import java.util.zip.ZipFile
  * Read access to the files inside an EPUB, forgiving about how publishers spell paths:
  * backslashes, percent-encoding and wrong letter case all still find the file.
  */
-class EpubArchive(file: File) : Closeable {
+class EpubArchive internal constructor(file: File, private var remaining: Long?) : Closeable {
+    /** Pictures may be revisited indefinitely. Only conversion has a cumulative read budget. */
+    constructor(file: File) : this(file, null)
+
     private val zip: ZipFile = try {
         ZipFile(file)
     } catch (e: ZipException) {
@@ -27,9 +30,25 @@ class EpubArchive(file: File) : Closeable {
     private val entriesLowercase: Map<String, String>
 
     init {
-        val names = zip.entries().asSequence().filter { !it.isDirectory }.map { it.name }.toList()
-        entries = names.associateBy { normalize(it) }
-        entriesLowercase = names.associateBy { normalize(it).lowercase() }
+        try {
+            if (zip.size() > MAX_ENTRIES) throw EpubException.NotAnEpub("Too many ZIP entries")
+            val paths = LinkedHashMap<String, String>()
+            val lowercase = HashMap<String, String>()
+            var characters = 0
+            for (entry in zip.entries()) {
+                if (entry.isDirectory) continue
+                characters += entry.name.length
+                if (characters > MAX_PATH_CHARS) throw EpubException.NotAnEpub("Too many ZIP path characters")
+                val path = normalize(entry.name)
+                paths[path] = entry.name
+                lowercase[path.lowercase()] = entry.name
+            }
+            entries = paths
+            entriesLowercase = lowercase
+        } catch (e: Exception) {
+            zip.close()
+            throw e
+        }
     }
 
     /** All file paths in the archive, normalized. */
@@ -51,11 +70,25 @@ class EpubArchive(file: File) : Closeable {
     fun read(path: String): ByteArray? {
         val real = resolve(path) ?: return null
         val entry = zip.getEntry(entries.getValue(real)) ?: return null
+        val budget = remaining
+        val limit = if (budget == null) MAX_PICTURE_BYTES else minOf(MAX_DOCUMENT_BYTES, budget)
+        if (entry.size !in 0L..limit) throw EpubException.NotAnEpub("Invalid entry size for $path")
         return try {
-            zip.getInputStream(entry).use { it.readBytes() }
+            zip.getInputStream(entry).use { input ->
+                // Never grow a buffer on the strength of the stream. Check both short and
+                // overlong output, even when the central directory claims a small size.
+                val bytes = ByteArray(entry.size.toInt())
+                var count = 0
+                while (count < bytes.size) {
+                    val read = input.read(bytes, count, bytes.size - count)
+                    if (read < 0) throw EpubException.NotAnEpub("Truncated entry $path")
+                    count += read
+                }
+                if (input.read() != -1) throw EpubException.NotAnEpub("Overlong entry $path")
+                if (budget != null) remaining = budget - count
+                bytes
+            }
         } catch (e: IOException) {
-            throw EpubException.NotAnEpub("Damaged entry $path", e)
-        } catch (e: ZipException) {
             throw EpubException.NotAnEpub("Damaged entry $path", e)
         }
     }
@@ -63,6 +96,11 @@ class EpubArchive(file: File) : Closeable {
     override fun close() = zip.close()
 
     companion object {
+        private const val MAX_ENTRIES = 16_384
+        private const val MAX_PATH_CHARS = 2_000_000
+        private const val MAX_DOCUMENT_BYTES = 8L * 1024 * 1024
+        private const val MAX_PICTURE_BYTES = 32L * 1024 * 1024
+
         fun normalize(path: String): String {
             val parts = ArrayDeque<String>()
             for (part in path.replace('\\', '/').split('/')) {

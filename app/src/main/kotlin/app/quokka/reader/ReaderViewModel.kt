@@ -2,6 +2,7 @@ package app.quokka.reader
 
 import android.app.Application
 import android.content.Intent
+import android.database.sqlite.SQLiteException
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -15,8 +16,11 @@ import app.quokka.library.Problem
 import app.quokka.library.Shelf
 import app.quokka.library.shortcutBookId
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
@@ -97,8 +101,8 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Opens the book read last at the reader's place; the library when there is none, or when they finished it. */
-    private fun openLast() = load {
-        val last = app.library.lastOpened()?.takeUnless { it.finished }
+    fun openLast() = load {
+        val last = app.shelf.state.value.current
         if (last == null) Screen.Library else attempt(last.title, null, last.id) { reading(last.id) }
     }
 
@@ -128,10 +132,11 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         attempt(name, reading) {
             if (!Shelf.isEpub(resolver, uri, declaredType, name)) return@attempt cantOpen(name, Problem.NOT_EPUB, reading)
             // The library stays too while the file is copied; converting it says so.
-            if (state.value == Screen.Starting) state.value = Screen.Opening
+            state.compareAndSet(Screen.Starting, Screen.Opening)
             val id = (resolver.openInputStream(uri) ?: throw IOException("No content at $uri")).use { app.books.add(it) }
             // Opening the book that is already open keeps it as it is, at the reader's place.
             val opened = if (reading?.book?.id == id) reading else reading(id)
+            currentCoroutineContext().ensureActive()
             // Why an earlier file couldn't be opened is old news now.
             app.shelf.dismissCantOpen()
             opened
@@ -139,14 +144,22 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Opens book [id] at its saved place, adding it to the library if it is new. Runs on the disk dispatcher. */
-    private fun reading(id: String): Screen.Reading {
+    private suspend fun Pending.reading(id: String): Screen.Reading {
+        val context = currentCoroutineContext()
+        context.ensureActive()
         val book = app.shelf.open(id) {
-            if (state.value !is Screen.Reading) state.value = Screen.Opening
+            context.ensureActive()
+            viewModelScope.launch {
+                if (context.isActive && state.value !is Screen.Reading) state.value = Screen.Opening
+            }
         }
-        if (id !in app.library) app.library.describe(id, app.shelf.describe(book))
-        app.library.opened(id)
-        app.shelf.refresh()
-        app.shortcuts.reportUsed(id)
+        acquired = book
+        context.ensureActive()
+        if (app.shelf.needsDescription(id)) {
+            val facts = app.shelf.describe(book)
+            context.ensureActive()
+            app.library.describe(id, facts)
+        }
         return Screen.Reading(book, app.library.position(id))
     }
 
@@ -154,7 +167,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
      * Runs [work], which opens a book. When the book can't be opened, the reader hears why, under
      * the [name] they know it by, over the book they were [reading] or else over the library.
      */
-    private inline fun attempt(name: String, reading: Screen.Reading?, id: String? = null, work: () -> Screen): Screen {
+    private suspend inline fun attempt(name: String, reading: Screen.Reading?, id: String? = null, work: () -> Screen): Screen {
         val problem = try {
             return work()
         } catch (e: EpubException) {
@@ -164,6 +177,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         } catch (_: SecurityException) {
             Problem.UNREADABLE
         }
+        currentCoroutineContext().ensureActive()
         return cantOpen(name, if (id != null && id in app.library) Problem.STORED else problem, reading)
     }
 
@@ -172,15 +186,35 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         return reading ?: Screen.Library
     }
 
-    /** Runs [work] on the disk dispatcher, after the library has been read, and shows the screen it returns. */
-    private fun load(work: suspend () -> Screen) {
+    /** Owns only a newly opened archive, never a screen reused as a fallback. */
+    private class Pending {
+        var acquired: OpenBook? = null
+    }
+
+    private fun load(work: suspend Pending.() -> Screen) {
         loading?.cancel()
         loading = viewModelScope.launch {
-            val next = withContext(app.disk) {
-                app.shelf.load()
-                work()
+            // withContext can discard its result even after all the disk work has succeeded.
+            val pending = Pending()
+            try {
+                val next = withContext(app.disk) {
+                    app.shelf.load()
+                    ensureActive()
+                    pending.work()
+                }
+                show(next)
+                if (next is Screen.Reading && next.book === pending.acquired) {
+                    pending.acquired = null
+                    app.shelf.opened(next.book.id)
+                    app.shortcuts.reportUsed(next.book.id)
+                }
+            } catch (_: SQLiteException) {
+                ensureActive()
+                app.shelf.unavailable()
+                show(Screen.Library)
+            } finally {
+                pending.acquired?.close()
             }
-            show(next)
         }
     }
 

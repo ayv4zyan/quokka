@@ -77,7 +77,7 @@ class Books(private val root: File) {
         return OpenBook(id, book, EpubArchive(epub(id)))
     }
 
-    fun exists(id: String) = epub(id).exists()
+    fun exists(id: String) = epub(id).isFile
 
     /** The ids of every book stored. */
     fun ids(): List<String> = root.listFiles { file -> file.isDirectory }?.map { it.name }.orEmpty()

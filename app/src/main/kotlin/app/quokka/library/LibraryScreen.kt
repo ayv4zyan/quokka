@@ -78,15 +78,26 @@ import app.quokka.style.surfaceEdgeColor
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun LibraryScreen(shelf: Shelf, grid: LazyGridState, onOpen: (Shelved) -> Unit, onAdd: () -> Unit, modifier: Modifier = Modifier) {
+fun LibraryScreen(shelf: Shelf, grid: LazyGridState, onOpen: (Shelved) -> Unit, onAdd: () -> Unit, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     val state by shelf.state.collectAsState()
-    ReportDrawnWhen { state.books != null }
+    ReportDrawnWhen { state.books != null || state.unavailable }
     var held by remember { mutableStateOf<Shelved?>(null) }
     val context = LocalContext.current
 
     // Tags double as resource ids, so UI Automator finds the library the way it finds views.
     Box(modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
         Surface(Modifier.fillMaxSize().testTag(TAG_SHELF), color = MaterialTheme.colorScheme.surface) {
+            if (state.unavailable) {
+                Column(
+                    Modifier.fillMaxSize().windowInsetsPadding(libraryInsets).padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
+                ) {
+                    Text(stringResource(R.string.library_unavailable), textAlign = TextAlign.Center)
+                    Button(onClick = onRetry) { Text(stringResource(R.string.try_again)) }
+                }
+                return@Surface
+            }
             val books = state.books ?: return@Surface
             if (books.isEmpty() && state.adding.isEmpty()) {
                 EmptyLibrary(onAdd = onAdd)

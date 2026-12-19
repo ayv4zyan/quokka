@@ -1,5 +1,13 @@
 package app.quokka
 
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.core.graphics.createBitmap
+import java.io.ByteArrayOutputStream
+import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
 /** Corpus books that `scripts/e2e.sh` puts in the emulator's Downloads, by file name and title. */
 object Books {
     const val FRANKENSTEIN = "pg84.epub3.epub"
@@ -53,4 +61,47 @@ object Books {
     /** A textbook without a cover picture. */
     const val LINEAR_ALGEBRA = "linear-algebra.epub"
     const val LINEAR_ALGEBRA_TITLE = "A First Course in Linear Algebra"
+
+    /** A unique short book for tests that need their own copy. */
+    fun epub(title: String, withCover: Boolean): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        ZipOutputStream(bytes).use { zip ->
+            fun write(path: String, contents: String) {
+                zip.putNextEntry(ZipEntry(path))
+                zip.write(contents.toByteArray())
+                zip.closeEntry()
+            }
+            write("META-INF/container.xml", """
+                <container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0">
+                  <rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles>
+                </container>
+            """.trimIndent())
+            val cover = if (withCover) """<item id="cover" href="cover.png" media-type="image/png" properties="cover-image"/>""" else ""
+            write("book.opf", """
+                <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+                  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                    <dc:identifier id="uid">urn:uuid:${UUID.randomUUID()}</dc:identifier>
+                    <dc:title>$title</dc:title><dc:language>en</dc:language>
+                  </metadata>
+                  <manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>$cover</manifest>
+                  <spine><itemref idref="chapter"/></spine>
+                </package>
+            """.trimIndent())
+            write("chapter.xhtml", """
+                <html xmlns="http://www.w3.org/1999/xhtml">
+                  <head><title>$title</title></head>
+                  <body><p>The reader returned to the book right where they had left it.</p></body>
+                </html>
+            """.trimIndent())
+            if (withCover) {
+                val bitmap = createBitmap(240, 360)
+                bitmap.setPixel(120, 180, Color.BLACK)
+                zip.putNextEntry(ZipEntry("cover.png"))
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, zip)
+                zip.closeEntry()
+                bitmap.recycle()
+            }
+        }
+        return bytes.toByteArray()
+    }
 }

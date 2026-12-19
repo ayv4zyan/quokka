@@ -1,6 +1,8 @@
 package app.quokka.library
 
 import android.content.ContentResolver
+import android.database.sqlite.SQLiteDatabaseCorruptException
+import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.database.sqlite.transaction
@@ -10,6 +12,8 @@ import app.quokka.engine.position.Locators
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -24,6 +28,7 @@ data class Adding(val key: Long, val name: String)
 data class ShelfState(
     val books: List<Shelved>? = null,
     val adding: List<Adding> = emptyList(),
+    val unavailable: Boolean = false,
     /** Files the reader tried to open or add that Quokka can't read, until the reader has seen why. */
     val cantOpen: List<CantOpen> = emptyList(),
 ) {
@@ -60,16 +65,64 @@ class Shelf(
      * a book left behind. Runs on the disk dispatcher before anything adds a book; later calls do nothing.
      */
     fun load() {
-        if (loaded) return
+        if (loaded && !state.value.unavailable) return
+        // A retry in the same process can overlap a picker import.
+        if (!loaded) books.discardUnfinished()
+        try {
+            readLibrary()
+        } catch (_: SQLiteDatabaseCorruptException) {
+            // SQLite retries corruption during open itself. A query can discover it later.
+            library.close()
+            readLibrary()
+        }
         loaded = true
-        books.discardUnfinished()
+    }
+
+    private fun readLibrary() {
         val shelved = library.ids()
-        // A book whose copy was stored but which never made it into the library.
-        for (id in books.ids()) if (id !in shelved) books.remove(id)
+        val rebuilding = library.needsRebuild
+        var complete = true
+        for (id in books.ids()) {
+            if (id in shelved) continue
+            if (rebuilding) {
+                // Never discard an original just because its conversion failed during recovery.
+                if (books.exists(id) && !describeStored(id)) complete = false
+            } else if (!loaded) {
+                // Interrupted addition or removal, with an intact index.
+                books.remove(id)
+            }
+        }
+        if (rebuilding && complete) library.rebuilt()
+        val undescribed = library.undescribed().filter(books::exists)
         refresh()
-        // Books stored before the library described them get their cover, author and length once.
-        val undescribed = library.undescribed()
-        if (undescribed.isNotEmpty()) converter.launch { for (id in undescribed) describeStored(id) }
+        if (undescribed.isNotEmpty()) converter.launch {
+            try {
+                for (id in undescribed) if (describeStored(id)) refresh()
+            } catch (_: SQLiteException) {
+                unavailable()
+            }
+        }
+    }
+
+    fun unavailable() = mutable.update { it.copy(unavailable = true) }
+
+    /** A cloud restore has the reader's place but no local conversion or thumbnail. */
+    fun needsDescription(id: String) = state.value.books.orEmpty().none { it.id == id }
+
+    /** Record only a book accepted by the reader screen. Keep this write ordered with later saves. */
+    fun opened(id: String) = write {
+        library.opened(id)
+        refresh()
+    }
+
+    private fun write(change: () -> Unit) {
+        disk.launch {
+            try {
+                change()
+            } catch (_: SQLiteException) {
+                unavailable()
+            }
+        }
     }
 
     /** Adds the EPUBs at [uris], which the reader picked. Each shows at once, and becomes its cover once converted. */
@@ -83,19 +136,32 @@ class Shelf(
                 val name = fileName(resolver, uri)
                 val item = adding[index].copy(name = name.substringBeforeLast('.'))
                 mutable.update { state -> state.copy(adding = state.adding.map { if (it.key == item.key) item else it }) }
-                converter.launch { add(uri, item, name) }
+                converter.launch {
+                    try {
+                        add(uri, item, name)
+                    } catch (_: SQLiteException) {
+                        mutable.update { it.copy(unavailable = true, adding = it.adding - item) }
+                    }
+                }
             }
         }
     }
 
-    private fun add(uri: Uri, item: Adding, name: String) {
+    private suspend fun add(uri: Uri, item: Adding, name: String) {
         val problem = try {
             if (!isEpub(resolver, uri, null, name)) {
                 Problem.NOT_EPUB
             } else {
                 val id = (resolver.openInputStream(uri) ?: throw IOException("No content at $uri")).use(books::add)
-                // A book already in the library only comes to the top.
-                if (!library.touch(id)) open(id).use { library.describe(id, describe(it)) }
+                currentCoroutineContext().ensureActive()
+                if (needsDescription(id) || !library.touch(id)) {
+                    open(id).use { book ->
+                        currentCoroutineContext().ensureActive()
+                        val facts = describe(book)
+                        currentCoroutineContext().ensureActive()
+                        library.describe(id, facts, added = true)
+                    }
+                }
                 null
             }
         } catch (e: EpubException) {
@@ -134,7 +200,7 @@ class Shelf(
         )
     }
 
-    private fun describeStored(id: String) {
+    private fun describeStored(id: String): Boolean {
         try {
             books.open(id).use { book ->
                 library.describe(id, describe(book))
@@ -142,18 +208,18 @@ class Shelf(
                     library.savePosition(id, place, book.words.before(Locators.resolve(book.book, place)), finished = false)
                 }
             }
+            return true
         } catch (_: EpubException) {
-            // Keep the book and annotations. A later conversion can try again.
+            return false
         } catch (_: IOException) {
-            // Left as it is; the next start tries again.
+            return false
         }
-        refresh()
     }
 
     /** Removes book [id] from the library: its files, the reader's place in it, and its highlights. */
     fun remove(id: String) {
         mutable.update { state -> state.copy(books = state.books?.filterNot { it.id == id }) }
-        disk.launch {
+        write {
             forget(id)
             // Files go after the database: a process that dies between the two leaves files that [load] clears away.
             books.remove(id)
@@ -177,7 +243,7 @@ class Shelf(
 
     /** A settled reading line changes one tile. Avoid rereading the library on every scroll. */
     fun savePosition(book: OpenBook, locator: Locator, finished: Boolean) {
-        disk.launch {
+        write {
             val wordsRead = if (finished) book.words.total else book.words.before(Locators.resolve(book.book, locator))
             library.savePosition(book.id, locator, wordsRead, finished)
             mutable.update { state ->
@@ -188,7 +254,10 @@ class Shelf(
 
     /** Reads the books again after the database changed, applying [change] in the same step. */
     fun refresh(change: (ShelfState) -> ShelfState = { it }) {
-        mutable.update { change(it.copy(books = library.shelf())) }
+        // Keep missing rows and their annotations for an identical EPUB imported later.
+        mutable.update { state ->
+            change(state.copy(books = library.shelf().filter { books.exists(it.id) }, unavailable = false))
+        }
     }
 
     companion object {
