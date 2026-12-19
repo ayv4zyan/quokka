@@ -114,8 +114,10 @@ class Pictures(
     /** White under see-through pictures on a dark page. Drawn on the main thread only. */
     private val white = Paint().apply { color = WHITE_PAGE }
 
-    /** Drawings parsed lately, by source; a book of formulas has thousands. */
-    private val drawings = LruCache<String, SVG>(DRAWINGS_KEPT)
+    /** An in-flight decode may finish after a theme change. Keep its ink with the request
+     * through parsing, rendering and caching so the next layout can't reuse the wrong pixels. */
+    private data class DrawingKey(val source: String, val ink: Int)
+    private val drawings = LruCache<DrawingKey, SVG>(DRAWINGS_KEPT)
 
     /** Drawings set in the text as markup, by the source [drawn] gave them. */
     private val markup = ConcurrentHashMap<String, ByteArray>()
@@ -183,9 +185,6 @@ class Pictures(
         if (ink == this.ink && paper == this.paper) return
         this.ink = ink
         this.paper = paper
-        // Drawings were parsed and drawn in the old ink.
-        drawings.evictAll()
-        for (key in decoded.snapshot().keys) if (key.substringBeforeLast('@') in vectors) decoded.remove(key)
     }
 
     /** A source for a drawing set in the text as [svg] markup. */
@@ -200,7 +199,7 @@ class Pictures(
     internal fun drawing(source: String): android.graphics.Picture? {
         val size = intrinsicSize(source) ?: return null
         // Its own parse: the decoder thread may be drawing the shared one.
-        val svg = read(source)?.let(::parse)?.svg ?: return null
+        val svg = read(source)?.let { parse(it, ink) }?.svg ?: return null
         return svg.renderToPicture(size[0], size[1])
     }
 
@@ -211,10 +210,11 @@ class Pictures(
         val size = sizes.getOrPut(source) {
             val bytes = read(source) ?: return@getOrPut intArrayOf(0, 0)
             if (isSvg(source, bytes)) {
-                val drawing = parse(bytes) ?: return@getOrPut intArrayOf(0, 0)
+                val color = ink
+                val drawing = parse(bytes, color) ?: return@getOrPut intArrayOf(0, 0)
                 vectors += source
                 if (drawing.inked) inked += source
-                drawings.put(source, drawing.svg)
+                drawings.put(DrawingKey(source, if (drawing.inked) color else 0), drawing.svg)
                 return@getOrPut drawing.size
             }
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -256,10 +256,10 @@ class Pictures(
      * its own size when it has none, scales to the whole of it. A drawing in black alone is drawn
      * in the [ink], as the text is.
      */
-    private fun parse(bytes: ByteArray): Parsed? = try {
+    private fun parse(bytes: ByteArray, color: Int): Parsed? = try {
         val markup = String(bytes, Charsets.UTF_8)
         val black = blackAlone(markup)
-        val svg = SVG.getFromString(if (black) inked(markup) else markup)
+        val svg = SVG.getFromString(if (black) inked(markup, color) else markup)
         val size = svgSize(svg)
         if (svg.documentViewBox == null) svg.setDocumentViewBox(0f, 0f, size[0].toFloat(), size[1].toFloat())
         svg.setDocumentWidth("100%")
@@ -278,8 +278,8 @@ class Pictures(
         COLOR.findAll(markup).all { it.groupValues[1].lowercase().let { color -> color in BLACK || color in NO_COLOR } } && !EMBEDDED_IMAGE.containsMatchIn(markup)
 
     /** [markup], a drawing in black alone, drawn in the [ink]. */
-    private fun inked(markup: String): String {
-        val ink = "#%06X".format(ink and 0xFFFFFF)
+    private fun inked(markup: String, textColor: Int): String {
+        val ink = "#%06X".format(textColor and 0xFFFFFF)
         val inked = COLOR.replace(markup) { match ->
             val color = match.groups[1]!!
             if (color.value.lowercase() !in BLACK) return@replace match.value
@@ -302,7 +302,8 @@ class Pictures(
     private fun picture(source: String, width: Int, height: Int): Picture? {
         if (width <= 0 || height <= 0) return null
         val picture = Picture(source, width, height, this)
-        val key = "$source@${width}x$height"
+        val color = if (source in inked) ink else 0
+        val key = "$source@${width}x$height:$color"
         val cached = decoded.get(key)
         if (cached != null) {
             picture.bitmap = cached
@@ -312,15 +313,15 @@ class Pictures(
         val first = pending.putIfAbsent(key, picture)
         if (first != null) return first
         try {
-            decoder.execute { decode(key, picture) }
+            decoder.execute { decode(key, picture, color) }
         } catch (_: RejectedExecutionException) {
             pending.remove(key)
         }
         return picture
     }
 
-    private fun decode(key: String, picture: Picture) {
-        val bitmap = if (picture.source in vectors) render(picture) else read(picture.source)?.let { bytes ->
+    private fun decode(key: String, picture: Picture, color: Int) {
+        val bitmap = if (picture.source in vectors) render(picture, color) else read(picture.source)?.let { bytes ->
             try {
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, _, _ ->
                     decoder.setTargetSize(picture.width, picture.height)
@@ -338,8 +339,9 @@ class Pictures(
     }
 
     /** A drawing drawn into pixels at the size it is shown. */
-    private fun render(picture: Picture): Bitmap? {
-        val svg = drawings.get(picture.source) ?: read(picture.source)?.let(::parse)?.svg?.also { drawings.put(picture.source, it) } ?: return null
+    private fun render(picture: Picture, color: Int): Bitmap? {
+        val key = DrawingKey(picture.source, color)
+        val svg = drawings.get(key) ?: read(picture.source)?.let { parse(it, color) }?.svg?.also { drawings.put(key, it) } ?: return null
         val bitmap = createBitmap(picture.width, picture.height)
         svg.renderToCanvas(Canvas(bitmap), RenderOptions().viewPort(0f, 0f, picture.width.toFloat(), picture.height.toFloat()))
         return bitmap

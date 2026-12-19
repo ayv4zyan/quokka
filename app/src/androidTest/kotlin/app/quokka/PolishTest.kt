@@ -17,6 +17,7 @@ import app.quokka.Device.screenshot
 import app.quokka.Device.settled
 import app.quokka.Device.ui
 import app.quokka.Device.waitFor
+import app.quokka.engine.epub.EpubArchive
 import app.quokka.engine.model.Heading
 import app.quokka.engine.model.Image
 import app.quokka.engine.model.InlineImage
@@ -28,12 +29,14 @@ import app.quokka.reader.chrome.TAG_BAR
 import app.quokka.reader.chrome.TAG_BUBBLE
 import app.quokka.reader.chrome.TAG_SCRUBBER
 import app.quokka.reader.chrome.TAG_TITLE
+import app.quokka.reader.layout.Pictures
 import app.quokka.style.Theme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 /** The reader's polish, each where the screen shows it. */
 @RunWith(AndroidJUnit4::class)
@@ -93,6 +96,28 @@ class PolishTest {
     }
 
     @Test
+    fun aThemeChangeWhileDecodingKeepsEachDrawingsInk() {
+        val file = File.createTempFile("drawing", ".epub", Device.instrumentation.targetContext.cacheDir)
+        try {
+            file.writeBytes(Books.epub("Drawing", withCover = false))
+            EpubArchive(file).use { archive ->
+                Pictures(archive, 1f, Color.BLACK, Color.WHITE) {}.use { pictures ->
+                    val source = pictures.drawn(
+                        """<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><rect width="128" height="128" fill="black"/></svg>""",
+                    )
+                    val day = checkNotNull(pictures.block(source, 128, 128))
+                    pictures.recolor(Color.WHITE, Color.BLACK)
+                    val night = checkNotNull(pictures.block(source, 128, 128))
+                    assertEquals(Color.BLACK, waitFor { day.bitmap }.getPixel(64, 64))
+                    assertEquals(Color.WHITE, waitFor { night.bitmap }.getPixel(64, 64))
+                }
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun formulasDrawnInBlackTakeTheTextsColorOnADarkPage() {
         openFromAnotherApp(Books.CALCULUS)
         val view = reader(Books.CALCULUS_TITLE)
@@ -105,8 +130,11 @@ class PolishTest {
             onMain { app.style.choose(Theme.DARK) }
             val formula = stream.block(display) as Image
             // The book draws its formulas in black; on the dark page they are drawn in its light text color.
-            val bounds = Rect().also { waitFor { pictureNode(formula.alt) }.getBoundsInScreen(it) }
-            assertTrue("The formula at $bounds isn't drawn light", waitFor { lit(bounds).takeIf { it } })
+            waitFor(what = "the formula in light ink on a dark page") {
+                Device.instrumentation.uiAutomation.clearCache()
+                val node = pictureNode(formula.alt) ?: return@waitFor null
+                Rect().also(node::getBoundsInScreen).takeIf { lit(it) }
+            }
             screenshot("svg-math-dark")
         } finally {
             onMain { app.style.choose(Theme.AUTO) }
@@ -182,10 +210,11 @@ class PolishTest {
         return (0 until reader.childCount).mapNotNull { reader.getChild(it) }.firstOrNull { it.className == "android.widget.ImageView" && it.contentDescription?.toString() == alt }
     }
 
-    /** Whether anything light is drawn in [bounds], as text is on the dark page. */
+    /** Wait for the margin to turn dark too, so the old white page can't pass as light ink. */
     private fun lit(bounds: Rect): Boolean {
         val pixels = Device.pixels()
         try {
+            if (Color.red(pixels.getPixel(4, pixels.height / 3)) > 128) return false
             for (y in bounds.top until bounds.bottom step 2) for (x in bounds.left until bounds.right step 2) {
                 val color = pixels.getPixel(x, y)
                 if (Color.red(color) + Color.green(color) + Color.blue(color) > 450) return true
