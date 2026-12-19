@@ -93,11 +93,6 @@ class Library(context: Context, name: String = "library.db") : SQLiteOpenHelper(
         writableDatabase.update(BOOKS, values, "id = ?", arrayOf(id))
     }
 
-    /** Records that the reader reached the end of book [id]. It stays finished until their place is saved somewhere else. */
-    fun finished(id: String) {
-        writableDatabase.execSQL("UPDATE $BOOKS SET finished = 1, words_read = IFNULL(words, words_read) WHERE id = ?", arrayOf(id))
-    }
-
     fun position(id: String): Locator? = readableDatabase.query(
         BOOKS,
         arrayOf("chapter", "block", "char_offset", "quote_before", "quote_after"),

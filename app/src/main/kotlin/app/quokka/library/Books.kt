@@ -40,10 +40,10 @@ class OpenBook(val id: String, val book: Book, val archive: EpubArchive) : Close
 /**
  * The reader's books on disk. Each book lives in `books/<sha256 of the file>/`: the EPUB as
  * `book.epub`, its conversion as `book.qk` and its cover thumbnail as `cover.webp`. Naming books by
- * content makes adding the same file twice a no-op.
+ * content keeps the same library entry when the original file is added again.
  */
 class Books(private val root: File) {
-    /** Copies [input] into storage and returns the book's id. Adding a book that is already stored keeps the stored copy. */
+    /** Copies [input] into storage and returns the book's id. The digest identifies the original bytes, so adding them again repairs a damaged copy. */
     @Throws(IOException::class)
     fun add(input: InputStream): String {
         root.mkdirs()
@@ -53,10 +53,8 @@ class Books(private val root: File) {
             DigestInputStream(input, digest).use { source -> incoming.outputStream().use { source.copyTo(it) } }
             val id = digest.digest().joinToString("") { "%02x".format(it) }
             val epub = epub(id)
-            if (!epub.exists()) {
-                epub.parentFile!!.mkdirs()
-                if (!incoming.renameTo(epub)) throw IOException("Can't store $epub")
-            }
+            epub.parentFile!!.mkdirs()
+            if (!incoming.renameTo(epub)) throw IOException("Can't store $epub")
             return id
         } finally {
             incoming.delete()
@@ -65,19 +63,16 @@ class Books(private val root: File) {
 
     /**
      * Opens a stored book. Its conversion is loaded when there is a current one; otherwise
-     * [converting] is called and the EPUB is converted and the result stored. A file that can't be
-     * read as a book is removed again.
+     * [converting] is called and the EPUB is converted and the result stored. A failed conversion
+     * leaves the original and the previous conversion intact.
      *
      * @throws EpubException when the EPUB can't be read as a book.
      */
     @Throws(IOException::class, EpubException::class)
     fun open(id: String, converting: () -> Unit = {}): OpenBook {
-        val book = stored(id) ?: try {
+        val book = stored(id) ?: run {
             converting()
             EpubConverter.convert(epub(id)).also { store(id, it) }
-        } catch (e: EpubException) {
-            remove(id)
-            throw e
         }
         return OpenBook(id, book, EpubArchive(epub(id)))
     }

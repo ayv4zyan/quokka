@@ -1,7 +1,15 @@
 package app.quokka
 
+import android.content.ContentProvider
+import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
+import android.database.MatrixCursor
 import android.database.sqlite.SQLiteDatabase
+import android.net.Uri
+import android.os.Looper
+import android.provider.OpenableColumns
+import androidx.core.net.toUri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.quokka.engine.position.Locator
 import app.quokka.engine.position.Position
@@ -9,6 +17,7 @@ import app.quokka.library.BookFacts
 import app.quokka.library.Highlight
 import app.quokka.library.Highlights
 import app.quokka.library.Library
+import app.quokka.library.Shelf
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,6 +27,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** The library's database on its own, in a file of its own so the app's books are left alone. */
 @RunWith(AndroidJUnit4::class)
@@ -74,6 +85,38 @@ class LibraryStoreTest {
     }
 
     @Test
+    fun aSlowProviderNeverHoldsUpShowingThePickedBooks() {
+        val release = CountDownLatch(1)
+        val queried = mutableListOf<Uri>()
+        val provider = object : ContentProvider() {
+            override fun onCreate() = true
+            override fun getType(uri: Uri) = "application/octet-stream"
+            override fun insert(uri: Uri, values: ContentValues?) = error("Unexpected insert")
+            override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = error("Unexpected delete")
+            override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = error("Unexpected update")
+
+            override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): MatrixCursor {
+                check(Looper.myLooper() != Looper.getMainLooper())
+                check(release.await(5, TimeUnit.SECONDS))
+                queried.add(uri)
+                return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME)).apply { addRow(arrayOf("Picked ${uri.lastPathSegment}.txt")) }
+            }
+        }
+        val app = QuokkaApp.of(context)
+        val shelf = Shelf(app.books, library, Highlights(library), ContentResolver.wrap(provider), app.diskScope)
+        val uris = listOf("content://test/1".toUri(), "content://test/2".toUri())
+        try {
+            Device.onMain { shelf.add(uris) }
+            assertEquals(2, shelf.state.value.adding.size)
+        } finally {
+            release.countDown()
+        }
+        val done = Device.waitFor { shelf.state.value.takeIf { it.adding.isEmpty() } }
+        assertEquals(uris, queried)
+        assertEquals(listOf("Picked 1.txt", "Picked 2.txt"), done.cantOpen.map { it.fileName })
+    }
+
+    @Test
     fun theMostRecentlyReadOrAddedBookComesFirst() {
         library.describe("old", facts("Old"))
         waitForNextTimestamp()
@@ -101,7 +144,7 @@ class LibraryStoreTest {
         library.savePosition("a", place, wordsRead = 1000, finished = false)
         assertEquals(TIME_LEFT, library.shelf().single().minutesLeft)
 
-        library.finished("a")
+        library.savePosition("a", place, wordsRead = 5000, finished = true)
         val finished = library.shelf().single()
         assertTrue(finished.finished)
         assertEquals(0, finished.minutesLeft)

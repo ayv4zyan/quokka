@@ -89,6 +89,7 @@ class LibraryTest {
 
         val books = app.library.shelf()
         assertEquals(2, books.size)
+        assertEquals(app.library.ids(), app.books.ids().toSet())
         val frankenstein = books.single { it.title.startsWith(Books.FRANKENSTEIN_TITLE) }
         val algebra = books.single { it.title == Books.LINEAR_ALGEBRA_TITLE }
         // The cover picture is decoded once into a thumbnail beside the book; a book without one has none.
@@ -112,6 +113,57 @@ class LibraryTest {
         val colors = (1..9).flatMap { x -> (1..9).map { y -> shot.getPixel(picture.left + picture.width() * x / 10, picture.top + picture.width() * 3 / 2 * y / 10) } }.toSet()
         assertTrue("${colors.size} colors in the cover picture", colors.size > 20)
         shot.recycle()
+    }
+
+    @Test
+    fun aJumpAndFlingSaveTheExactLineWhileTheBookStaysOpen() {
+        openFromAnotherApp(Books.FRANKENSTEIN)
+        val view = reader(Books.FRANKENSTEIN_TITLE)
+        val id = app.library.lastOpened()!!.id
+        onMain { view.jumpTo(Position(8, 2)) }
+        val jumped = settled(view)
+        waitFor(what = "the jump to be saved") { app.library.position(id)?.takeIf { it == jumped } }
+
+        flingForward()
+        val scrolled = settled(view)
+        assertTrue(scrolled != jumped)
+        waitFor(what = "the final line of the fling to be saved") { app.library.position(id)?.takeIf { it == scrolled } }
+        assertTrue(onMain { view.goBack() })
+        val returned = settled(view)
+        waitFor(what = "the return to be saved") { app.library.position(id)?.takeIf { it == returned } }
+    }
+
+    @Test
+    fun failedReconversionKeepsTheBookPlaceAndHighlightsUntilTheOriginalIsRestored() {
+        openFromAnotherApp(Books.FRANKENSTEIN)
+        val view = reader(Books.FRANKENSTEIN_TITLE)
+        Device.restoreAt(view, Position(8, 2))
+        val place = settled(view)
+        val id = app.library.lastOpened()!!.id
+        val end = Locators.locate(view.book!!, place.position.copy(offset = place.position.offset + 3))
+        val highlight = Highlight("saved", place, end, place.after.take(3))
+        app.highlights.add(id, highlight, emptyList())
+        backToLibrary()
+        waitFor { app.library.position(id)?.takeIf { it == place } }
+
+        // Force a fresh conversion of an existing book whose local copy is no longer readable.
+        val epub = app.books.epub(id)
+        val converted = File(epub.parentFile, "book.qk")
+        converted.writeText("old format")
+        epub.writeText("damaged copy")
+        tile(Books.FRANKENSTEIN_TITLE).click()
+        assertNotNull(ui.wait(Until.findObject(By.textContains("place and highlights are safe")), 5_000))
+        assertEquals("damaged copy", epub.readText())
+        assertEquals("old format", converted.readText())
+        assertEquals(place, app.library.position(id))
+        assertEquals(listOf(highlight), app.highlights.inBook(id))
+        ui.pressBack()
+        assertTrue(ui.wait(Until.gone(By.res(TAG_CANT_OPEN)), 5_000))
+
+        openFromAnotherApp(Books.FRANKENSTEIN)
+        assertEquals(place, settled(reader(Books.FRANKENSTEIN_TITLE)))
+        assertEquals(setOf(id), app.library.ids())
+        assertEquals(listOf(highlight), app.highlights.inBook(id))
     }
 
     @Test

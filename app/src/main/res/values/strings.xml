@@ -25,6 +25,7 @@
     <string name="problem_damaged">This book seems to be damaged, so Quokka can’t read it. Downloading it again often helps.</string>
     <string name="problem_empty">This book has no text in it, so there’s nothing to read.</string>
     <string name="problem_not_epub">This file isn’t an EPUB book. Quokka reads books in the EPUB format.</string>
+    <string name="problem_stored">Your place and highlights are safe. Tap the book in your library to try again, or add the original EPUB again to restore your copy.</string>
     <string name="problem_unreadable">Quokka couldn’t read this file. Try opening it again from where you found it.</string>
 
     <string name="action_highlight">Highlight</string>

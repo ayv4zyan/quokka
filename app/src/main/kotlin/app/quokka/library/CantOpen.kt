@@ -11,6 +11,7 @@ enum class Problem(@param:StringRes val message: Int) {
     DAMAGED(R.string.problem_damaged),
     EMPTY(R.string.problem_empty),
     NOT_EPUB(R.string.problem_not_epub),
+    STORED(R.string.problem_stored),
     UNREADABLE(R.string.problem_unreadable),
     ;
 
