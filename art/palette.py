@@ -14,10 +14,10 @@ theirs from the same file, so the page and everything around it are one design.
 - Neutrals are the page's own warm grey (the hue and chroma of reading_text and reading_rule).
   Surfaces start from the page itself, #FFFFFF or #1A1815, and step from there, so a sheet is the
   same paper a tone above the page. Text on them is the page's text.
-- The accent is the quokka's coral (quokka_coral, hue 34), deepened to terracotta: links, the
+- The accent is the coral bookmark (hue 34), deepened to terracotta: links, the
   selection, the re-entry mark, the scrubber, the selected swatch. It stays clear of the yellow
   highlight (hue 95, gold at hue 82 at night), so a selection never reads as a highlight.
-- Tertiary is the quokka's sage.
+- Tertiary is the book cover’s sage. The launcher uses its fixed light tone in both themes.
 
 Tones follow Material's roles (primary 40 light / 80 dark, containers 90 / 30, and so on), made
 with HCT from material-color-utilities so each role has Material's contrast. The generated files
