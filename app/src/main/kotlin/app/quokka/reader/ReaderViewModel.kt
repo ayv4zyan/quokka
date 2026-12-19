@@ -33,7 +33,7 @@ sealed interface Screen {
     /** Copying or converting a book; shown only when that takes a moment. */
     data object Opening : Screen
 
-    data class Reading(val book: OpenBook) : Screen
+    class Reading(val book: OpenBook, val initialPlace: Locator?) : Screen
 }
 
 /** Opens books from the library, from other apps and from the last session, and keeps the reader's place. */
@@ -85,7 +85,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         val fallback = current ?: Screen.Library
         val book = app.shelf.state.value.books?.firstOrNull { it.id == id }
         if (book == null || id !in app.library || !app.books.exists(id)) return@load fallback
-        attempt(book.title, current) {
+        attempt(book.title, current, id) {
             try {
                 reading(id)
             } catch (e: EpubException.NotAnEpub) {
@@ -99,13 +99,13 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     /** Opens the book read last at the reader's place; the library when there is none, or when they finished it. */
     private fun openLast() = load {
         val last = app.library.lastOpened()?.takeUnless { it.finished }
-        if (last == null) Screen.Library else attempt(last.title, null) { reading(last.id) }
+        if (last == null) Screen.Library else attempt(last.title, null, last.id) { reading(last.id) }
     }
 
     /** Opens book [id] from the library, at the reader's place in it. */
     fun open(id: String, title: String) = load {
         val current = state.value as? Screen.Reading
-        if (current?.book?.id == id) current else attempt(title, current) { reading(id) }
+        if (current?.book?.id == id) current else attempt(title, current, id) { reading(id) }
     }
 
     /** Puts the open book away and shows the library. The reader view saves its place as it goes. */
@@ -117,19 +117,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     /** Remembers where the reader is in [book]: at [locator], with the end of the book on screen when [atEnd]. */
     fun save(book: OpenBook, locator: Locator, atEnd: Boolean) {
         if ((state.value as? Screen.Reading)?.book === book) resumeAt = locator
-        val wordsRead = book.words.before(locator.position)
-        app.diskScope.launch {
-            app.library.savePosition(book.id, locator, wordsRead, atEnd)
-            app.shelf.refresh()
-        }
-    }
-
-    /** The reader reached the end of [book]. */
-    fun finished(book: OpenBook) {
-        app.diskScope.launch {
-            app.library.finished(book.id)
-            app.shelf.refresh()
-        }
+        app.shelf.savePosition(book, locator, atEnd)
     }
 
     private fun open(uri: Uri, declaredType: String?) = load {
@@ -137,8 +125,8 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         // A book being read stays on screen until the new one is ready, and when it can't be opened.
         val reading = state.value as? Screen.Reading
         val name = Shelf.fileName(resolver, uri)
-        if (!Shelf.isEpub(resolver, uri, declaredType)) return@load cantOpen(name, Problem.NOT_EPUB, reading)
         attempt(name, reading) {
+            if (!Shelf.isEpub(resolver, uri, declaredType, name)) return@attempt cantOpen(name, Problem.NOT_EPUB, reading)
             // The library stays too while the file is copied; converting it says so.
             if (state.value == Screen.Starting) state.value = Screen.Opening
             val id = (resolver.openInputStream(uri) ?: throw IOException("No content at $uri")).use { app.books.add(it) }
@@ -150,33 +138,23 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    /**
-     * Opens stored book [id] at its saved place, adding it to the library if it is new. A book that
-     * can't be read as a book leaves the library. Runs on the disk dispatcher.
-     */
+    /** Opens book [id] at its saved place, adding it to the library if it is new. Runs on the disk dispatcher. */
     private fun reading(id: String): Screen.Reading {
-        val book = try {
-            app.books.open(id) {
-                if (state.value !is Screen.Reading) state.value = Screen.Opening
-            }
-        } catch (e: EpubException) {
-            app.shelf.forget(id)
-            app.shelf.refresh()
-            throw e
+        val book = app.shelf.open(id) {
+            if (state.value !is Screen.Reading) state.value = Screen.Opening
         }
         if (id !in app.library) app.library.describe(id, app.shelf.describe(book))
         app.library.opened(id)
         app.shelf.refresh()
-        resumeAt = app.library.position(id)
         app.shortcuts.reportUsed(id)
-        return Screen.Reading(book)
+        return Screen.Reading(book, app.library.position(id))
     }
 
     /**
      * Runs [work], which opens a book. When the book can't be opened, the reader hears why, under
      * the [name] they know it by, over the book they were [reading] or else over the library.
      */
-    private inline fun attempt(name: String, reading: Screen.Reading?, work: () -> Screen): Screen {
+    private inline fun attempt(name: String, reading: Screen.Reading?, id: String? = null, work: () -> Screen): Screen {
         val problem = try {
             return work()
         } catch (e: EpubException) {
@@ -186,7 +164,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         } catch (_: SecurityException) {
             Problem.UNREADABLE
         }
-        return cantOpen(name, problem, reading)
+        return cantOpen(name, if (id != null && id in app.library) Problem.STORED else problem, reading)
     }
 
     private fun cantOpen(name: String, problem: Problem, reading: Screen.Reading?): Screen {
@@ -209,6 +187,8 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     private fun show(next: Screen) {
         val previous = (state.value as? Screen.Reading)?.book
         val book = (next as? Screen.Reading)?.book
+        // Publish the new place on the main thread so a final save from the old book can't replace it.
+        if (next is Screen.Reading && previous !== book) resumeAt = next.initialPlace
         if (previous?.id != book?.id) closeHighlights()
         state.value = next
         if (previous != null && previous !== book) previous.close()

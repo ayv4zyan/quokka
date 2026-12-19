@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.database.sqlite.transaction
 import app.quokka.engine.epub.EpubException
+import app.quokka.engine.position.Locator
 import app.quokka.engine.position.Locators
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +46,7 @@ class Shelf(
     private val resolver: ContentResolver,
     private val disk: CoroutineScope,
 ) {
+    private val names = Dispatchers.IO.limitedParallelism(1)
     private val converter = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val mutable = MutableStateFlow(ShelfState())
     val state: StateFlow<ShelfState> = mutable
@@ -64,7 +66,6 @@ class Shelf(
         val shelved = library.ids()
         // A book whose copy was stored but which never made it into the library.
         for (id in books.ids()) if (id !in shelved) books.remove(id)
-        for (id in shelved) if (!books.exists(id)) forget(id)
         refresh()
         // Books stored before the library described them get their cover, author and length once.
         val undescribed = library.undescribed()
@@ -73,21 +74,28 @@ class Shelf(
 
     /** Adds the EPUBs at [uris], which the reader picked. Each shows at once, and becomes its cover once converted. */
     fun add(uris: List<Uri>) {
-        val adding = uris.map { Adding(keys.incrementAndGet(), fileName(resolver, it).substringBeforeLast('.')) }
+        val adding = uris.map { Adding(keys.incrementAndGet(), "") }
         // The newest first, the way the books will stand once added.
         mutable.update { it.copy(adding = adding.asReversed() + it.adding) }
-        for ((uri, item) in uris.zip(adding)) converter.launch { add(uri, item) }
+        // Look up each name once, ahead of conversion so a long book doesn't hide the names behind it.
+        converter.launch(names) {
+            uris.forEachIndexed { index, uri ->
+                val name = fileName(resolver, uri)
+                val item = adding[index].copy(name = name.substringBeforeLast('.'))
+                mutable.update { state -> state.copy(adding = state.adding.map { if (it.key == item.key) item else it }) }
+                converter.launch { add(uri, item, name) }
+            }
+        }
     }
 
-    private fun add(uri: Uri, item: Adding) {
-        val name = fileName(resolver, uri)
+    private fun add(uri: Uri, item: Adding, name: String) {
         val problem = try {
-            if (!isEpub(resolver, uri, null)) {
+            if (!isEpub(resolver, uri, null, name)) {
                 Problem.NOT_EPUB
             } else {
                 val id = (resolver.openInputStream(uri) ?: throw IOException("No content at $uri")).use(books::add)
                 // A book already in the library only comes to the top.
-                if (!library.touch(id)) books.open(id).use { library.describe(id, describe(it)) }
+                if (!library.touch(id)) open(id).use { library.describe(id, describe(it)) }
                 null
             }
         } catch (e: EpubException) {
@@ -104,6 +112,14 @@ class Shelf(
                 cantOpen = if (problem == null) state.cantOpen else state.cantOpen + CantOpen(name, problem),
             )
         }
+    }
+
+    /** Only a rejected new import is disposable. An engine update can fail on a book already owned. */
+    fun open(id: String, converting: () -> Unit = {}): OpenBook = try {
+        books.open(id, converting)
+    } catch (e: EpubException) {
+        if (id !in library) books.remove(id)
+        throw e
     }
 
     /** What the library shows about the open [book]. Makes its cover thumbnail. */
@@ -127,8 +143,7 @@ class Shelf(
                 }
             }
         } catch (_: EpubException) {
-            // The newer engine can't read it: its files are gone, so it leaves the library.
-            forget(id)
+            // Keep the book and annotations. A later conversion can try again.
         } catch (_: IOException) {
             // Left as it is; the next start tries again.
         }
@@ -160,6 +175,17 @@ class Shelf(
     /** The reader has read why their files can't be opened. */
     fun dismissCantOpen() = mutable.update { it.copy(cantOpen = emptyList()) }
 
+    /** A settled reading line changes one tile. Avoid rereading the library on every scroll. */
+    fun savePosition(book: OpenBook, locator: Locator, finished: Boolean) {
+        disk.launch {
+            val wordsRead = if (finished) book.words.total else book.words.before(Locators.resolve(book.book, locator))
+            library.savePosition(book.id, locator, wordsRead, finished)
+            mutable.update { state ->
+                state.copy(books = state.books?.map { if (it.id == book.id) it.copy(wordsRead = wordsRead, finished = finished) else it })
+            }
+        }
+    }
+
     /** Reads the books again after the database changed, applying [change] in the same step. */
     fun refresh(change: (ShelfState) -> ShelfState = { it }) {
         mutable.update { change(it.copy(books = library.shelf())) }
@@ -169,8 +195,8 @@ class Shelf(
         private const val EPUB_TYPE = "application/epub+zip"
 
         /** Whether [uri] holds an EPUB, by its type, [declaredType] when the sender gave one, or else by its name. */
-        fun isEpub(resolver: ContentResolver, uri: Uri, declaredType: String?): Boolean =
-            (declaredType ?: resolver.getType(uri)) == EPUB_TYPE || fileName(resolver, uri).endsWith(".epub", ignoreCase = true)
+        fun isEpub(resolver: ContentResolver, uri: Uri, declaredType: String?, name: String): Boolean =
+            name.endsWith(".epub", ignoreCase = true) || (declaredType ?: resolver.getType(uri)) == EPUB_TYPE
 
         /** The name the reader knows the file at [uri] by. */
         fun fileName(resolver: ContentResolver, uri: Uri): String = try {

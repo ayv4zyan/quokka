@@ -25,7 +25,7 @@ import app.quokka.style.QuokkaSheet
 
 /**
  * Why the files the reader opened or added can't be read: the puzzled quokka, each file's name,
- * and the kind explanation for it. The files never stay in the library.
+ * and the kind explanation for it.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable

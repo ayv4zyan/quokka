@@ -109,8 +109,8 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         /** What the screen shows changed: a scroll, a jump or a new layout. */
         fun onMoved()
 
-        /** The end of the book came on screen: the reader finished it. Called once per book opened. */
-        fun onFinished()
+        /** The reading line settled, or the reader is leaving before it settles. */
+        fun onSavePlace(locator: Locator, atEnd: Boolean)
 
         /** The reader tapped the button back to the library that ends the book. */
         fun onLibrary()
@@ -137,8 +137,8 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     private class Session(val stream: ReadingStream, val pictures: Pictures, val cache: LayoutCache, var finish: FinishCard) {
         val viewport = Viewport(stream, BlockSource { cache.get(it) })
 
-        /** Whether the end of the book has been on screen since it was opened. */
-        var finished = false
+        var saved: Locator? = null
+        var savedAtEnd = false
     }
 
     private var session: Session? = null
@@ -347,6 +347,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
 
     /** Stops reading: background work ends and pictures are released. The archive belongs to the caller. */
     fun close() {
+        savePlace()
         stopFling()
         mark.clear()
         markOnLayout = false
@@ -357,6 +358,21 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
             it.pictures.close()
         }
         session = null
+    }
+
+    private val saveWhenStill = Runnable { savePlace() }
+
+    /** Save immediately on pause and close. A repeated layout or pause at the same line costs no write. */
+    fun savePlace() {
+        removeCallbacks(saveWhenStill)
+        val session = session ?: return
+        if (session.cache.factory == null) return
+        val here = currentLocator() ?: return
+        val atEnd = endShown
+        if (session.saved == here && session.savedAtEnd == atEnd) return
+        listener?.onSavePlace(here, atEnd)
+        session.saved = here
+        session.savedAtEnd = atEnd
     }
 
     /** The first line the reader can see in full, below the status bar. */
@@ -727,10 +743,9 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         selection.moved()
         access.moved()
         listener?.onMoved()
-        if (!session.finished && endShown) {
-            session.finished = true
-            listener?.onFinished()
-        }
+        // A fling, scrub or series of jumps only needs the final line. Resolve it off the frame path.
+        removeCallbacks(saveWhenStill)
+        postDelayed(saveWhenStill, SAVE_DELAY_MS)
     }
 
     private fun fling(velocity: Int) {
@@ -985,6 +1000,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         const val DEFAULT_TEXT_SIZE = 18f
         const val MIN_TEXT_SIZE = 12f
         const val MAX_TEXT_SIZE = 40f
+        private const val SAVE_DELAY_MS = 400L
         private const val FLING_RANGE = Int.MAX_VALUE / 2
 
         /** The status-bar fade is solid this far down the bar, behind the clock and icons, then fades into the page. */

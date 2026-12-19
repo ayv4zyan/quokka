@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.quokka.QuokkaApp
 import app.quokka.R
 import app.quokka.engine.position.Excerpt
+import app.quokka.engine.position.Locator
 import app.quokka.engine.position.Position
 import app.quokka.engine.text.TextStats
 import app.quokka.library.OpenBook
@@ -302,7 +303,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
         var away = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> view?.let { shown -> shown.currentLocator()?.let { viewModel.save(book, it, shown.endShown) } }
+                Lifecycle.Event.ON_PAUSE -> view?.savePlace()
                 Lifecycle.Event.ON_STOP -> away = true
                 Lifecycle.Event.ON_START -> if (away) {
                     away = false
@@ -375,7 +376,7 @@ private fun ReaderSurface(
 
                     override fun onMoved() = chrome.moved()
 
-                    override fun onFinished() = viewModel.finished(book)
+                    override fun onSavePlace(locator: Locator, atEnd: Boolean) = viewModel.save(book, locator, atEnd)
 
                     override fun onLibrary() = onLibrary()
                 }
@@ -387,7 +388,6 @@ private fun ReaderSurface(
         // A new face or theme sets the page again in place, under the reader's line.
         update = { it.restyle(fonts, colors) },
         onRelease = { released ->
-            released.currentLocator()?.let { viewModel.save(book, it, released.endShown) }
             released.close()
             chrome.reader = null
         },
