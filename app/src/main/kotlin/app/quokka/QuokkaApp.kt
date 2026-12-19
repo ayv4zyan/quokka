@@ -35,7 +35,11 @@ class QuokkaApp : Application() {
     val books by lazy { Books(File(filesDir, "books")) }
     val library by lazy { Library(this) }
     val highlights by lazy { Highlights(library) }
-    val shelf by lazy { Shelf(books, library, highlights, contentResolver, diskScope) }
+    val shelf by lazy {
+        // The adaptive estimator is under reader validation. Releases retain the fixed estimate.
+        val paceFolder = if (BuildConfig.DEBUG) File(noBackupFilesDir, "pace") else null
+        Shelf(books, library, highlights, contentResolver, diskScope, paceFolder)
+    }
     val shortcuts by lazy { BookShortcuts(this, ::shelf) }
 
     /** The offline English dictionary, read in place from its uncompressed asset. Any thread may use it. */

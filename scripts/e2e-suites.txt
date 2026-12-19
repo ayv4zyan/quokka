@@ -5,6 +5,7 @@ BookShortcutsDeviceTest library
 LicenseFilesTest library
 ReaderTest reader-chrome
 ChromeTest reader-chrome
+ReadingTimeTest reader-chrome
 NoteTest notes-pictures
 PictureTest notes-pictures
 JustifiedTest search-selection-access-polish

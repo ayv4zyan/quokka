@@ -21,6 +21,8 @@ import app.quokka.library.TAG_CANT_OPEN
 import app.quokka.reader.ReaderView
 import app.quokka.reader.ReaderViewModel
 import app.quokka.reader.Screen
+import app.quokka.reader.viewport.ReadingPlace
+import app.quokka.reader.viewport.ReadingState
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -37,7 +39,7 @@ class ReaderTest {
     fun openingARestoredFileResumesItsSavedLine() {
         val file = File.createTempFile("restored", ".epub", app.cacheDir)
         file.writeBytes(Books.epub("Restored", withCover = true))
-        val place = Locator(Position(0, 0, 4), "The ", "reader")
+        val place = ReadingState(ReadingPlace(Locator(Position(0, 0, 4), "The ", "reader")))
         val id = runBlocking(app.disk) {
             app.shelf.load()
             val id = file.inputStream().use(app.books::add)

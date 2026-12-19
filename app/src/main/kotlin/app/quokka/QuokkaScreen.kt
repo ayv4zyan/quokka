@@ -97,6 +97,7 @@ fun QuokkaScreen(viewModel: ReaderViewModel) {
                 LibraryScreen(
                     shelf = shelf,
                     grid = grid,
+                    visible = screen == Screen.Library,
                     onRetry = viewModel::openLast,
                     onOpen = { book ->
                         // The book will rise out of the library, so it starts all the way away, before its first frame.
@@ -143,7 +144,7 @@ fun QuokkaScreen(viewModel: ReaderViewModel) {
                                 }
                             },
                     ) {
-                        Reader(reading.book, viewModel, onLibrary = leave)
+                        Reader(reading.book, viewModel, onLibrary = leave, leaving = libraryShows)
                     }
                 }
             }

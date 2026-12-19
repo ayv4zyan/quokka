@@ -8,13 +8,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.quokka.QuokkaApp
 import app.quokka.engine.epub.EpubException
-import app.quokka.engine.position.Locator
 import app.quokka.library.CantOpen
 import app.quokka.library.EXTRA_BOOK_ID
 import app.quokka.library.OpenBook
 import app.quokka.library.Problem
 import app.quokka.library.Shelf
 import app.quokka.library.shortcutBookId
+import app.quokka.reader.viewport.ReadingState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -37,7 +37,7 @@ sealed interface Screen {
     /** Copying or converting a book; shown only when that takes a moment. */
     data object Opening : Screen
 
-    class Reading(val book: OpenBook, val initialPlace: Locator?) : Screen
+    class Reading(val book: OpenBook, val initialPlace: ReadingState?) : Screen
 }
 
 /** Opens books from the library, from other apps and from the last session, and keeps the reader's place. */
@@ -60,7 +60,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Where the open book was left; a reader view created for it starts there. */
-    var resumeAt: Locator? = null
+    var resumeAt: ReadingState? = null
         private set
 
     private var started = false
@@ -103,7 +103,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     /** Opens the book read last at the reader's place; the library when there is none, or when they finished it. */
     fun openLast() = load {
         val last = app.shelf.state.value.current
-        if (last == null) Screen.Library else attempt(last.title, null, last.id) { reading(last.id) }
+        if (last == null) Screen.Library else attempt(last.title, null, last.id) { reading(last.id, resuming = true) }
     }
 
     /** Opens book [id] from the library, at the reader's place in it. */
@@ -118,10 +118,10 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         show(Screen.Library)
     }
 
-    /** Remembers where the reader is in [book]: at [locator], with the end of the book on screen when [atEnd]. */
-    fun save(book: OpenBook, locator: Locator, atEnd: Boolean) {
-        if ((state.value as? Screen.Reading)?.book === book) resumeAt = locator
-        app.shelf.savePosition(book, locator, atEnd)
+    /** Remembers where the reader is in [book]: at [place], with the end of the book on screen when [atEnd]. */
+    fun save(book: OpenBook, place: ReadingState, atEnd: Boolean) {
+        if ((state.value as? Screen.Reading)?.book === book) resumeAt = place
+        app.shelf.savePosition(book, place, atEnd)
     }
 
     private fun open(uri: Uri, declaredType: String?) = load {
@@ -144,7 +144,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Opens book [id] at its saved place, adding it to the library if it is new. Runs on the disk dispatcher. */
-    private suspend fun Pending.reading(id: String): Screen.Reading {
+    private suspend fun Pending.reading(id: String, resuming: Boolean = false): Screen.Reading {
         val context = currentCoroutineContext()
         context.ensureActive()
         val book = app.shelf.open(id) {
@@ -160,7 +160,11 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
             context.ensureActive()
             app.library.describe(id, facts)
         }
-        return Screen.Reading(book, app.library.position(id))
+        // An explicit book choice always brings up the controls. Automatic resume restores the screen as it was.
+        val saved = app.library.position(id)
+        app.shelf.paces?.restore(id)
+        val initial = if (resuming || saved == null) saved else ReadingState(saved.place.copy(controlsHidden = false, fromSearch = false))
+        return Screen.Reading(book, initial)
     }
 
     /**

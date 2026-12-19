@@ -78,7 +78,9 @@ class HighlightTest {
 
         // The highlights sheet lists it under its chapter, and a tap on it goes there.
         onMain { view.jumpTo(Position(start.chapter, 0)) }
-        settled(view)
+        Device.readOn(137)
+        val origin = settled(view)
+        val top = onMain { view.lineTopOf(origin.position) }
         Device.viewModel().openHighlights()
         val item = ui.wait(Until.findObject(By.textContains(stored.text.take(24))), 5_000)
         assertNotNull("The highlight isn't listed", item)
@@ -104,5 +106,9 @@ class HighlightTest {
         Device.waitFor(what = "the highlight to be removed") { app.highlights.inBook(bookId).takeIf { it.isEmpty() } }
         assertTrue("Still highlighted on screen", share(view, start, Color.WHITE) > 0.95f)
         screenshot("highlight-removed")
+        ui.pressBack()
+        assertEquals(origin, settled(view))
+        assertEquals(top, onMain { view.lineTopOf(origin.position) })
+        assertEquals(origin.position, onMain { view.markedLine })
     }
 }

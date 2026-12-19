@@ -64,6 +64,7 @@ class NoteTest {
         Noting.tap(view, four)
         note = Noting.sheet().second
         val here = settled(view)
+        val top = onMain { view.lineTopOf(here.position) }
         val link = Noting.text().indexOf("p. 76")
         assertTrue(link >= 0)
         val target = Noting.centerOf(note, 0, link + 2)
@@ -74,6 +75,8 @@ class NoteTest {
         screenshot("note-link-followed")
         ui.pressBack()
         assertEquals(here, settled(view))
+        assertEquals(top, onMain { view.lineTopOf(here.position) })
+        assertEquals(here.position, onMain { view.markedLine })
     }
 
     @Test
