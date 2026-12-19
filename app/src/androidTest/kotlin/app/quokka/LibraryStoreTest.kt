@@ -14,6 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.quokka.engine.position.Locator
 import app.quokka.engine.position.Position
 import app.quokka.library.BookFacts
+import app.quokka.library.Books as StoredBooks
 import app.quokka.library.Highlight
 import app.quokka.library.Highlights
 import app.quokka.library.Library
@@ -26,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.xmlpull.v1.XmlPullParser
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -35,6 +37,10 @@ import java.util.concurrent.TimeUnit
 class LibraryStoreTest {
     private val context: Context get() = Device.instrumentation.targetContext
     private lateinit var library: Library
+    private val directory get() = File(context.cacheDir, "library-store-test")
+    private val books get() = StoredBooks(File(directory, "books"))
+
+    private fun shelf() = Shelf(books, library, Highlights(library), context.contentResolver, QuokkaApp.of(context).diskScope)
 
     @Before
     fun start() {
@@ -46,6 +52,96 @@ class LibraryStoreTest {
     fun end() {
         library.close()
         context.deleteDatabase(NAME)
+        directory.deleteRecursively()
+        File(context.noBackupFilesDir, "$NAME.rebuild").delete()
+        context.noBackupFilesDir.listFiles().orEmpty().filter { it.name.startsWith("$NAME.corrupt-") }.forEach { it.deleteRecursively() }
+    }
+
+    @Test
+    fun onlyDeviceTransferIncludesBookFiles() {
+        val rules = mutableMapOf<String, MutableSet<Pair<String, String>>>()
+        context.resources.getXml(R.xml.data_extraction_rules).use { xml ->
+            var transport = ""
+            while (xml.next() != XmlPullParser.END_DOCUMENT) {
+                if (xml.eventType != XmlPullParser.START_TAG) continue
+                when (xml.depth) {
+                    2 -> transport = xml.name
+                    3 -> {
+                        assertEquals("include", xml.name)
+                        rules.getOrPut(transport) { mutableSetOf() }.add(
+                            xml.getAttributeValue(null, "domain") to xml.getAttributeValue(null, "path"),
+                        )
+                    }
+                }
+            }
+        }
+        val reading = setOf("database" to ".", "sharedpref" to "reader.xml")
+        assertEquals(reading, rules["cloud-backup"])
+        assertEquals(reading + ("file" to "books"), rules["device-transfer"])
+    }
+
+    @Test
+    fun aCorruptDatabaseIsQuarantinedAndItsBooksStillOpen() {
+        shelf().load()
+        val bytes = Books.epub("Recovered", withCover = true)
+        val id = books.add(bytes.inputStream())
+        library.describe(id, facts("Before"))
+        library.close()
+        val damage = ByteArray(8192) { 42 }
+        context.getDatabasePath(NAME).writeBytes(damage)
+
+        library = Library(context, NAME)
+        val recovered = shelf()
+        recovered.load()
+        val stored = recovered.state.value.books!!.single()
+        assertEquals(id, stored.id)
+        assertEquals("Recovered", stored.title)
+        assertTrue(stored.cover!!.isFile)
+        assertTrue(books.epub(id).readBytes().contentEquals(bytes))
+        recovered.open(id).use { assertEquals("Recovered", it.book.metadata.title) }
+        val quarantine = context.noBackupFilesDir.listFiles()!!.single { it.name.startsWith("$NAME.corrupt-") }
+        assertTrue(File(quarantine, NAME).readBytes().contentEquals(damage))
+        assertFalse(library.needsRebuild)
+    }
+
+    @Test
+    fun recoveryResumesAfterDatabaseCreationAndKeepsAnUnreadableOriginal() {
+        val id = books.add(Books.epub("Found", withCover = false).inputStream())
+        val unreadable = books.add("unreadable".byteInputStream())
+        library.writableDatabase
+        library.close()
+        library = Library(context, NAME)
+        repeat(2) {
+            val recovered = shelf()
+            recovered.load()
+            assertEquals(id, recovered.state.value.books!!.single().id)
+            assertEquals("unreadable", books.epub(unreadable).readText())
+        }
+    }
+
+    @Test
+    fun aDatabaseOnlyRestoreHidesMissingBooksUntilReimportAndKeepsAnnotations() {
+        val original = Books.epub("Restored", withCover = true)
+        val id = books.add(original.inputStream())
+        library.describe(id, facts("Before"))
+        library.opened(id)
+        val place = Locator(Position(0, 0, 3), "The", " reader")
+        library.savePosition(id, place, 1, finished = false)
+        Highlights(library).add(id, highlight("mine"), emptyList())
+        books.remove(id)
+        val shelf = shelf()
+        shelf.load()
+        assertTrue(shelf.state.value.books!!.isEmpty())
+        assertNull(shelf.state.value.current)
+        val file = File(directory, "original.epub").apply { writeBytes(original) }
+        shelf.add(listOf(Uri.fromFile(file)))
+        val done = Device.waitFor { shelf.state.value.takeIf { it.adding.isEmpty() } }
+        val restored = done.books!!.single()
+        assertEquals(id, restored.id)
+        assertEquals("Restored", restored.title)
+        assertTrue(restored.cover!!.isFile)
+        assertEquals(place, library.position(id))
+        assertEquals(listOf(highlight("mine")), Highlights(library).inBook(id))
     }
 
     @Test

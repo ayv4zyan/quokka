@@ -1,6 +1,7 @@
 package app.quokka
 
 import androidx.activity.BackEventCompat
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -75,6 +76,7 @@ fun QuokkaScreen(viewModel: ReaderViewModel) {
 
         // Composed before the reader's own back handlers, so they come first: back undoes a jump
         // and hides the chrome before it leaves the book.
+        BackHandler(enabled = screen == Screen.Opening, onBack = viewModel::close)
         PredictiveBackHandler(enabled = reading != null) { gesture ->
             try {
                 gesture.collect { event ->
@@ -95,6 +97,7 @@ fun QuokkaScreen(viewModel: ReaderViewModel) {
                 LibraryScreen(
                     shelf = shelf,
                     grid = grid,
+                    onRetry = viewModel::openLast,
                     onOpen = { book ->
                         // The book will rise out of the library, so it starts all the way away, before its first frame.
                         scope.launch(start = CoroutineStart.UNDISPATCHED) { away.snapTo(1f) }

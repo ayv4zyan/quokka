@@ -1,5 +1,9 @@
 package app.quokka
 
+import android.content.Intent
+import android.net.Uri
+import android.system.ErrnoException
+import android.system.Os
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
@@ -9,10 +13,15 @@ import app.quokka.Device.openFromAnotherApp
 import app.quokka.Device.reader
 import app.quokka.Device.screenshot
 import app.quokka.Device.settled
+import app.quokka.engine.position.Locator
 import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
+import app.quokka.library.BookFacts
 import app.quokka.library.TAG_CANT_OPEN
 import app.quokka.reader.ReaderView
+import app.quokka.reader.ReaderViewModel
+import app.quokka.reader.Screen
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -23,6 +32,78 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class ReaderTest {
     private val app get() = QuokkaApp.of(Device.instrumentation.targetContext)
+
+    @Test
+    fun openingARestoredFileResumesItsSavedLine() {
+        val file = File.createTempFile("restored", ".epub", app.cacheDir)
+        file.writeBytes(Books.epub("Restored", withCover = true))
+        val place = Locator(Position(0, 0, 4), "The ", "reader")
+        val id = runBlocking(app.disk) {
+            app.shelf.load()
+            val id = file.inputStream().use(app.books::add)
+            app.library.describe(id, BookFacts("Before", null, null, null, 1))
+            app.library.savePosition(id, place, 1, finished = false)
+            app.books.remove(id)
+            app.shelf.refresh()
+            id
+        }
+        val model = onMain { ReaderViewModel(app) }
+        try {
+            onMain { model.start(Intent(Intent.ACTION_VIEW, Uri.fromFile(file))) }
+            val reading = Device.waitFor { model.screen.value as? Screen.Reading }
+            assertEquals(place, reading.initialPlace)
+            assertEquals(id, reading.book.id)
+            val book = Device.waitFor { app.shelf.state.value.current?.takeIf { it.id == id } }
+            assertEquals("Restored", book.title)
+            assertTrue(book.cover!!.isFile)
+        } finally {
+            onMain { model.close() }
+            runBlocking(app.disk) {
+                app.shelf.forget(id)
+                app.books.remove(id)
+                app.shelf.refresh()
+            }
+            file.delete()
+        }
+    }
+
+    @Test
+    fun cancellingBetweenDiskAndDisplayClosesTheArchiveWithoutMarkingItOpened() {
+        val id = runBlocking(app.disk) {
+            app.shelf.load()
+            val id = app.books.add(Books.epub("Cancelled", withCover = false).inputStream())
+            app.books.open(id).use { app.library.describe(id, app.shelf.describe(it)) }
+            app.shelf.refresh()
+            id
+        }
+        val path = app.books.epub(id).canonicalPath
+        fun archiveOpen() = File("/proc/self/fd").listFiles()!!.any {
+            try {
+                Os.readlink(it.path) == path
+            } catch (_: ErrnoException) {
+                false // A descriptor closed while listing.
+            }
+        }
+        val model = onMain { ReaderViewModel(app) }
+        try {
+            onMain {
+                model.open(id, "Cancelled")
+                // Queue behind the open on the serial dispatcher, keeping its return to main pending.
+                runBlocking(app.disk) { assertTrue(archiveOpen()) }
+                model.close()
+            }
+            Device.instrumentation.waitForIdleSync()
+            assertEquals(Screen.Library, model.screen.value)
+            assertTrue(!archiveOpen())
+            assertEquals(null, app.library.shelf().single { it.id == id }.openedAt)
+        } finally {
+            runBlocking(app.disk) {
+                app.shelf.forget(id)
+                app.books.remove(id)
+                app.shelf.refresh()
+            }
+        }
+    }
 
     @Test
     fun opensAnEpubFromAnotherAppAndShowsItsText() {

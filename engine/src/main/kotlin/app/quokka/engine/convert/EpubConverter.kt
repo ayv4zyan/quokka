@@ -31,6 +31,8 @@ import app.quokka.engine.model.TocEntry
 import app.quokka.engine.text.TextStats
 import org.jsoup.nodes.Document
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.CancellationException
 
 /** Converts an EPUB file into a [Book]. This runs once, when a book is added to the library. */
 object EpubConverter {
@@ -40,10 +42,22 @@ object EpubConverter {
      */
     const val FORMAT_VERSION = 7
 
-    @Throws(EpubException::class)
-    fun convert(file: File): Book = EpubArchive(file).use { convert(it) }
+    private const val MAX_CONVERSION_BYTES = 64L * 1024 * 1024
 
-    internal fun convert(archive: EpubArchive): Book {
+    @Throws(EpubException::class)
+    fun convert(file: File): Book = try {
+        EpubArchive(file, MAX_CONVERSION_BYTES).use { convert(it) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: IOException) {
+        throw EpubException.NotAnEpub("Can't read the EPUB", e)
+    } catch (e: RuntimeException) {
+        throw EpubException.NotAnEpub("Invalid EPUB content", e)
+    } catch (e: StackOverflowError) {
+        throw EpubException.NotAnEpub("EPUB content nested too deeply", e)
+    }
+
+    private fun convert(archive: EpubArchive): Book {
         Drm.detect(archive)?.let { throw EpubException.DrmProtected(it) }
         val pkg = PackageDocument.read(archive)
         if (pkg.fixedLayout) throw EpubException.FixedLayout()

@@ -7,6 +7,8 @@
     <string name="continue_reading">Continue reading</string>
     <string name="all_books">All books</string>
     <string name="add_books">Add books</string>
+    <string name="library_unavailable">Quokka couldn’t read your library. Check that your phone has space available and try again.</string>
+    <string name="try_again">Try again</string>
     <string name="empty_library">Add an EPUB from your phone, or open one from any app, and it’ll wait for you here.</string>
     <string name="adding_book">Adding…</string>
     <string name="finished">Finished</string>

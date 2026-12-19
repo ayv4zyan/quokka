@@ -202,6 +202,11 @@ class AccessTest {
     private fun show(view: ReaderView, stream: ReadingStream, index: Int) {
         Device.restoreAt(view, stream.position(index))
         settled(view)
+        // The text can be at rest while the reader is still rising from the library.
+        // Accessibility bounds are screen coordinates and include that translation.
+        waitFor(what = "the reader to finish entering") {
+            onMain { IntArray(2).also(view::getLocationOnScreen).takeIf { it[0] == 0 && it[1] == 0 } }
+        }
         automation.clearCache()
     }
 
