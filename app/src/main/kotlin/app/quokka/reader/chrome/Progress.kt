@@ -5,7 +5,6 @@ import app.quokka.engine.position.Contents.Section
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
 import app.quokka.engine.position.WordIndex
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Where the screen is in the book, measured in words, which don't depend on layout. */
@@ -57,8 +56,7 @@ class Progress(private val stream: ReadingStream, private val words: WordIndex, 
  * Which of [marks], from [Progress.marks], the track draws: those at least [gap] from the drawn
  * marks around them, so a long book's hundreds of chapters never run together. The marks of
  * sections that begin parts, where [parts] is true, go first, so every part shows that has room;
- * a chapter's mark shows where there is room between them. The handle snaps to every mark, drawn
- * or not.
+ * a chapter's mark shows where there is room between them. Even hidden chapters can be selected.
  */
 fun drawn(marks: FloatArray, parts: BooleanArray, gap: Float): BooleanArray {
     val drawn = BooleanArray(marks.size)
@@ -85,29 +83,6 @@ fun drawn(marks: FloatArray, parts: BooleanArray, gap: Float): BooleanArray {
         }
     }
     return drawn
-}
-
-/**
- * The section whose mark in [marks], from [Progress.marks], is nearest the handle at [handle] and
- * no farther from it than [within], or null when none is. Of sections marked at one place, the
- * first, since its start comes first in the book.
- */
-fun snap(marks: FloatArray, handle: Float, within: Float): Int? {
-    // The first mark at or after the handle; the nearest is it or the one before it.
-    var low = 0
-    var high = marks.size
-    while (low < high) {
-        val mid = (low + high) ushr 1
-        if (marks[mid] < handle) low = mid + 1 else high = mid
-    }
-    var nearest = when {
-        low == marks.size -> low - 1
-        low > 0 && handle - marks[low - 1] <= marks[low] - handle -> low - 1
-        else -> low
-    }
-    if (nearest < 0 || abs(marks[nearest] - handle) > within) return null
-    while (nearest > 0 && marks[nearest - 1] == marks[nearest]) nearest--
-    return nearest
 }
 
 data class Place(

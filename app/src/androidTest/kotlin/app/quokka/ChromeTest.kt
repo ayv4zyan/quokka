@@ -1,5 +1,6 @@
 package app.quokka
 
+import android.content.Context
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -17,6 +18,8 @@ import app.quokka.engine.position.Contents
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
 import app.quokka.reader.ReaderView
+import app.quokka.reader.chrome.PICKER_DISCOVERED
+import app.quokka.reader.chrome.PICKER_PREVIEWED
 import app.quokka.reader.chrome.TAG_BAR
 import app.quokka.reader.chrome.TAG_BUBBLE
 import app.quokka.reader.chrome.TAG_LIBRARY
@@ -167,42 +170,267 @@ class ChromeTest {
     }
 
     @Test
-    fun aSlowScrubberDragThatEndsNearAChapterMarkLandsOnThatChaptersFirstLine() {
-        val view = openAt(Position(3, 0))
+    fun pullingIntoTheBubbleStepsFromTheNamedChapterAndBackReturnsOnce() {
+        val view = openAt(Position(13, 3))
         val start = settled(view)
         val stream = ReadingStream(view.book!!)
         val contents = Contents(stream)
-        fun sectionOnScreen() = onMain { view.shown() }?.first?.let { contents.sectionAt(stream.indexAtOrAfter(it)) }
-        val section = checkNotNull(sectionOnScreen())
+        val section = contents.sectionAt(stream.indexAtOrAfter(start.position))
+        val current = contents.sections[section]
         val next = contents.sections[section + 1]
-        val handle = ui.findObject(By.res(TAG_SCRUBBER)).visibleCenter
+        val handle = Device.steadyNode(By.res(TAG_SCRUBBER)).visibleCenter
         val dp = Device.instrumentation.targetContext.resources.displayMetrics.density
-        val x = handle.x.toFloat()
+        // Start directly on the visible handle, inside Android's Back gesture area.
+        val x = ui.displayWidth - 8 * dp
         var y = handle.y.toFloat()
-
-        // A dp at a time, as a reader looking for a chapter drags, until the text gets there.
-        val downTime = SystemClock.uptimeMillis()
-        Device.touch(downTime, MotionEvent.ACTION_DOWN, x, y)
+        val down = SystemClock.uptimeMillis()
+        Device.touch(down, MotionEvent.ACTION_DOWN, x, y)
+        val bubble = Device.steadyNode(By.res(TAG_BUBBLE))
+        val inside = bubble.visibleBounds.right - 12 * dp
         try {
-            while ((sectionOnScreen() ?: section) <= section) {
-                assertTrue("The text never reached ${next.title}", y < ui.displayHeight * 0.9f)
-                y += dp
-                Device.touch(downTime, MotionEvent.ACTION_MOVE, x, y)
-                Device.pace(32)
-            }
-            // The finger stopped short of the chapter's mark, and the handle went ahead to sit on it.
-            val center = ui.findObject(By.res(TAG_SCRUBBER)).visibleCenter.y
-            assertTrue("The handle at row $center didn't snap ahead of the finger at row $y", center - y > 2 * dp)
+            assertEquals(current.title, bubble.text)
+            Device.touch(down, MotionEvent.ACTION_MOVE, inside, y)
+            assertEquals(start, settled(view))
+            val picker = Device.steadyNode(By.res(TAG_BUBBLE)).visibleBounds
+            assertTrue("Short chapter titles occupied the whole screen", picker.width() < 220 * dp)
+            y += 28 * dp
+            Device.touch(down, MotionEvent.ACTION_MOVE, inside, y)
+            assertEquals(stream.position(next.start), settled(view).position)
+            assertEquals(next.title, Device.steadyNode(By.res(TAG_BUBBLE)).text)
             screenshot("scrub-marks")
         } finally {
-            Device.touch(downTime, MotionEvent.ACTION_UP, x, y)
+            Device.touch(down, MotionEvent.ACTION_UP, inside, y)
         }
-
-        // The chapter's first line is the reader's line, and back returns to where the drag started.
         assertEquals(stream.position(next.start), settled(view).position)
         assertEquals(next.title, ui.findObject(By.res(TAG_TITLE)).text)
         ui.pressBack()
         assertEquals(start.position, settled(view).position)
+        assertTrue(ui.wait(Until.gone(By.res(TAG_BUBBLE)), 5_000))
+    }
+
+    @Test
+    fun slidingBackOutOfTheBubbleRestoresTheFreePositionEvenNearAMark() {
+        val view = openAt(Position(13, 0))
+        val start = settled(view)
+        val handle = Device.steadyNode(By.res(TAG_SCRUBBER)).visibleCenter
+        val dp = Device.instrumentation.targetContext.resources.displayMetrics.density
+        val down = SystemClock.uptimeMillis()
+        val x = handle.x.toFloat()
+        val y = handle.y + 4 * dp
+        Device.touch(down, MotionEvent.ACTION_DOWN, x, handle.y.toFloat())
+        try {
+            Device.steadyNode(By.res(TAG_BUBBLE))
+            Device.touch(down, MotionEvent.ACTION_MOVE, x, y)
+            val free = settled(view).position
+            assertTrue("Free dragging stuck at the chapter start", free != start.position)
+            assertEquals(start.position.chapter, free.chapter)
+            val bubble = Device.steadyNode(By.res(TAG_BUBBLE))
+            Device.touch(down, MotionEvent.ACTION_MOVE, bubble.visibleCenter.x.toFloat(), y)
+            assertEquals(free, settled(view).position)
+            Device.touch(down, MotionEvent.ACTION_MOVE, x, y)
+            assertEquals(free, settled(view).position)
+        } finally {
+            Device.touch(down, MotionEvent.ACTION_UP, x, y)
+        }
+        assertTrue(settled(view).position != start.position)
+        ui.pressBack()
+        assertEquals(start.position, settled(view).position)
+    }
+
+    @Test
+    fun steppingAndSlidingOutIgnoresDriftThenScrollsFromTheHeading() {
+        val view = openAt(Position(13, 3))
+        val start = settled(view)
+        val stream = ReadingStream(view.book!!)
+        val contents = Contents(stream)
+        val index = contents.sectionAt(stream.indexAtOrAfter(start.position))
+        val next = stream.position(contents.sections[index + 1].start)
+        val dp = Device.instrumentation.targetContext.resources.displayMetrics.density
+        val handle = Device.steadyNode(By.res(TAG_SCRUBBER)).visibleCenter
+        val x = handle.x.toFloat()
+        var y = handle.y.toFloat()
+        val down = SystemClock.uptimeMillis()
+        Device.touch(down, MotionEvent.ACTION_DOWN, x, y)
+        try {
+            val bubble = Device.steadyNode(By.res(TAG_BUBBLE)).visibleBounds
+            val inside = bubble.centerX().toFloat()
+            Device.touch(down, MotionEvent.ACTION_MOVE, inside, y)
+            Device.steadyNode(By.res(TAG_BUBBLE)) { it.height() > bubble.height() }
+            assertEquals(start, settled(view))
+            for (step in 1..7) {
+                y += 4 * dp
+                Device.touch(down, MotionEvent.ACTION_MOVE, inside, y)
+                Device.pace(16)
+            }
+            assertEquals(next, settled(view).position)
+            val heading = Device.steadyNode(By.res(TAG_SCRUBBER)).visibleCenter.y
+            for (step in 1..8) {
+                Device.touch(down, MotionEvent.ACTION_MOVE, inside + (x - inside) * step / 8, y)
+                Device.pace(16)
+            }
+            assertEquals(next, settled(view).position)
+            assertEquals(heading, Device.steadyNode(By.res(TAG_SCRUBBER)).visibleCenter.y)
+            y += 3 * dp
+            Device.touch(down, MotionEvent.ACTION_MOVE, x, y)
+            assertEquals(next, settled(view).position)
+            y += 8 * dp
+            Device.touch(down, MotionEvent.ACTION_MOVE, x, y)
+            val after = settled(view).position
+            assertTrue(after != next)
+            assertEquals(next.chapter, after.chapter)
+        } finally {
+            Device.touch(down, MotionEvent.ACTION_UP, x, y)
+        }
+        ui.pressBack()
+        assertEquals(start, settled(view))
+    }
+
+    @Test
+    fun holdingAtEitherEdgeStepsUntilTheThumbLeavesOrLifts() {
+        openFromAnotherApp(Books.WAR_AND_PEACE)
+        val view = reader(Books.WAR_AND_PEACE_TITLE)
+        val stream = ReadingStream(view.book!!)
+        val contents = Contents(stream)
+        Device.restoreAt(view, stream.position(contents.sections[contents.sections.size / 2].start))
+        val start = settled(view)
+        if (!ui.hasObject(By.res(TAG_BAR))) Device.tap(ui.displayWidth / 2, ui.displayHeight / 2)
+        val dp = Device.instrumentation.targetContext.resources.displayMetrics.density
+        fun selected() = onMain { view.currentLocator()?.position }?.let { contents.sectionAt(stream.indexAtOrAfter(it)) }
+        for (direction in listOf(-1, 1)) {
+            val handle = Device.steadyNode(By.res(TAG_SCRUBBER)).visibleCenter
+            val x = handle.x - 55 * dp
+            val edge = if (direction < 0) statusBarHeight() + 16 * dp else ui.displayHeight - 90 * dp
+            var y = handle.y.toFloat()
+            val down = SystemClock.uptimeMillis()
+            Device.touch(down, MotionEvent.ACTION_DOWN, handle.x.toFloat(), y)
+            try {
+                val compact = Device.steadyNode(By.res(TAG_BUBBLE)).visibleBounds
+                Device.touch(down, MotionEvent.ACTION_MOVE, x, y)
+                Device.steadyNode(By.res(TAG_BUBBLE)) { it.height() > compact.height() }
+                for (step in 1..24) {
+                    y = handle.y + (edge - handle.y) * step / 24
+                    Device.touch(down, MotionEvent.ACTION_MOVE, x, y)
+                    Device.pace(20)
+                }
+                val first = contents.sectionAt(stream.indexAtOrAfter(settled(view).position))
+                Device.assertStays(180, "a brief pause should keep the selected chapter") { selected() == first }
+                val last = Device.waitFor(4_000, "two automatic chapter steps") {
+                    selected()?.takeIf { (it - first) * direction >= 2 }
+                }
+                if (direction < 0) {
+                    // A small retreat stops the repeat even while still in the hold strip.
+                    y = statusBarHeight() + 28 * dp
+                    Device.touch(down, MotionEvent.ACTION_MOVE, x, y)
+                    Device.assertStays(800, "stepping should stop on retreat") { selected() == last }
+                }
+            } finally {
+                Device.touch(down, MotionEvent.ACTION_UP, x, y)
+            }
+            val released = settled(view).position
+            Device.assertStays(800, "stepping should stop on release") { onMain { view.currentLocator()?.position } == released }
+            ui.pressBack()
+            assertEquals(start, settled(view))
+        }
+    }
+
+    @Test
+    fun releasingInsideThePickerOpensThePreviewAndRemembersDiscovery() {
+        val view = openAt(Position(13, 3))
+        val start = settled(view)
+        val stream = ReadingStream(view.book!!)
+        val contents = Contents(stream)
+        val chapter = contents.sections[contents.sectionAt(stream.indexAtOrAfter(start.position))]
+        val prefs = Device.instrumentation.targetContext.getSharedPreferences("reader", Context.MODE_PRIVATE)
+        prefs.edit().remove(PICKER_DISCOVERED).remove(PICKER_PREVIEWED).apply()
+        val handle = Device.steadyNode(By.res(TAG_SCRUBBER)).visibleCenter
+        val down = SystemClock.uptimeMillis()
+        val y = handle.y.toFloat()
+        var x = handle.x.toFloat()
+        Device.touch(down, MotionEvent.ACTION_DOWN, x, y)
+        try {
+            Device.waitFor(5_000, "the first stationary grab to preview its neighbors") {
+                prefs.getBoolean(PICKER_PREVIEWED, false).takeIf { it }
+            }
+            assertEquals(start, settled(view))
+            x = Device.steadyNode(By.res(TAG_BUBBLE)).visibleCenter.x.toFloat()
+            assertTrue(!prefs.getBoolean(PICKER_DISCOVERED, false))
+            Device.touch(down, MotionEvent.ACTION_MOVE, x, y)
+            assertEquals(start, settled(view))
+            assertTrue(prefs.getBoolean(PICKER_DISCOVERED, false))
+        } finally {
+            Device.touch(down, MotionEvent.ACTION_UP, x, y)
+        }
+        assertEquals(stream.position(chapter.start), settled(view).position)
+        ui.pressBack()
+        assertEquals(start, settled(view))
+    }
+
+    @Test
+    fun thePickerOpensClearOfTheThumbAtBothEndsAndFoldsBackIntoTheTitle() {
+        openAt(Position(13, 3))
+        val dp = Device.instrumentation.targetContext.resources.displayMetrics.density
+        val handle = Device.steadyNode(By.res(TAG_SCRUBBER)).visibleCenter
+        val x = ui.displayWidth - 8 * dp
+        val down = SystemClock.uptimeMillis()
+        var y = handle.y.toFloat()
+        Device.touch(down, MotionEvent.ACTION_DOWN, x, y)
+        try {
+            Device.steadyNode(By.res(TAG_BUBBLE))
+            for (nearTop in listOf(true, false)) {
+                val from = y
+                y = ui.displayHeight * if (nearTop) 0.16f else 0.77f
+                // Move and come to rest before pulling inward. Consecutive large jumps in
+                // a single frame let Android extrapolate the finger beyond the intended row.
+                for (step in 1..12) {
+                    Device.touch(down, MotionEvent.ACTION_MOVE, x, from + (y - from) * step / 12)
+                    Device.pace(24)
+                }
+                Device.touch(down, MotionEvent.ACTION_MOVE, x, y)
+                val free = Device.steadyNode(By.res(TAG_BUBBLE))
+                val title = free.text
+                val height = free.visibleBounds.height()
+                Device.touch(down, MotionEvent.ACTION_MOVE, x - 16 * dp, y)
+                val preview = Device.steadyNode(By.res(TAG_BUBBLE)) { it.height() > height }
+                assertEquals(title, preview.text)
+                val partial = preview.visibleBounds.height()
+                Device.touch(down, MotionEvent.ACTION_MOVE, x - 48 * dp, y)
+                val picker = Device.steadyNode(By.res(TAG_BUBBLE)) { it.height() > partial }
+                assertEquals(title, picker.text)
+                val bounds = picker.visibleBounds
+                assertTrue("Picker $bounds overlaps touch at $y", if (nearTop) bounds.top > y else bounds.bottom < y)
+                Device.touch(down, MotionEvent.ACTION_MOVE, x, y)
+                Device.steadyNode(By.res(TAG_BUBBLE)) { it.height() == height }
+            }
+        } finally {
+            Device.touch(down, MotionEvent.ACTION_UP, x, y)
+        }
+    }
+
+    @Test
+    fun returningNearTheDotRestoresTheExactScreenAndLeavesNoExtraBackStep() {
+        val view = openAt(Position(13, 3))
+        Device.readOn(-137)
+        val start = settled(view)
+        val lineTop = onMain { view.lineTopOf(start.position) }
+        val handle = Device.steadyNode(By.res(TAG_SCRUBBER)).visibleCenter
+        val dp = Device.instrumentation.targetContext.resources.displayMetrics.density
+        val x = handle.x.toFloat()
+        val y = handle.y + 4 * dp
+        val down = SystemClock.uptimeMillis()
+        Device.touch(down, MotionEvent.ACTION_DOWN, x, handle.y.toFloat())
+        try {
+            Device.touch(down, MotionEvent.ACTION_MOVE, x, handle.y + 80 * dp)
+            assertTrue(settled(view) != start)
+            Device.touch(down, MotionEvent.ACTION_MOVE, x, y)
+            assertEquals(start, settled(view))
+            assertEquals(handle.y, Device.steadyNode(By.res(TAG_SCRUBBER)).visibleCenter.y)
+        } finally {
+            Device.touch(down, MotionEvent.ACTION_UP, x, y)
+        }
+        assertEquals(start, settled(view))
+        assertEquals(lineTop, onMain { view.lineTopOf(start.position) })
+        ui.pressBack()
+        assertChrome(shown = false)
     }
 
     @Test

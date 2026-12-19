@@ -173,37 +173,188 @@ class ChromeLogicTest {
     }
 
     @Test
-    fun `the handle snaps to a mark within reach and moves freely away from marks`() {
-        val marks = floatArrayOf(0f, 0.3f, 0.5f)
-        assertEquals(1, snap(marks, 0.32f, within = 0.05f))
-        assertEquals(1, snap(marks, 0.27f, within = 0.05f))
-        assertEquals(null, snap(marks, 0.4f, within = 0.05f))
-        assertEquals(0, snap(marks, 0f, within = 0.05f))
-        assertEquals(2, snap(marks, 1f, within = 0.5f))
+    fun `dragging past a chapter boundary stays free and silent even a word away`() {
+        val drag = ScrubDrag(distanceToBubble = 30f, step = 20f, lastChapter = 1)
+        val middle = progress.of(at(1, 0, 0), at(1, 1, 0))
+        for (word in 299..301) {
+            assertFalse(drag.move(inward = 4f, down = word.toFloat(), displayed = 0))
+            assertEquals(null, drag.chapter)
+            val target = progress.at(word / 700f, middle)
+            assertEquals(if (word < 300) at(0, 1, 199) else at(1, 0, word - 300), target)
+        }
     }
 
     @Test
-    fun `between two marks within reach, the handle snaps to the nearer`() {
-        val marks = floatArrayOf(0f, 0.3f, 0.5f)
-        assertEquals(2, snap(marks, 0.42f, within = 0.1f))
-        assertEquals(1, snap(marks, 0.38f, within = 0.1f))
+    fun `the bubble takes the displayed chapter and lets go only after a deliberate return`() {
+        val drag = ScrubDrag(distanceToBubble = 30f, step = 20f, lastChapter = 20)
+        assertFalse(drag.move(15f, 200f, 8))
+        assertEquals(0.5f, drag.pull)
+        assertTrue(drag.move(30f, 200f, 8))
+        assertEquals(8, drag.chapter)
+        assertFalse(drag.move(25f, 210f, 8))
+        assertEquals(8, drag.chapter)
+        assertFalse(drag.move(10f, 210f, 8))
+        assertEquals(null, drag.chapter)
+        assertTrue(drag.move(35f, 190f, 5))
+        assertEquals(5, drag.chapter)
     }
 
     @Test
-    fun `without marks, or without reach, the handle never snaps`() {
-        assertEquals(null, snap(FloatArray(0), 0.5f, within = 1f))
-        assertEquals(0, snap(floatArrayOf(0.5f), 0.45f, within = 0.1f))
-        assertEquals(0, snap(floatArrayOf(0.5f), 0.55f, within = 0.1f))
-        assertEquals(null, snap(floatArrayOf(0.5f), 0.45f, within = 0.01f))
-        assertEquals(null, snap(floatArrayOf(0.5f), 0.49f, within = 0f))
+    fun `equal steps select even crowded chapters and jitter does not tick twice`() {
+        val drag = ScrubDrag(distanceToBubble = 1f, step = 20f, lastChapter = 364)
+        assertFalse(drag.move(4f, 0f, 100))
+        assertTrue(drag.move(24f, 0f, 100))
+        assertTrue(drag.move(24f, 14f, 100))
+        assertEquals(101, drag.chapter)
+        assertFalse(drag.move(24f, 9f, 101))
+        assertEquals(101, drag.chapter)
+        assertTrue(drag.move(24f, -40f, 101))
+        assertEquals(98, drag.chapter)
     }
 
     @Test
-    fun `of sections that start at one place, the handle snaps to the first, from either side`() {
-        // A picture without words, then the chapter it opens.
-        val marks = floatArrayOf(0f, 0.5f, 0.5f, 0.9f)
-        assertEquals(1, snap(marks, 0.52f, within = 0.05f))
-        assertEquals(1, snap(marks, 0.48f, within = 0.05f))
+    fun `chapter steps stop at either end and reverse without retracing overshoot`() {
+        val drag = ScrubDrag(distanceToBubble = 20f, step = 20f, lastChapter = 2)
+        drag.move(30f, 0f, 1)
+        assertTrue(drag.move(30f, 120f, 1))
+        assertEquals(2, drag.chapter)
+        assertFalse(drag.move(30f, 140f, 2))
+        assertTrue(drag.move(30f, 120f, 2))
+        assertEquals(1, drag.chapter)
+        assertTrue(drag.move(30f, -100f, 1))
+        assertEquals(0, drag.chapter)
+        assertFalse(drag.move(30f, -130f, 0))
+    }
+
+    @Test
+    fun `a book without chapter choices always drags freely`() {
+        val drag = ScrubDrag(distanceToBubble = 20f, step = 20f, lastChapter = 0)
+        assertFalse(drag.move(80f, 120f, 0))
+        assertEquals(0f, drag.pull)
+        assertEquals(null, drag.chapter)
+    }
+
+    @Test
+    fun `the original place attracts a returning finger but never holds the initial drag`() {
+        val drag = ScrubDrag(distanceToBubble = 20f, step = 28f, lastChapter = 5)
+        fun position(down: Float) = drag.freePosition(start = 0.5f, down = down, travel = 100f, radius = 6f)
+        assertEquals(0.54f, position(4f))
+        assertEquals(0.75f, position(25f))
+        assertEquals(0.5f, position(5f))
+        assertEquals(0.5f, position(-8f))
+        assertEquals(0.4f, position(-10f))
+        assertEquals(0.5f, position(-4f))
+        assertEquals(1f, position(75f))
+        assertEquals(0f, position(-75f))
+    }
+
+    @Test
+    fun `return feedback happens once per visit even when the thumb wobbles over the dot`() {
+        val drag = ScrubDrag(20f, 28f, 5)
+        val visits = mutableListOf<Int>()
+        for (down in listOf(0, 2, 20, 5, 0, -7, 2, -20, -3)) {
+            val wasAtStart = drag.atStart
+            drag.freePosition(0.5f, down.toFloat(), 100f, 6f)
+            if (!wasAtStart && drag.atStart) visits.add(down)
+        }
+        assertEquals(listOf(5, -3), visits)
+    }
+
+    @Test
+    fun `a retreat stops a hold beyond the track but small tremors keep it going`() {
+        val drag = ScrubDrag(20f, 28f, 20)
+        drag.move(30f, 0f, 10)
+        assertEquals(1, drag.edgeDirection(660f, 600f))
+        assertEquals(1, drag.edgeDirection(655f, 600f))
+        assertEquals(0, drag.edgeDirection(650f, 600f))
+        assertEquals(0, drag.edgeDirection(630f, 600f))
+        assertEquals(0, drag.edgeDirection(540f, 600f))
+        assertEquals(1, drag.edgeDirection(580f, 600f))
+        assertEquals(-1, drag.edgeDirection(-10f, 600f))
+        assertEquals(0, drag.edgeDirection(0f, 600f))
+        drag.move(0f, 0f, 10)
+        assertEquals(0, drag.edgeDirection(-10f, 600f))
+    }
+
+    @Test
+    fun `edge holds advance one chapter at a time and stop at either end or on exit`() {
+        val drag = ScrubDrag(20f, 28f, 4)
+        assertEquals(0, drag.edgeDirection(0f, 600f))
+        drag.move(30f, 0f, 2)
+        assertEquals(0, drag.edgeDirection(570f, 600f))
+        assertEquals(1, drag.edgeDirection(580f, 600f))
+        assertTrue(drag.stepAtEdge(1, 12f))
+        assertEquals(3, drag.chapter)
+        assertTrue(drag.stepAtEdge(1, 12f))
+        assertEquals(4, drag.chapter)
+        assertEquals(0, drag.edgeDirection(605f, 600f))
+        assertFalse(drag.stepAtEdge(1, 12f))
+        // The next manual step starts at the held position.
+        assertFalse(drag.move(30f, 0f, 4))
+        assertTrue(drag.move(30f, -16f, 4))
+        assertEquals(3, drag.chapter)
+        assertEquals(-1, drag.edgeDirection(-10f, 600f))
+        repeat(3) { assertTrue(drag.stepAtEdge(-1, -16f)) }
+        assertEquals(0, drag.chapter)
+        assertFalse(drag.stepAtEdge(-1, -16f))
+        assertEquals(0, drag.edgeDirection(10f, 600f))
+        drag.move(0f, -16f, 0)
+        assertFalse(drag.stepAtEdge(1, -16f))
+        assertEquals(null, drag.chapter)
+    }
+
+    @Test
+    fun `the return marker never changes a chapter selection`() {
+        val drag = ScrubDrag(distanceToBubble = 20f, step = 28f, lastChapter = 5)
+        drag.freePosition(0.5f, 32f, 100f, 6f)
+        drag.move(30f, 32f, 4)
+        drag.move(30f, 4f, 4)
+        assertEquals(3, drag.chapter)
+        assertEquals(0.54f, drag.freePosition(0.5f, 4f, 100f, 6f))
+        drag.move(0f, 4f, 3)
+        assertEquals(0.5f, drag.freePosition(0.5f, 4f, 100f, 6f))
+    }
+
+    @Test
+    fun `free dragging resumes at the chosen heading and can still reach both ends`() {
+        val drag = ScrubDrag(distanceToBubble = 20f, step = 28f, lastChapter = 200)
+        fun position(down: Float) = drag.freePosition(start = 0.5f, down = down, travel = 600f, radius = 6f)
+        // The finger is three quarters down the track, but the new chapter is a quarter down.
+        drag.resumeAt(0.25f, 150f, slop = 8f)
+        assertEquals(0.25f, position(150f))
+        assertEquals(0.25f, position(143f))
+        assertEquals(0.25f, position(158f))
+        assertEquals(0.25f + 0.75f * 2 / 142, position(160f), 0.0001f)
+        assertEquals(0.25f, position(158f))
+        assertTrue(position(157f) < 0.25f)
+        assertEquals(0.5f, position(205f))
+        assertEquals(1f, position(300f))
+        assertEquals(0f, position(-300f))
+        // A second visit to the picker replaces the first anchor.
+        drag.resumeAt(0.8f, -100f, slop = 8f)
+        assertEquals(0.8f, position(-100f))
+        assertEquals(0.8f, position(-108f))
+        assertEquals(0.8f - 0.8f * 2 / 192, position(-110f), 0.0001f)
+    }
+
+    @Test
+    fun `leaving the picker next to the original line does not snap back to it`() {
+        val drag = ScrubDrag(distanceToBubble = 20f, step = 28f, lastChapter = 200)
+        fun position(down: Float) = drag.freePosition(start = 0.5f, down = down, travel = 600f, radius = 6f)
+        position(100f)
+        drag.resumeAt(0.495f, 90f, slop = 8f)
+        assertEquals(0.495f, position(90f))
+        assertEquals(0.495f, position(95f))
+        assertTrue(position(99f) < 0.5f)
+    }
+
+    @Test
+    fun `picker width is stable for short names and bounded for long ones and narrow windows`() {
+        assertEquals(144, pickerWidth(82, 296, 24))
+        assertEquals(144, pickerWidth(112, 296, 24))
+        assertEquals(192, pickerWidth(186, 296, 24))
+        assertEquals(296, pickerWidth(730, 296, 24))
+        assertEquals(120, pickerWidth(90, 120, 24))
     }
 
     @Test

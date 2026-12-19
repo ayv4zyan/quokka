@@ -118,9 +118,13 @@ its job.
   around it are one palette, the same on every phone, so every color a reader sees
   is one we chose and checked.
 - A fast scrubber like Google Photos, showing chapter names instead of dates.
-  Marks on it show where the parts and chapters start, and the handle snaps
-  to a chapter's first line. The scrubber and the chapter title in the bar, which
-  opens the contents in a sheet, are the table of contents.
+  Drag freely past marks for parts and chapters. A dot marks where you started.
+  Drag back to it to restore your place. Pull into the title bubble to see the
+  chapters on either side. Step vertically or release inside to land on a
+  chapter's first line. Hold at the top or bottom of the track to keep stepping.
+  Slide back to the scrollbar to move freely from that spot. A little drift
+  on the way out leaves the text still. The scrubber and the chapter
+  title in the bar, which opens the contents in a sheet, are the table of contents.
 
 ### 9. Progress is time, not paper
 "6 min left in chapter", not "page 143 of 412".

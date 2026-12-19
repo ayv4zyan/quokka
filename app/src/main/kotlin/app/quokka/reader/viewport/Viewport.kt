@@ -51,6 +51,16 @@ class Viewport(val stream: ReadingStream, private val blocks: BlockSource) {
      */
     private var held: Locator? = null
 
+    /** A short-lived snapshot within one layout, including a partly visible first line. */
+    internal data class Anchor(val index: Int, val offset: Int, val held: Locator?)
+
+    internal fun anchor() = Anchor(index, offset, held)
+
+    internal fun restore(anchor: Anchor) {
+        place(anchor.index, anchor.offset, 0)
+        held = anchor.held
+    }
+
     /** Height of the screen in pixels. */
     var height = 0
         set(value) {
