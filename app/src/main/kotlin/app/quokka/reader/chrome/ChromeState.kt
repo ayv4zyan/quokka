@@ -10,7 +10,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.quokka.engine.position.Position
-import app.quokka.engine.text.TextStats
+import app.quokka.pace.PaceStore
+import app.quokka.pace.Rates
 import app.quokka.reader.ReaderView
 import app.quokka.reader.viewport.Viewport
 import kotlinx.coroutines.CoroutineScope
@@ -24,12 +25,16 @@ import kotlin.math.roundToInt
  * and moves in [scope], the composition's. Main thread.
  */
 @Stable
-class ChromeState(private val progress: Progress, density: Float, private val scope: CoroutineScope) {
+class ChromeState(internal val progress: Progress, density: Float, private val scope: CoroutineScope, initiallyHidden: Boolean) {
     private val visibility = ChromeVisibility(showAfter = (SHOW_AFTER_DP * density).roundToInt(), hideAfter = (HIDE_AFTER_DP * density).roundToInt()).apply {
         range = (RANGE_DP * density).roundToInt()
-        // Nothing shows until the book is laid out; then the chrome comes in.
+        if (initiallyHidden) hide()
         revealed = 0f
     }
+
+    internal var pace: PaceStore.Record? = null
+    private val defaults = Rates()
+    internal val rates get() = pace?.value?.rates ?: defaults
 
     var reader: ReaderView? = null
         set(value) {
@@ -49,13 +54,13 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
         private set
 
     /**
-     * How much of the status bar shows. A book opens with it shown, so it stays while the rest of
+     * How much of the status bar shows. When opening with controls, it stays while the rest of
      * the chrome first comes in, and follows the chrome from then on.
      */
     val statusBar get() = if (arrived) revealed else 1f
 
     /** Whether the chrome has come in once since the book opened, or the reader scrolled before it had. */
-    private var arrived by mutableStateOf(false)
+    private var arrived by mutableStateOf(initiallyHidden)
 
     /** The chrome moving by itself to rest, at [settlingTo]. */
     private var settling: Job? = null
@@ -147,11 +152,13 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
         settle()
     }
 
-    fun hide() {
-        visibility.hide()
+    fun restoreVisibility(hidden: Boolean) {
+        visibility.show(!hidden)
         sync()
         settle()
     }
+
+    fun hide() = restoreVisibility(hidden = true)
 
     /** The bar, the part of the chrome that moves farthest, is [height] pixels tall: scrolling that far slides it all the way. */
     fun barMeasured(height: Int) {
@@ -203,7 +210,7 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
      * chrome waits until it shows. While a drag lasts, the handle follows the finger instead.
      */
     fun moved() {
-        if (!onScreen && scrubbing < 0) {
+        if (ready && !onScreen && scrubbing < 0) {
             stale = true
             return
         }
@@ -213,8 +220,9 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
         this.place = place
         first = shown.first
         section = place.section
-        minutesLeft = TextStats.minutes(place.wordsLeft)
-        minutesLeftInBook = TextStats.minutes(place.wordsLeftInBook)
+        val current = rates
+        minutesLeft = current.chapterMinutes(place, section == sections.lastIndex)
+        minutesLeftInBook = current.book.minutes(place.wordsLeftInBook)
         finished = shown.finished
         if (scrubbing < 0) handle = place.handle
         if (!ready) {
@@ -225,6 +233,7 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
 
     fun startScrub() {
         val place = place ?: return
+        reader?.pace?.interrupt()
         scrubFrom = place
         scrubOrigin = reader?.scrubAnchor()
         scrubStart = handle
@@ -257,6 +266,7 @@ class ChromeState(private val progress: Progress, density: Float, private val sc
         scrubFrom = null
         scrubOrigin = null
         scrubbing = -1
+        reader?.pace?.interrupt(navigated = scrubJumped)
         marks = NO_MARKS
     }
 

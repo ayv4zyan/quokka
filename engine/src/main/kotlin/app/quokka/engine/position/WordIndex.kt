@@ -7,9 +7,22 @@ import app.quokka.engine.text.TextStats
  * so it measures progress through the book exactly, and reading time with it.
  */
 class WordIndex(private val stream: ReadingStream) {
+    /** A word-based pace is unsuitable if the reading stream also counts individual characters. */
+    var countsCharacters = false
+        private set
+
     /** Words before each stream block; the last entry is the count for the whole stream. */
     private val before = IntArray(stream.size + 1).also { before ->
-        for (i in 0 until stream.size) before[i + 1] = before[i] + TextStats.wordCount(stream.block(i).plainText())
+        var count = 0
+        for (i in 0 until stream.size) {
+            val text = stream.block(i).plainText()
+            TextStats.scan(text, 0, text.length) { _, character ->
+                if (character) countsCharacters = true
+                count++
+                true
+            }
+            before[i + 1] = count
+        }
     }
 
     val total: Int get() = before[stream.size]

@@ -19,6 +19,8 @@ import app.quokka.library.Highlight
 import app.quokka.library.Highlights
 import app.quokka.library.Library
 import app.quokka.library.Shelf
+import app.quokka.reader.viewport.ReadingPlace
+import app.quokka.reader.viewport.ReadingState
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -125,7 +127,7 @@ class LibraryStoreTest {
         val id = books.add(original.inputStream())
         library.describe(id, facts("Before"))
         library.opened(id)
-        val place = Locator(Position(0, 0, 3), "The", " reader")
+        val place = ReadingState(ReadingPlace(Locator(Position(0, 0, 3), "The", " reader")))
         library.savePosition(id, place, 1, finished = false)
         Highlights(library).add(id, highlight("mine"), emptyList())
         books.remove(id)
@@ -171,8 +173,50 @@ class LibraryStoreTest {
         // Not counted yet: the library describes it again on its first start.
         assertNull(frankenstein.words)
         assertEquals(listOf("a", "b"), library.undescribed().sorted())
-        assertEquals(Locator(Position(3, 4, 5), "before", "after"), library.position("a"))
+        assertEquals(ReadingState(ReadingPlace(Locator(Position(3, 4, 5), "before", "after"))), library.position("a"))
         assertEquals(1, Highlights(library).inBook("a").size)
+    }
+
+    @Test
+    fun versionThreePlacesGainAnOffsetOnTheNextSave() {
+        library.close()
+        context.deleteDatabase(NAME)
+        SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(NAME), null).use { db ->
+            db.execSQL(
+                "CREATE TABLE books (id TEXT PRIMARY KEY, chapter INTEGER, block INTEGER, char_offset INTEGER, " +
+                    "quote_before TEXT, quote_after TEXT, words_read INTEGER, finished INTEGER)",
+            )
+            db.execSQL("INSERT INTO books VALUES ('a', 3, 4, 5, 'before', 'after', 10, 0)")
+            db.version = 3
+        }
+        library = Library(context, NAME)
+        val old = ReadingPlace(Locator(Position(3, 4, 5), "before", "after"))
+        assertEquals(ReadingState(old), library.position("a"))
+        val moved = ReadingState(old.copy(lineOffset = 23, controlsHidden = true, fromSearch = true), listOf(old, old.copy(lineOffset = -12)))
+        library.savePosition("a", moved, 10, finished = false)
+        assertEquals(moved, library.position("a"))
+    }
+
+    @Test
+    fun versionFourKeepsTheExactLineAndADamagedPathCannotLoseIt() {
+        library.close()
+        context.deleteDatabase(NAME)
+        SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(NAME), null).use { db ->
+            db.execSQL(
+                "CREATE TABLE books (id TEXT PRIMARY KEY, chapter INTEGER, block INTEGER, char_offset INTEGER, " +
+                    "quote_before TEXT, quote_after TEXT, words_read INTEGER, finished INTEGER, line_offset INTEGER, controls_hidden INTEGER)",
+            )
+            db.execSQL("INSERT INTO books VALUES ('a', 3, 4, 5, 'before', 'after', 10, 0, 32, 1)")
+            db.version = 4
+        }
+        library = Library(context, NAME)
+        val old = ReadingPlace(Locator(Position(3, 4, 5), "before", "after"), lineOffset = 32, controlsHidden = true)
+        assertEquals(ReadingState(old), library.position("a"))
+        library.writableDatabase.execSQL("UPDATE books SET return_path = 'broken'")
+        assertEquals(ReadingState(old), library.position("a"))
+        library.savePosition("a", ReadingState(old, listOf(old.copy(lineOffset = 1))), 10, finished = false)
+        library.savePosition("a", ReadingState(old), 10, finished = false)
+        assertEquals(ReadingState(old), library.position("a"))
     }
 
     private fun waitForNextTimestamp() {
@@ -236,7 +280,7 @@ class LibraryStoreTest {
     fun aBookIsFinishedWhileItsPlaceShowsTheEnd() {
         library.describe("a", facts("A", words = 5000))
         library.opened("a")
-        val place = Locator(Position(2, 0, 0), "", "")
+        val place = ReadingState(ReadingPlace(Locator(Position(2, 0, 0), "", "")))
         library.savePosition("a", place, wordsRead = 1000, finished = false)
         assertEquals(TIME_LEFT, library.shelf().single().minutesLeft)
 
@@ -271,7 +315,7 @@ class LibraryStoreTest {
     fun describingABookAgainKeepsItsPlace() {
         library.describe("a", facts("A"))
         library.opened("a")
-        val place = Locator(Position(1, 2, 3), "x", "y")
+        val place = ReadingState(ReadingPlace(Locator(Position(1, 2, 3), "x", "y")))
         library.savePosition("a", place, wordsRead = 10, finished = false)
         library.describe("a", facts("A, again", cover = File("/cover.webp")))
         val book = library.shelf().single()

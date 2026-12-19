@@ -3,7 +3,7 @@ package app.quokka.reader
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.ReportDrawnWhen
@@ -48,10 +48,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.quokka.QuokkaApp
 import app.quokka.R
 import app.quokka.engine.position.Excerpt
-import app.quokka.engine.position.Locator
 import app.quokka.engine.position.Position
-import app.quokka.engine.text.TextStats
 import app.quokka.library.OpenBook
+import app.quokka.pace.PaceSession
+import app.quokka.pace.ReadingTracker
 import app.quokka.reader.access.touchExplorationEnabled
 import app.quokka.reader.chrome.ChromeState
 import app.quokka.reader.chrome.Progress
@@ -77,6 +77,7 @@ import app.quokka.reader.selection.SelectionAnchor
 import app.quokka.reader.selection.SelectionSheet
 import app.quokka.reader.selection.SelectionState
 import app.quokka.reader.selection.TextApps
+import app.quokka.reader.viewport.ReadingState
 import app.quokka.style.Face
 import app.quokka.style.FaceFonts
 import app.quokka.style.StyleButton
@@ -84,13 +85,14 @@ import app.quokka.style.StyleSheet
 import app.quokka.style.readingColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
 /** [book], open for reading, with everything around it. [onLibrary] goes back to the library. */
 @Composable
-fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
+fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit, leaving: Boolean) {
     val context = LocalContext.current
     val app = QuokkaApp.of(context)
     val colors = readingColors()
@@ -98,7 +100,11 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     val fonts = remember(face) { app.fonts.of(face) }
     val density = LocalDensity.current.density
     val chromeScope = rememberCoroutineScope()
-    val chrome = remember { ChromeState(Progress(book.stream, book.words, book.contents), density, chromeScope) }
+    val chrome = remember(book) {
+        ChromeState(Progress(book.stream, book.words, book.contents), density, chromeScope, initiallyHidden = viewModel.resumeAt?.place?.controlsHidden == true).apply {
+            if (!book.words.countsCharacters && !book.book.metadata.language.isNullOrBlank()) pace = app.shelf.paces?.record(book.id)
+        }
+    }
     var view by remember { mutableStateOf<ReaderView?>(null) }
     var jumpedAway by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf<SelectionState>(SelectionState.None) }
@@ -119,13 +125,41 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
     var contentsOpen by rememberSaveable { mutableStateOf(false) }
 
     val exploring = touchExplorationEnabled()
+    val highlightsOpen by viewModel.highlightsOpen.collectAsState()
+    val blocked = leaving || exploring || styleOpen || contentsOpen || highlightsOpen || search.isOpen ||
+        selection != SelectionState.None || notes.isOpen || viewed != null
+    LaunchedEffect(view, blocked, contentsOpen) {
+        val session = view?.pace ?: return@LaunchedEffect
+        session.obstruct(blocked)
+        if (blocked && !contentsOpen) return@LaunchedEffect
+        // A label passing through the screen while scrolling or scrubbing is not a stable glance.
+        snapshotFlow {
+            if (chrome.ready && chrome.shown && chrome.revealed == 1f && chrome.scrubbing < 0 && !chrome.finished) {
+                Triple(chrome.section, chrome.minutesLeft, chrome.minutesLeftInBook)
+            } else null
+        }.collectLatest { label ->
+            if (label != null) {
+                delay(150)
+                session.rememberVisible(contentsOpen)
+            }
+        }
+    }
     LaunchedEffect(exploring) { chrome.pinned = exploring }
     SystemBars(chrome)
     // The book's lines are laid out: what starting the app, or opening a book, waited for.
     ReportDrawnWhen { chrome.ready }
     // Back undoes a jump first, then hides the chrome, then leaves the book: the handler added last runs first.
     ChromeBackHandler(chrome)
-    BackHandler(enabled = jumpedAway) { view?.goBack() }
+    PredictiveBackHandler(enabled = jumpedAway) { gesture ->
+        val reader = view
+        try {
+            gesture.collect { reader?.previewBack(it.progress, it.swipeEdge == BackEventCompat.EDGE_LEFT) }
+            reader?.goBack()
+        } catch (e: CancellationException) {
+            reader?.cancelBackPreview()
+            throw e
+        }
+    }
     LaunchedEffect(highlights) { highlights.load() }
     LaunchedEffect(view, placed) { view?.showHighlights(placed.marks()) }
     // Mapping the dictionary and loading its code now makes the reader's first lookup as quick as any other.
@@ -258,7 +292,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
             outline = book.contents.outline,
             current = book.contents.entryOf(chrome.section),
             fonts = fonts,
-            minutes = { entry -> TextStats.minutes(book.words.before(entry.end) - book.words.before(entry.start)) },
+            minutes = { entry -> chrome.rates.book.minutes(book.words.before(entry.end) - book.words.before(entry.start)) },
             minutesLeft = chrome.minutesLeft,
             minutesLeftInBook = chrome.minutesLeftInBook,
             finished = chrome.finished,
@@ -283,7 +317,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
         }
     }
 
-    if (viewModel.highlightsOpen.collectAsState().value) {
+    if (highlightsOpen) {
         HighlightsSheet(
             book = book,
             highlights = placed,
@@ -303,7 +337,11 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit) {
         var away = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> view?.savePlace()
+                Lifecycle.Event.ON_RESUME -> view?.pace?.resume(true)
+                Lifecycle.Event.ON_PAUSE -> {
+                    view?.pace?.resume(false)
+                    view?.savePlace()
+                }
                 Lifecycle.Event.ON_STOP -> away = true
                 Lifecycle.Event.ON_START -> if (away) {
                     away = false
@@ -347,6 +385,7 @@ private fun ReaderSurface(
 ) {
     val context = LocalContext.current
     val app = QuokkaApp.of(context)
+    val scope = rememberCoroutineScope()
     AndroidView(
         factory = { viewContext ->
             ReaderView(viewContext, fonts, colors).apply {
@@ -376,12 +415,18 @@ private fun ReaderSurface(
 
                     override fun onMoved() = chrome.moved()
 
-                    override fun onSavePlace(locator: Locator, atEnd: Boolean) = viewModel.save(book, locator, atEnd)
+                    override val controlsHidden get() = !chrome.shown
+                    override fun restoreControls(hidden: Boolean) = chrome.restoreVisibility(hidden)
+
+                    override fun onSavePlace(place: ReadingState, atEnd: Boolean) = viewModel.save(book, place, atEnd)
 
                     override fun onLibrary() = onLibrary()
                 }
                 chrome.reader = this
                 open(book.stream, book.archive, viewModel.resumeAt, app.style.textSizeSp)
+                chrome.pace?.let { record ->
+                    pace = PaceSession(this, chrome, ReadingTracker(book.stream, chrome.progress), record, app.shelf, scope)
+                }
                 onView(this)
             }
         },
@@ -420,12 +465,15 @@ private fun SystemBars(chrome: ChromeState) {
 private fun ChromeBackHandler(chrome: ChromeState) {
     val scope = rememberCoroutineScope()
     PredictiveBackHandler(enabled = chrome.hideable) { progress ->
+        chrome.reader?.pace?.interrupt()
         try {
             progress.collect { chrome.backProgress = it.progress }
             chrome.hide()
         } catch (e: CancellationException) {
             scope.launch { animate(chrome.backProgress, 0f) { value, _ -> chrome.backProgress = value } }
             throw e
+        } finally {
+            chrome.reader?.pace?.interrupt()
         }
     }
 }

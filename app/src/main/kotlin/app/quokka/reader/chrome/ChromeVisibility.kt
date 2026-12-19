@@ -3,7 +3,7 @@ package app.quokka.reader.chrome
 /**
  * Whether the chrome shows, decided by what the reader does, like Chrome and X: it hides when
  * they scroll on toward the end, and comes back when they scroll back a little, tap the text, or
- * reach either end of the book. A book opens with it shown.
+ * reach either end of the book. Choosing a book shows it. Automatic resume keeps its previous state.
  *
  * While the reader scrolls, the chrome slides with the text, pixel for pixel, so it answers the
  * first pixel of a scroll instead of jumping once a threshold is passed. When the scrolling stops,
@@ -51,7 +51,7 @@ class ChromeVisibility(
 
     fun hide() = show(false)
 
-    private fun show(shown: Boolean) {
+    fun show(shown: Boolean) {
         this.shown = shown
         travel = 0
     }

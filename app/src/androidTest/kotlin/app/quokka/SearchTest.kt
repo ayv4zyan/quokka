@@ -47,7 +47,9 @@ class SearchTest {
     fun aWordIsFoundAsItIsTypedATapGoesThereAndBackReturns() {
         val view = open(Books.FRANKENSTEIN, Books.FRANKENSTEIN_TITLE)
         Noting.showWithChrome(view, ReadingStream(view.book!!).position(READING))
+        Device.readOn(-Device.px(12f).toInt())
         val before = settled(view)
+        val originTop = onMain { view.lineTopOf(before.position) }
 
         val field = openSearch()
         assertTrue("The field isn't focused", field.isFocused)
@@ -106,6 +108,8 @@ class SearchTest {
         // Results gone to one after another share one step back, to where the reader was before searching.
         ui.pressBack()
         assertEquals(before, settled(view))
+        assertEquals(originTop, onMain { view.lineTopOf(before.position) })
+        assertEquals(before.position, onMain { view.markedLine })
         assertFalse("Back left a step to undo", onMain { view.goBack() })
     }
 

@@ -46,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -58,6 +59,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -78,7 +80,7 @@ import app.quokka.style.surfaceEdgeColor
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun LibraryScreen(shelf: Shelf, grid: LazyGridState, onOpen: (Shelved) -> Unit, onAdd: () -> Unit, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+fun LibraryScreen(shelf: Shelf, grid: LazyGridState, onOpen: (Shelved) -> Unit, onAdd: () -> Unit, onRetry: () -> Unit, modifier: Modifier = Modifier, visible: Boolean = true) {
     val state by shelf.state.collectAsState()
     ReportDrawnWhen { state.books != null || state.unavailable }
     var held by remember { mutableStateOf<Shelved?>(null) }
@@ -103,7 +105,7 @@ fun LibraryScreen(shelf: Shelf, grid: LazyGridState, onOpen: (Shelved) -> Unit, 
                 EmptyLibrary(onAdd = onAdd)
             } else {
                 Box(Modifier.fillMaxSize()) {
-                    Shelves(state, books, grid, onOpen, onHold = { held = it })
+                    Shelves(state, books, grid, shelf, onOpen, onHold = { held = it }, onSeen = if (visible && shelf.paces != null) shelf::sawBook else null)
                     val expanded by remember(grid) { derivedStateOf { grid.firstVisibleItemIndex == 0 } }
                     ExtendedFloatingActionButton(
                         onClick = onAdd,
@@ -123,7 +125,7 @@ fun LibraryScreen(shelf: Shelf, grid: LazyGridState, onOpen: (Shelved) -> Unit, 
         held?.let { book ->
             key(book.id) {
                 BookSheet(
-                    book = book,
+                    book = state.books?.firstOrNull { it.id == book.id } ?: book,
                     onShare = { shareBook(context, book) },
                     onRemove = { shelf.remove(book.id) },
                     onDismiss = { held = null },
@@ -134,7 +136,7 @@ fun LibraryScreen(shelf: Shelf, grid: LazyGridState, onOpen: (Shelved) -> Unit, 
 }
 
 @Composable
-private fun Shelves(state: ShelfState, books: List<Shelved>, grid: LazyGridState, onOpen: (Shelved) -> Unit, onHold: (Shelved) -> Unit) {
+private fun Shelves(state: ShelfState, books: List<Shelved>, grid: LazyGridState, shelf: Shelf, onOpen: (Shelved) -> Unit, onHold: (Shelved) -> Unit, onSeen: ((Shelved) -> Unit)?) {
     val current = state.current
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = TILE_MIN_WIDTH),
@@ -149,7 +151,8 @@ private fun Shelves(state: ShelfState, books: List<Shelved>, grid: LazyGridState
         }
         if (current != null) {
             item(key = "continue", span = { GridItemSpan(maxLineSpan) }) {
-                ContinueReading(current, onOpen = { onOpen(current) }, onHold = { onHold(current) }, modifier = Modifier.animateItem())
+                RestoreTime(current, shelf)
+                ContinueReading(current, onSeen, onOpen = { onOpen(current) }, onHold = { onHold(current) }, modifier = Modifier.animateItem())
             }
             item(key = "all", span = { GridItemSpan(maxLineSpan) }) {
                 Text(stringResource(R.string.all_books), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp).animateItem())
@@ -157,14 +160,20 @@ private fun Shelves(state: ShelfState, books: List<Shelved>, grid: LazyGridState
         }
         items(state.adding, key = { "adding-${it.key}" }) { AddingTile(it, Modifier.animateItem()) }
         items(books, key = { it.id }) { book ->
-            BookTile(book, onOpen = { onOpen(book) }, onHold = { onHold(book) }, modifier = Modifier.animateItem())
+            RestoreTime(book, shelf)
+            BookTile(book, onSeen, onOpen = { onOpen(book) }, onHold = { onHold(book) }, modifier = Modifier.animateItem())
         }
     }
 }
 
+@Composable
+private fun RestoreTime(book: Shelved, shelf: Shelf) {
+    if (!book.finished && book.bookRate == null) LaunchedEffect(book.id) { shelf.restoreTime(book.id) }
+}
+
 /** The book the reader is in the middle of, large, so going back to it is one easy tap. */
 @Composable
-private fun ContinueReading(book: Shelved, onOpen: () -> Unit, onHold: () -> Unit, modifier: Modifier = Modifier) {
+private fun ContinueReading(book: Shelved, onSeen: ((Shelved) -> Unit)?, onOpen: () -> Unit, onHold: () -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(28.dp)
     Surface(
         shape = shape,
@@ -182,14 +191,14 @@ private fun ContinueReading(book: Shelved, onOpen: () -> Unit, onHold: () -> Uni
                         Text(book.author, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                progress(book)?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp)) }
+                progress(book)?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp).trackTime(book, onSeen)) }
             }
         }
     }
 }
 
 @Composable
-private fun BookTile(book: Shelved, onOpen: () -> Unit, onHold: () -> Unit, modifier: Modifier = Modifier) {
+private fun BookTile(book: Shelved, onSeen: ((Shelved) -> Unit)?, onOpen: () -> Unit, onHold: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(onClick = onOpen, onLongClick = onHold).testTag(TAG_BOOK)) {
         Cover(book, Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
@@ -202,11 +211,15 @@ private fun BookTile(book: Shelved, onOpen: () -> Unit, onHold: () -> Unit, modi
                 it,
                 style = MaterialTheme.typography.labelMedium,
                 color = if (book.finished) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp).testTag(TAG_PROGRESS),
+                modifier = Modifier.padding(top = 2.dp).testTag(TAG_PROGRESS).trackTime(book, onSeen),
             )
         }
     }
 }
+
+/** Ignore precomposed tiles and the library peeking out during predictive Back. */
+private fun Modifier.trackTime(book: Shelved, onSeen: ((Shelved) -> Unit)?): Modifier =
+    if (onSeen == null || book.bookRate == null) this else onVisibilityChanged(minFractionVisible = 1f) { if (it) onSeen(book) }
 
 /** A book being copied and converted: where its cover will be, breathing gently, under its file name. */
 @Composable
@@ -260,6 +273,8 @@ private fun EmptyLibrary(onAdd: () -> Unit) {
 @Composable
 fun progress(book: Shelved): String? = when {
     book.finished -> stringResource(R.string.finished)
+    // Reserve the label's line while reading a saved rate. Never flash a default estimate.
+    book.bookRate == null && book.words != null -> " "
     else -> book.minutesLeft?.let { stringResource(R.string.time_left, readingTime(it)) }
 }
 

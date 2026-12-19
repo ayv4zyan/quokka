@@ -131,6 +131,60 @@ class ViewportTest {
     }
 
     @Test
+    fun `a fresh viewport shows the exact same pixels across lines gaps chapters and book ends`() {
+        val reader = viewport()
+        do {
+            val place = reader.readingPlace(TOP)
+            val restored = viewport().apply { restore(place, TOP) }
+            assertEquals(reader.hit(0), restored.hit(0))
+            assertEquals(reader.hit(SCREEN - 1), restored.hit(SCREEN - 1))
+            assertEquals(place, restored.readingPlace(TOP))
+        } while (reader.scrollBy(13) != 0)
+    }
+
+    @Test
+    fun `preview after reflow measures just the return passage and leaves the live screen alone`() {
+        val original = viewport()
+        original.place(5, geometry[5].lineTop(3), TOP + 17)
+        val place = original.readingPlace(TOP)
+        val wide = geometry.map { FakeBlock((it.lines * CHARS + 16) / 17, chars = 17) }
+        val measured = mutableSetOf<Int>()
+        val live = Viewport(stream, BlockSource { measured.add(it); wide[it] }).apply {
+            height = SCREEN
+            show(stream.position(40), TOP)
+        }
+        val before = live.anchor()
+        measured.clear()
+        val preview = live.preview(place, TOP)
+        assertTrue(measured.none { it == 0 || it >= 40 })
+        assertEquals(before, live.anchor())
+        assertEquals(place, preview.readingPlace(TOP))
+        assertEquals(TOP + 17, preview.topOf(5) + wide[5].lineTop(1))
+        live.restore(place, TOP)
+        assertEquals(preview.anchor(), live.anchor())
+    }
+
+    @Test
+    fun `small movements inside the opening margin keep the first line at its exact height`() {
+        val blocks = geometry.toMutableList().apply { this[0] = FakeBlock(3, space = 180) }
+        val reader = viewport(blocks = blocks)
+        val start = reader.readingPlace(TOP)
+        reader.scrollBy(7)
+        val moved = reader.readingPlace(TOP)
+        assertEquals(start.locator, moved.locator)
+        assertEquals(113, moved.lineOffset)
+        val restored = viewport(blocks = blocks).apply { restore(moved, TOP) }
+        assertEquals(reader.hit(0), restored.hit(0))
+    }
+
+    @Test
+    fun `an offset too large for a shorter window still leaves the passage visible`() {
+        val saved = ReadingPlace(Locators.locate(book, Position(0, 5, 30)), 400)
+        val restored = viewport(height = 300).apply { restore(saved, TOP) }
+        assertEquals(TOP, restored.topOf(5) + geometry[5].lineTop(3))
+    }
+
+    @Test
     fun `laying the book out at another width and back returns to the same line`() {
         val narrow = geometry
         val wide = List(stream.size) { i ->
@@ -139,22 +193,26 @@ class ViewportTest {
         }
         var current = narrow
         val viewport = Viewport(stream, BlockSource { current[it] }).also { it.height = SCREEN }
-        viewport.place(5, narrow[5].lineTop(3), TOP)
+        viewport.place(5, narrow[5].lineTop(3), TOP + 17)
         val start = viewport.locator(TOP)
         assertEquals(Position(0, 5, 30), start.position)
 
         // A rotation lays the book out again and restores where the reader is, each way, as the reader view does.
-        fun relayout(to: List<FakeBlock>) {
-            val here = viewport.locator(TOP)
+        var inset = TOP
+        fun relayout(to: List<FakeBlock>, newInset: Int) {
+            val here = viewport.readingPlace(inset)
             current = to
-            viewport.restore(here, TOP)
+            inset = newInset
+            viewport.restore(here, inset)
+            val line = to[5].lineOf(start.position.offset)
+            assertEquals(inset + 17, viewport.topOf(5) + to[5].lineTop(line))
         }
         repeat(3) {
-            relayout(wide)
-            relayout(narrow)
+            relayout(wide, 0)
+            relayout(narrow, TOP)
         }
         assertEquals(start, viewport.locator(TOP))
-        assertEquals(TOP, viewport.topOf(5) + narrow[5].lineTop(3))
+        assertEquals(TOP + 17, viewport.topOf(5) + narrow[5].lineTop(3))
 
         // Once the reader scrolls, the place is wherever the screen is.
         viewport.scrollBy(LINE)
@@ -224,6 +282,10 @@ class ViewportTest {
         val viewport = Viewport(stream, BlockSource { blocks[it] }).also { it.height = SCREEN }
         viewport.place(1, SCREEN, 0)
         assertEquals(Position(0, 1, 0), viewport.locator(TOP).position)
+        val saved = viewport.readingPlace(TOP)
+        viewport.scrollBy(-SCREEN)
+        viewport.restore(saved, TOP)
+        assertEquals(Viewport.Hit(1, SCREEN), viewport.hit(0))
     }
 
     @Test

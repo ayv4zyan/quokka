@@ -2,15 +2,11 @@ package app.quokka.engine.text
 
 /** Word counts for reading-time estimates ("6 min left in chapter"). */
 object TextStats {
-    /**
-     * How fast Quokka assumes people read: 230 words a minute, a common average for adults reading
-     * prose silently on a screen. One constant for everyone, because a speed setting is a decision
-     * we didn't make, and time left only needs to be about right.
-     */
+    /** Default for books without enough evidence of an individual reading pace. */
     const val WORDS_PER_MINUTE = 230
 
     /** Minutes it takes to read [words] words, rounded up, so anything left to read takes at least a minute. */
-    fun minutes(words: Int): Int = if (words <= 0) 0 else (words + WORDS_PER_MINUTE - 1) / WORDS_PER_MINUTE
+    fun minutes(words: Int): Int = if (words <= 0) 0 else 1 + (words - 1) / WORDS_PER_MINUTE
 
     /**
      * Counts the words that start between [start] and [end] in [text]. Scripts written without
@@ -19,7 +15,7 @@ object TextStats {
      */
     fun wordCount(text: CharSequence, start: Int = 0, end: Int = text.length): Int {
         var count = 0
-        scan(text, start, end) {
+        scan(text, start, end) { _, _ ->
             count++
             true
         }
@@ -30,7 +26,7 @@ object TextStats {
     fun wordStart(text: CharSequence, n: Int): Int {
         var seen = 0
         var found = text.length
-        scan(text, 0, text.length) { offset ->
+        scan(text, 0, text.length) { offset, _ ->
             if (seen++ == n) {
                 found = offset
                 false
@@ -41,19 +37,19 @@ object TextStats {
         return found
     }
 
-    /** Calls [wordStarts] with the offset of each word that starts between [start] and [end], until it returns false. */
-    private inline fun scan(text: CharSequence, start: Int, end: Int, wordStarts: (Int) -> Boolean) {
+    /** Report each start and whether it counts a single unspaced character. Stop on false. */
+    internal inline fun scan(text: CharSequence, start: Int, end: Int, wordStarts: (Int, Boolean) -> Boolean) {
         var inWord = false
         var i = start
         while (i < end) {
             val codePoint = Character.codePointAt(text, i)
             when {
                 isUnspaced(codePoint) -> {
-                    if (!wordStarts(i)) return
+                    if (!wordStarts(i, true)) return
                     inWord = false
                 }
                 Character.isLetterOrDigit(codePoint) -> {
-                    if (!inWord && !wordStarts(i)) return
+                    if (!inWord && !wordStarts(i, false)) return
                     inWord = true
                 }
                 Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint) -> inWord = false

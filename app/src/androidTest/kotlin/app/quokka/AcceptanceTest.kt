@@ -135,13 +135,14 @@ class AcceptanceTest {
             // A fling stops anywhere, so the reader's line starts in the middle of a paragraph.
             flingForward()
             val here = settled(view).position
-            Device.writeShared(F02_PLACE, "${here.chapter} ${here.block} ${here.offset}")
+            val lineTop = checkNotNull(onMain { view.lineTopOf(here) })
+            Device.writeShared(F02_PLACE, "${here.chapter} ${here.block} ${here.offset} $lineTop")
             shot("f02-left")
             ui.pressHome()
             Device.waitForStopped()
             return
         }
-        val (chapter, block, offset) = checkNotNull(Device.readShared(F02_PLACE)) { "The leave half didn't run" }.trim().split(' ').map(String::toInt)
+        val (chapter, block, offset, lineTop) = checkNotNull(Device.readShared(F02_PLACE)) { "The leave half didn't run" }.trim().split(' ').map(String::toInt)
         launch()
         // Straight into the book: the library never shows on the way.
         val deadline = SystemClock.uptimeMillis() + 30_000
@@ -152,8 +153,7 @@ class AcceptanceTest {
         }
         val now = settled(checkNotNull(view) { "The book never opened" }).position
         assertEquals(Position(chapter, block, offset), now)
-        // The very line: at the top, just below the status bar.
-        assertEquals(Device.readingTop(view), onMain { view.lineTopOf(now) })
+        assertEquals(lineTop, onMain { view.lineTopOf(now) })
         assertTextShown(view)
         shot("f02")
     }

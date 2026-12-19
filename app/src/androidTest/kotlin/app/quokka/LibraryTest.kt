@@ -122,15 +122,22 @@ class LibraryTest {
         val id = app.library.lastOpened()!!.id
         onMain { view.jumpTo(Position(8, 2)) }
         val jumped = settled(view)
-        waitFor(what = "the jump to be saved") { app.library.position(id)?.takeIf { it == jumped } }
+        waitFor(what = "the jump to be saved") { app.library.position(id)?.place?.locator?.takeIf { it == jumped } }
+
+        // A short scroll toward the start moves the same line a few pixels down.
+        Device.readOn(-Device.px(12f).toInt())
+        assertEquals(jumped, settled(view))
+        val distance = checkNotNull(onMain { view.lineTopOf(jumped.position) }) - Device.readingTop(view)
+        assertTrue(distance > 0)
+        waitFor(what = "the changed offset to be saved") { app.library.position(id)?.place?.takeIf { it.locator == jumped && it.lineOffset == distance } }
 
         flingForward()
         val scrolled = settled(view)
         assertTrue(scrolled != jumped)
-        waitFor(what = "the final line of the fling to be saved") { app.library.position(id)?.takeIf { it == scrolled } }
+        waitFor(what = "the final line of the fling to be saved") { app.library.position(id)?.place?.locator?.takeIf { it == scrolled } }
         assertTrue(onMain { view.goBack() })
         val returned = settled(view)
-        waitFor(what = "the return to be saved") { app.library.position(id)?.takeIf { it == returned } }
+        waitFor(what = "the return to be saved") { app.library.position(id)?.place?.locator?.takeIf { it == returned } }
     }
 
     @Test
@@ -144,7 +151,7 @@ class LibraryTest {
         val highlight = Highlight("saved", place, end, place.after.take(3))
         app.highlights.add(id, highlight, emptyList())
         backToLibrary()
-        waitFor { app.library.position(id)?.takeIf { it == place } }
+        waitFor { app.library.position(id)?.place?.locator?.takeIf { it == place } }
 
         // Force a fresh conversion of an existing book whose local copy is no longer readable.
         val epub = app.books.epub(id)
@@ -155,7 +162,7 @@ class LibraryTest {
         assertNotNull(ui.wait(Until.findObject(By.textContains("place and highlights are safe")), 5_000))
         assertEquals("damaged copy", epub.readText())
         assertEquals("old format", converted.readText())
-        assertEquals(place, app.library.position(id))
+        assertEquals(place, app.library.position(id)?.place?.locator)
         assertEquals(listOf(highlight), app.highlights.inBook(id))
         ui.pressBack()
         assertTrue(ui.wait(Until.gone(By.res(TAG_CANT_OPEN)), 5_000))

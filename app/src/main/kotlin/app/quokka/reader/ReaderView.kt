@@ -34,6 +34,8 @@ import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
 import app.quokka.engine.position.excerptFor
+import app.quokka.pace.PaceSession
+import app.quokka.pace.Window
 import app.quokka.reader.access.ReadingAccess
 import app.quokka.reader.access.ReadingSurface
 import app.quokka.reader.layout.BlockFactory
@@ -58,6 +60,8 @@ import app.quokka.reader.selection.TextSelection
 import app.quokka.reader.selection.caret
 import app.quokka.reader.selection.languageOf
 import app.quokka.reader.viewport.BlockSource
+import app.quokka.reader.viewport.ReadingPlace
+import app.quokka.reader.viewport.ReadingState
 import app.quokka.reader.viewport.Viewport
 import app.quokka.style.Face
 import app.quokka.style.FaceFonts
@@ -109,8 +113,11 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         /** What the screen shows changed: a scroll, a jump or a new layout. */
         fun onMoved()
 
+        val controlsHidden: Boolean
+        fun restoreControls(hidden: Boolean)
+
         /** The reading line settled, or the reader is leaving before it settles. */
-        fun onSavePlace(locator: Locator, atEnd: Boolean)
+        fun onSavePlace(place: ReadingState, atEnd: Boolean)
 
         /** The reader tapped the button back to the library that ends the book. */
         fun onLibrary()
@@ -123,6 +130,22 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     class Shown(val first: Position, val next: Position?, val finished: Boolean)
 
     var listener: Listener? = null
+    internal var pace: PaceSession? = null
+
+    /** A tap, selection autoscroll or accessibility scroll never marks a touch as having moved text. */
+    private var touchMoved = false
+
+    internal fun readingWindow(time: Long): Window? {
+        val viewport = laidOut?.viewport ?: return null
+        val first = viewport.lineBelow(systemInsets.top) ?: return null
+        val end = viewport.lineBelow(height - maxOf(systemInsets.bottom, coveredBottom))
+        return Window(first, end, time)
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        pace?.interrupt()
+    }
 
     /** The book on screen. */
     val book: Book? get() = session?.stream?.book
@@ -137,7 +160,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     private class Session(val stream: ReadingStream, val pictures: Pictures, val cache: LayoutCache, var finish: FinishCard) {
         val viewport = Viewport(stream, BlockSource { cache.get(it) })
 
-        var saved: Locator? = null
+        var saved: ReadingState? = null
         var savedAtEnd = false
     }
 
@@ -146,10 +169,12 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     private var systemInsets = Insets.NONE
 
     /** Where to go once the view has a size. */
-    private var pending: Locator? = null
+    private var pending: ReadingPlace? = null
 
     /** Places the reader jumped away from, most recent last. */
-    private val jumps = ArrayDeque<Locator>()
+    private var jumps = emptyList<ReadingPlace>()
+    private var fromSearch = false
+    private var preview: JumpPreview? = null
 
     /** A fade in the page color behind the status bar, so text scrolling under it never meets the clock and icons. */
     private val statusFade = Paint()
@@ -161,9 +186,6 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
 
     /** Search's marks on the text: matches on screen while the search sheet is up, and the one the reader went to. */
     private val found = FoundMarks(this)
-
-    /** Where the last search result put the reader; another result gone to from there shares its step back. */
-    private var searchedTo: Locator? = null
 
     /** The line the re-entry mark is on, while it shows. */
     val markedLine: Position? get() = if (mark.index < 0) null else session?.stream?.position(mark.index, mark.offset)
@@ -208,7 +230,10 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
             override val selected get() = selection.range
             override fun select(range: TextRange?) = if (range == null) clearSelection() else selection.select(range)
             override val scrolls = true
-            override fun scroll(dy: Int) = scrollByReader(dy)
+            override fun scroll(dy: Int): Int {
+                pace?.interrupt()
+                return scrollByReader(dy)
+            }
             override fun canScroll(forward: Boolean): Boolean {
                 val viewport = laidOut?.viewport ?: return false
                 if (!forward) return viewport.index > 0 || viewport.offset > 0
@@ -238,7 +263,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     val isSettled: Boolean
         get() = scroller.isFinished && topEdge.isFinished && bottomEdge.isFinished &&
             topEdge.distance == 0f && bottomEdge.distance == 0f &&
-            activePointer == MotionEvent.INVALID_POINTER_ID && !pinching
+            activePointer == MotionEvent.INVALID_POINTER_ID && !pinching && preview == null
 
     private val scroller = OverScroller(context)
     private var flingY = 0
@@ -314,13 +339,15 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     }
 
     /** Shows [stream], at [at] or at the book's start. Pictures are read from [archive], which stays open while reading. */
-    fun open(stream: ReadingStream, archive: EpubArchive, at: Locator?, textSizeSp: Float) {
+    fun open(stream: ReadingStream, archive: EpubArchive, at: ReadingState?, textSizeSp: Float) {
         close()
         this.textSizeSp = textSizeSp.coerceIn(MIN_TEXT_SIZE, MAX_TEXT_SIZE)
         val pictures = Pictures(archive, resources.displayMetrics.density, colors.text, colors.page) { postInvalidateOnAnimation() }
         session = Session(stream, pictures, LayoutCache(stream.size), FinishCard(this, stream.book.metadata.title, colors))
-        pending = at
-        jumps.clear()
+        pending = at?.place
+        jumps = at?.returns.orEmpty()
+        fromSearch = at?.place?.fromSearch == true
+        listener?.onBackStackChanged(jumps.isNotEmpty())
         selection.reset()
         access.reset()
         markOnLayout = at != null
@@ -328,8 +355,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     }
 
     /**
-     * Sets the text in [fonts] on a page of [colors], keeping the reader's line at the top: the
-     * line that holds the first word they could see before.
+     * Sets the text in [fonts] on a page of [colors], keeping the reader's line in place.
      */
     fun restyle(fonts: FaceFonts, colors: Typography.Colors) {
         if (fonts === this.fonts && colors == this.colors) return
@@ -347,27 +373,31 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
 
     /** Stops reading: background work ends and pictures are released. The archive belongs to the caller. */
     fun close() {
+        pace?.resume(false)
+        pace = null
         savePlace()
         stopFling()
         mark.clear()
         markOnLayout = false
         found.clear()
-        searchedTo = null
+        clearPreview()
+        jumps = emptyList()
         session?.let {
             it.cache.close()
             it.pictures.close()
         }
         session = null
+        pending = null
     }
 
     private val saveWhenStill = Runnable { savePlace() }
 
-    /** Save immediately on pause and close. A repeated layout or pause at the same line costs no write. */
+    /** Save immediately on pause and close. A repeated layout or pause at the same place costs no write. */
     fun savePlace() {
         removeCallbacks(saveWhenStill)
         val session = session ?: return
         if (session.cache.factory == null) return
-        val here = currentLocator() ?: return
+        val here = ReadingState(currentPlace() ?: return, jumps)
         val atEnd = endShown
         if (session.saved == here && session.savedAtEnd == atEnd) return
         listener?.onSavePlace(here, atEnd)
@@ -375,23 +405,43 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         session.savedAtEnd = atEnd
     }
 
-    /** The first line the reader can see in full, below the status bar. */
-    fun currentLocator(): Locator? {
+    private fun currentPlace(): ReadingPlace? {
         val session = session ?: return null
         if (session.cache.factory == null) return pending
-        return session.viewport.locator(systemInsets.top)
+        return session.viewport.readingPlace(systemInsets.top).copy(controlsHidden = listener?.controlsHidden == true, fromSearch = fromSearch)
     }
 
-    /** Puts the line [locator] points at at the top, just below the status bar. */
+    /** The first line the reader can see in full, below the status bar. */
+    fun currentLocator(): Locator? = laidOut?.viewport?.locator(systemInsets.top) ?: pending?.locator
+
+    /** Puts the line holding [locator] just below the status bar without making a jump. */
     fun restore(locator: Locator) {
+        pace?.interrupt(navigated = true)
         val session = session ?: return
+        fromSearch = false
+        clearPreview()
+        mark.clear()
+        markOnLayout = false
         if (session.cache.factory == null) {
-            pending = locator
+            pending = ReadingPlace(locator)
             return
         }
         stopFling()
         session.viewport.restore(locator, systemInsets.top)
         scrolled()
+    }
+
+    private fun beginJump(search: Boolean, remember: Boolean = true) {
+        pace?.interrupt(navigated = true)
+        clearPreview()
+        val continuesSearch = search && fromSearch && jumps.isNotEmpty()
+        if (remember && !continuesSearch) {
+            currentPlace()?.let { jumps = jumps + it }
+        }
+        fromSearch = search
+        mark.clear()
+        markOnLayout = false
+        stopFling()
     }
 
     /**
@@ -401,20 +451,14 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     fun jumpTo(position: Position, remember: Boolean = true): Boolean {
         val session = session ?: return false
         if (session.stream.indexOf(position.chapter, position.block) == null) return false
-        val here = if (remember) currentLocator() else null
-        mark.clear()
-        markOnLayout = false
+        beginJump(search = false, remember = remember)
         if (session.cache.factory == null) {
-            pending = Locators.locate(session.stream.book, position)
+            pending = ReadingPlace(Locators.locate(session.stream.book, position))
         } else {
-            stopFling()
             session.viewport.show(position, systemInsets.top)
             scrolled()
         }
-        if (here != null) {
-            jumps.addLast(here)
-            listener?.onBackStackChanged(true)
-        }
+        if (remember) listener?.onBackStackChanged(jumps.isNotEmpty())
         return true
     }
 
@@ -427,16 +471,11 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     fun jumpFromSearch(to: TextPoint): Boolean {
         val session = session ?: return false
         if (session.cache.factory == null) return false
-        val here = currentLocator()
-        stopFling()
-        mark.clear()
-        markOnLayout = false
+        beginJump(search = true)
         val block = session.cache.get(to.index)
         val lineTop = if (block.lineCount == 0) 0 else block.lineTop(block.lineOf(to.offset))
         session.viewport.place(to.index, lineTop, systemInsets.top + (height - systemInsets.top) / 4)
         scrolled()
-        if (here != null && here != searchedTo) jumps.addLast(here)
-        searchedTo = currentLocator()
         listener?.onBackStackChanged(jumps.isNotEmpty())
         return true
     }
@@ -457,16 +496,54 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
 
     internal fun scrubAnchor() = laidOut?.viewport?.anchor()
 
-    /** Within a drag the layout is unchanged, so the return marker can restore even the pixel offset. */
-    internal fun goBack(anchor: Viewport.Anchor? = null): Boolean {
-        val locator = jumps.removeLastOrNull() ?: return false
-        val viewport = laidOut?.viewport
-        if (anchor != null && viewport != null) {
+    /** Preview another viewport without moving the live one, saving a position or moving TalkBack focus. */
+    internal fun previewBack(progress: Float, fromLeft: Boolean) {
+        val session = laidOut ?: return
+        val origin = jumps.lastOrNull() ?: return
+        if (preview?.settling == true) clearPreview()
+        if (preview == null && progress > 0f) {
+            pace?.interrupt()
             stopFling()
-            viewport.restore(anchor)
-            scrolled()
+            val destination = session.viewport.preview(origin, systemInsets.top)
+            preview = JumpPreview(this, destination, fromLeft)
+        }
+        preview?.move(progress)
+    }
+
+    internal fun cancelBackPreview() {
+        preview?.settle(committed = false) { clearPreview() }
+    }
+
+    private fun clearPreview() {
+        val previous = preview ?: return
+        preview = null
+        previous.stop()
+        pace?.interrupt()
+        invalidate()
+    }
+
+    /** Returning to the scrubber dot cancels a drag. A real Back also marks the line and restores the controls. */
+    internal fun goBack(anchor: Viewport.Anchor? = null): Boolean {
+        val origin = jumps.lastOrNull() ?: return false
+        pace?.interrupt(navigated = true)
+        jumps = jumps.dropLast(1)
+        fromSearch = origin.fromSearch
+        stopFling()
+        if (preview?.settling == true || anchor != null) clearPreview()
+        val viewport = laidOut?.viewport
+        if (viewport == null) {
+            pending = origin
         } else {
-            restore(locator)
+            // Commit immediately. During the last part of the animation the second viewport draws the outgoing text.
+            preview?.let { it.other.restore(viewport.anchor()) }
+            if (anchor != null) viewport.restore(anchor) else viewport.restore(origin, systemInsets.top)
+            scrolled()
+        }
+        if (anchor == null) {
+            found.clear()
+            markReadingLine()
+            listener?.restoreControls(origin.controlsHidden)
+            preview?.settle(committed = true) { clearPreview() }
         }
         listener?.onBackStackChanged(jumps.isNotEmpty())
         return true
@@ -610,20 +687,23 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     }
 
     override fun onDetachedFromWindow() {
+        pace?.interrupt()
         stopFling()
         super.onDetachedFromWindow()
     }
 
-    /** Lays the book out again for the current size, insets, text size, face and colors, keeping the reader's line at the top. */
+    /** Lays the book out again for the current size, insets, text size, face and colors, keeping the reader's line in place. */
     private fun relayout() {
+        pace?.interrupt()
         val session = session ?: return
         if (width == 0 || height == 0) return
+        clearPreview()
         val previous = session.cache.factory
-        val locator = if (previous != null) session.viewport.locator(previous.insets.top) else pending
+        val place = if (previous != null) session.viewport.readingPlace(previous.insets.top) else pending
         pending = null
         session.cache.configure(factory(session))
         session.viewport.height = height
-        if (locator != null) session.viewport.restore(locator, systemInsets.top)
+        if (place != null) session.viewport.restore(place, systemInsets.top)
         val fadeEnd = systemInsets.top.toFloat()
         val clear = colors.page and 0x00FFFFFF
         statusFade.shader = LinearGradient(0f, 0f, 0f, fadeEnd, intArrayOf(colors.page, colors.page, clear), floatArrayOf(0f, STATUS_FADE_SOLID, 1f), Shader.TileMode.CLAMP)
@@ -656,7 +736,12 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         if (session.cache.factory == null) return
         selection.beginFrame()
         found.beginFrame()
-        if (pinching) {
+        val back = preview
+        if (back != null) {
+            back.draw(canvas, session.viewport, colors) { viewport ->
+                drawBlocks(canvas, session, 0f, height.toFloat(), viewport)
+            }
+        } else if (pinching) {
             // The page as it was, scaled around the fingers, with the point first pinched following them.
             canvas.withTranslation(pinchX, pinchY) {
                 scale(pinchScale, pinchScale)
@@ -680,8 +765,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     }
 
     /** Draws the blocks that cross the band from [from] to [to], in unscaled screen pixels. */
-    private fun drawBlocks(canvas: Canvas, session: Session, from: Float, to: Float) {
-        val viewport = session.viewport
+    private fun drawBlocks(canvas: Canvas, session: Session, from: Float, to: Float, viewport: Viewport = session.viewport) {
         val cache = session.cache
         val factory = cache.factory ?: return
         var index = viewport.index
@@ -691,9 +775,9 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
             val block = cache.get(index)
             if (top + block.height > from) {
                 selection.paintBehind(canvas, index, block, top.toFloat())
-                found.paintBehind(canvas, index, block, top.toFloat(), colors)
+                if (viewport === session.viewport) found.paintBehind(canvas, index, block, top.toFloat(), colors)
                 block.draw(canvas, top.toFloat())
-                if (index == mark.index) mark.draw(canvas, block, top, factory, session.stream.book.metadata.direction == TextDirection.RTL)
+                if (viewport === session.viewport && index == mark.index) mark.draw(canvas, block, top, factory, session.stream.book.metadata.direction == TextDirection.RTL)
             }
             top += block.height
             index++
@@ -722,7 +806,11 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         val session = session ?: return 0
         if (dy == 0 || session.cache.factory == null) return 0
         val used = session.viewport.scrollBy(dy)
-        if (used != 0) scrolled()
+        if (used != 0) {
+            fromSearch = false
+            clearPreview()
+            scrolled()
+        }
         return used
     }
 
@@ -767,7 +855,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
 
     private fun stepFling() {
         if (!scroller.computeScrollOffset()) {
-            listener?.onScrollEnded()
+            touchEnded()
             return
         }
         val dy = scroller.currY - flingY
@@ -779,7 +867,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
             if (dy > 0) bottomEdge.onAbsorb(velocity) else topEdge.onAbsorb(velocity)
             scroller.abortAnimation()
             postInvalidateOnAnimation()
-            listener?.onScrollEnded()
+            touchEnded()
             return
         }
         postOnAnimation(flingStep)
@@ -793,7 +881,10 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         val flinging = !scroller.isFinished
         scroller.forceFinished(true)
         removeCallbacks(flingStep)
-        if (flinging && !caught) listener?.onScrollEnded()
+        if (flinging && !caught) {
+            touchMoved = false
+            listener?.onScrollEnded()
+        }
     }
 
     /** A finger exploring the page with TalkBack on. */
@@ -802,6 +893,13 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     @SuppressLint("ClickableViewAccessibility") // Taps call performClick from the gesture detector.
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (session?.cache?.factory == null) return false
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            clearPreview()
+            if (scroller.isFinished) {
+                touchMoved = false
+                pace?.touching()
+            }
+        }
         if (selection.onTouchEvent(event)) {
             // The selection has the finger: nothing scrolls or stretches under it.
             stopFling()
@@ -826,6 +924,8 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
+                pace?.interrupt()
+                touchMoved = false
                 dragging = false
                 releaseEdges()
             }
@@ -845,6 +945,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
                     lastY -= dy
                     dy -= releaseEdges(dy, event.getX(pointer))
                     val used = scrollByReader(dy)
+                    if (used != 0 && !gestureScaled) touchMoved = true
                     pullEdges(dy - used, event.getX(pointer))
                 }
             }
@@ -869,16 +970,27 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
                 endGesture()
             }
 
-            MotionEvent.ACTION_CANCEL -> endGesture()
+            MotionEvent.ACTION_CANCEL -> {
+                touchMoved = false
+                pace?.interrupt()
+                endGesture()
+            }
         }
         return true
     }
 
+    private fun touchEnded() {
+        listener?.onScrollEnded()
+        if (touchMoved) pace?.settled()
+        touchMoved = false
+    }
+
     private fun endGesture() {
         // Without a fling to carry it on, the scroll stops with the finger.
-        if (activePointer != MotionEvent.INVALID_POINTER_ID && scroller.isFinished) listener?.onScrollEnded()
+        val ended = activePointer != MotionEvent.INVALID_POINTER_ID && scroller.isFinished
         dragging = false
         activePointer = MotionEvent.INVALID_POINTER_ID
+        if (ended) touchEnded()
         topEdge.onRelease()
         bottomEdge.onRelease()
         velocityTracker?.recycle()
@@ -934,6 +1046,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
     private fun finishPinch() {
         val session = session
         pinching = false
+        pace?.interrupt()
         if (session == null || session.cache.factory == null) return
         val size = (textSizeSp * pinchScale).coerceIn(MIN_TEXT_SIZE, MAX_TEXT_SIZE)
         if (abs(size - textSizeSp) < 0.1f) {
@@ -949,6 +1062,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         // Where the scaled page showed that line when the fingers lifted.
         val shownAt = ((oldCenter - pinchStartY) * pinchScale + pinchY).roundToInt()
 
+        fromSearch = false
         textSizeSp = size
         session.cache.configure(factory(session))
         val after = session.cache.get(hit.index)

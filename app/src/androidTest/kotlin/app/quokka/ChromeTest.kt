@@ -1,8 +1,11 @@
 package app.quokka
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.MotionEvent
+import androidx.activity.BackEventCompat
+import androidx.activity.ComponentActivity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiObject2
@@ -18,6 +21,7 @@ import app.quokka.engine.position.Contents
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
 import app.quokka.reader.ReaderView
+import app.quokka.reader.Screen
 import app.quokka.reader.chrome.PICKER_DISCOVERED
 import app.quokka.reader.chrome.PICKER_PREVIEWED
 import app.quokka.reader.chrome.TAG_BAR
@@ -411,6 +415,9 @@ class ChromeTest {
         val view = openAt(Position(13, 3))
         Device.readOn(-137)
         val start = settled(view)
+        val id = (Device.viewModel().screen.value as Screen.Reading).book.id
+        val pace = checkNotNull(QuokkaApp.of(view.context).shelf.paces).record(id)
+        val seen = Device.waitFor(what = "time before scrubbing") { pace.value.chapterSeen }
         val lineTop = onMain { view.lineTopOf(start.position) }
         val handle = Device.steadyNode(By.res(TAG_SCRUBBER)).visibleCenter
         val dp = Device.instrumentation.targetContext.resources.displayMetrics.density
@@ -428,6 +435,7 @@ class ChromeTest {
             Device.touch(down, MotionEvent.ACTION_UP, x, y)
         }
         assertEquals(start, settled(view))
+        assertEquals(seen, pace.value.chapterSeen)
         assertEquals(lineTop, onMain { view.lineTopOf(start.position) })
         ui.pressBack()
         assertChrome(shown = false)
@@ -437,7 +445,9 @@ class ChromeTest {
     fun theChapterTitleOpensTheContentsWhereAnEntryGoesToItsHeadingAndBackReturns() {
         // Into Chapter 7, so its heading is off screen.
         val view = openAt(Position(13, 3))
+        Device.readOn(-Device.px(12f).toInt())
         val start = settled(view)
+        val lineTop = onMain { view.lineTopOf(start.position) }
         ui.findObject(By.res(TAG_TITLE)).click()
         assertNotNull("No contents sheet", ui.wait(Until.findObject(By.res(TAG_CONTENTS_SHEET)), 5_000))
 
@@ -462,6 +472,68 @@ class ChromeTest {
         ui.pressBack()
         assertEquals(start.position, settled(view).position)
         assertEquals("Chapter 7", ui.findObject(By.res(TAG_TITLE)).text)
+        assertEquals(lineTop, onMain { view.lineTopOf(start.position) })
+        assertEquals(start.position, onMain { view.markedLine })
+    }
+
+    @Test
+    fun predictiveBackRevealsTheOriginalTextAndOnlyCommitsOnRelease() {
+        val view = openAt(Position(8, 2))
+        Device.readOn(-Device.px(12f).toInt())
+        val origin = settled(view)
+        val top = checkNotNull(onMain { view.lineTopOf(origin.position) })
+        assertTrue(top > Device.readingTop(view))
+        val back = (Device.activity() as ComponentActivity).onBackPressedDispatcher
+
+        // Sample the exposed half away from the bars, moving edge and margin mark.
+        fun passage(left: Boolean): Bitmap {
+            val frame = Device.pixels()
+            val x = if (left) frame.width / 10 else frame.width * 6 / 10
+            val part = Bitmap.createBitmap(frame, x, frame.height / 4, frame.width * 3 / 10, frame.height / 2)
+            frame.recycle()
+            return part
+        }
+        fun visible(expected: Bitmap, left: Boolean) {
+            Device.waitFor(what = "the passage to be visible at the original pixels") {
+                val part = passage(left)
+                val same = part.sameAs(expected)
+                part.recycle()
+                Unit.takeIf { same }
+            }
+        }
+        val left = passage(true)
+        val right = passage(false)
+        onMain { view.jumpTo(Position(13, 3)) }
+        val away = settled(view)
+        val awayPixels = passage(true)
+        assertTrue(!awayPixels.sameAs(left))
+        fun peek(edge: Int) {
+            val y = ui.displayHeight / 2f
+            val start = if (edge == BackEventCompat.EDGE_LEFT) 0f else ui.displayWidth.toFloat()
+            onMain { back.dispatchOnBackStarted(BackEventCompat(start, y, 0f, edge)) }
+            onMain { back.dispatchOnBackProgressed(BackEventCompat(ui.displayWidth / 2f, y, 0.5f, edge)) }
+        }
+        peek(BackEventCompat.EDGE_LEFT)
+        visible(left, true)
+        screenshot("jump-back-half")
+        assertEquals(away, onMain { view.currentLocator() })
+        onMain { view.savePlace() }
+        assertEquals(away, Device.viewModel().resumeAt?.place?.locator)
+        onMain { back.dispatchOnBackCancelled() }
+        assertEquals(away, settled(view))
+        visible(awayPixels, true)
+        assertEquals(null, onMain { view.markedLine })
+
+        peek(BackEventCompat.EDGE_RIGHT)
+        visible(right, false)
+        onMain { back.onBackPressed() }
+        assertEquals(origin, settled(view))
+        assertEquals(top, onMain { view.lineTopOf(origin.position) })
+        assertEquals(origin.position, onMain { view.markedLine })
+        visible(left, true)
+        visible(right, false)
+        assertTrue(!onMain { view.goBack() })
+        listOf(left, right, awayPixels).forEach { it.recycle() }
     }
 
     @Test

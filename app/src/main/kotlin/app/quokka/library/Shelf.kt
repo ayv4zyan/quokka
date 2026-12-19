@@ -7,8 +7,10 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.database.sqlite.transaction
 import app.quokka.engine.epub.EpubException
-import app.quokka.engine.position.Locator
 import app.quokka.engine.position.Locators
+import app.quokka.pace.PaceStore
+import app.quokka.pace.Rate
+import app.quokka.reader.viewport.ReadingState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 
@@ -50,7 +53,9 @@ class Shelf(
     private val highlights: Highlights,
     private val resolver: ContentResolver,
     private val disk: CoroutineScope,
+    paceFolder: File? = null,
 ) {
+    internal val paces = paceFolder?.let { PaceStore(it, disk) }
     private val names = Dispatchers.IO.limitedParallelism(1)
     private val converter = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val mutable = MutableStateFlow(ShelfState())
@@ -94,7 +99,9 @@ class Shelf(
         }
         if (rebuilding && complete) library.rebuilt()
         val undescribed = library.undescribed().filter(books::exists)
-        refresh()
+        val rows = visibleRows()
+        if (!loaded && paces != null) paces.load(rows.mapTo(mutableSetOf()) { it.id })
+        mutable.update { it.copy(books = rated(rows), unavailable = false) }
         if (undescribed.isNotEmpty()) converter.launch {
             try {
                 for (id in undescribed) if (describeStored(id)) refresh()
@@ -204,8 +211,8 @@ class Shelf(
         try {
             books.open(id).use { book ->
                 library.describe(id, describe(book))
-                library.position(id)?.let { place ->
-                    library.savePosition(id, place, book.words.before(Locators.resolve(book.book, place)), finished = false)
+                library.position(id)?.let { saved ->
+                    library.savePosition(id, saved, book.words.before(Locators.resolve(book.book, saved.place.locator)), finished = false)
                 }
             }
             return true
@@ -233,6 +240,7 @@ class Shelf(
             highlights.removeBook(id)
             library.remove(id)
         }
+        paces?.forget(id)
     }
 
     /** Tells the reader why a file they opened can't be read. */
@@ -241,11 +249,32 @@ class Shelf(
     /** The reader has read why their files can't be opened. */
     fun dismissCantOpen() = mutable.update { it.copy(cantOpen = emptyList()) }
 
+    /** Load only tiles requested by the lazy grid. A reader open on the same book shares the result. */
+    internal fun restoreTime(id: String) {
+        val store = paces ?: return
+        disk.launch { published(id, store.restore(id)) }
+    }
+
+    /** The visible time label, including on a tile, sets the limit for later corrections. */
+    internal fun sawBook(book: Shelved) {
+        val minutes = book.minutesLeft ?: return
+        if (book.finished || minutes <= 0) return
+        val record = paces?.record(book.id) ?: return
+        val current = record.value
+        if (current.rates.book == book.bookRate) record.update(current.shown(-1, null, minutes))
+    }
+
+    internal fun published(id: String, rate: Rate) {
+        mutable.update { state ->
+            state.copy(books = state.books?.map { if (it.id == id) it.copy(bookRate = rate) else it })
+        }
+    }
+
     /** A settled reading line changes one tile. Avoid rereading the library on every scroll. */
-    fun savePosition(book: OpenBook, locator: Locator, finished: Boolean) {
+    fun savePosition(book: OpenBook, saved: ReadingState, finished: Boolean) {
         write {
-            val wordsRead = if (finished) book.words.total else book.words.before(Locators.resolve(book.book, locator))
-            library.savePosition(book.id, locator, wordsRead, finished)
+            val wordsRead = if (finished) book.words.total else book.words.before(Locators.resolve(book.book, saved.place.locator))
+            library.savePosition(book.id, saved, wordsRead, finished)
             mutable.update { state ->
                 state.copy(books = state.books?.map { if (it.id == book.id) it.copy(wordsRead = wordsRead, finished = finished) else it })
             }
@@ -254,11 +283,13 @@ class Shelf(
 
     /** Reads the books again after the database changed, applying [change] in the same step. */
     fun refresh(change: (ShelfState) -> ShelfState = { it }) {
-        // Keep missing rows and their annotations for an identical EPUB imported later.
-        mutable.update { state ->
-            change(state.copy(books = library.shelf().filter { books.exists(it.id) }, unavailable = false))
-        }
+        mutable.update { state -> change(state.copy(books = rated(visibleRows()), unavailable = false)) }
     }
+
+    // Keep missing rows and their annotations for an identical EPUB imported later.
+    private fun visibleRows() = library.shelf().filter { books.exists(it.id) }
+
+    private fun rated(rows: List<Shelved>) = if (paces == null) rows else rows.map { it.copy(bookRate = paces.rate(it.id)) }
 
     companion object {
         private const val EPUB_TYPE = "application/epub+zip"

@@ -63,7 +63,12 @@ object Books {
     const val LINEAR_ALGEBRA_TITLE = "A First Course in Linear Algebra"
 
     /** A unique short book for tests that need their own copy. */
-    fun epub(title: String, withCover: Boolean): ByteArray {
+    fun epub(
+        title: String,
+        withCover: Boolean,
+        contents: String? = null,
+        body: String = "<p>The reader returned to the book right where they had left it.</p>",
+    ): ByteArray {
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { zip ->
             fun write(path: String, contents: String) {
@@ -77,20 +82,27 @@ object Books {
                 </container>
             """.trimIndent())
             val cover = if (withCover) """<item id="cover" href="cover.png" media-type="image/png" properties="cover-image"/>""" else ""
+            val nav = if (contents == null) "" else {
+                write("nav.xhtml", """
+                    <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+                    <body><nav epub:type="toc"><ol>$contents</ol></nav></body></html>
+                """.trimIndent())
+                """<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>"""
+            }
             write("book.opf", """
                 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
                   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
                     <dc:identifier id="uid">urn:uuid:${UUID.randomUUID()}</dc:identifier>
                     <dc:title>$title</dc:title><dc:language>en</dc:language>
                   </metadata>
-                  <manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>$cover</manifest>
+                  <manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>$cover$nav</manifest>
                   <spine><itemref idref="chapter"/></spine>
                 </package>
             """.trimIndent())
             write("chapter.xhtml", """
                 <html xmlns="http://www.w3.org/1999/xhtml">
                   <head><title>$title</title></head>
-                  <body><p>The reader returned to the book right where they had left it.</p></body>
+                  <body>$body</body>
                 </html>
             """.trimIndent())
             if (withCover) {

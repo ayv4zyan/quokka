@@ -5,6 +5,22 @@ import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
 
+/**
+ * A durable position and the distance in pixels from the reading area's top to its line.
+ * Older library entries have only the locator. A negative offset can be inside a tall picture.
+ */
+data class ReadingPlace(
+    val locator: Locator,
+    val lineOffset: Int? = null,
+    /** Automatic resume leaves the text uncovered if the reader hid the controls. */
+    val controlsHidden: Boolean = false,
+    /** Another search result from here shares the same step Back until the reader scrolls. */
+    val fromSearch: Boolean = false,
+)
+
+/** The current screen and the places Back can return to, oldest first. */
+data class ReadingState(val place: ReadingPlace, val returns: List<ReadingPlace> = emptyList())
+
 /** What the viewport needs to know about one laid-out block. All values are in pixels from the block's top. */
 interface BlockGeometry {
     /** Height of the block, including the space around it. */
@@ -38,7 +54,9 @@ fun interface BlockSource {
  * Every method keeps the anchor inside the book: the first block's top never comes below the top
  * of the screen, and the last block's bottom never comes above the bottom.
  */
-class Viewport(val stream: ReadingStream, private val blocks: BlockSource) {
+class Viewport private constructor(val stream: ReadingStream, private val blocks: BlockSource, initialHeight: Int) {
+    constructor(stream: ReadingStream, blocks: BlockSource) : this(stream, blocks, 0)
+
     var index = 0
         private set
     var offset = 0
@@ -49,10 +67,14 @@ class Viewport(val stream: ReadingStream, private val blocks: BlockSource) {
      * again (a rotation, a new font) restores this rather than the line now at the top, whose start
      * may be a little earlier; otherwise each relayout would drift back a line.
      */
-    private var held: Locator? = null
+    private var held: ReadingPlace? = null
+
+    /** Shares measured blocks. The first layout of a preview starts directly at the destination. */
+    internal fun preview(place: ReadingPlace, readingTop: Int) =
+        Viewport(stream, blocks, height).apply { restore(place, readingTop) }
 
     /** A short-lived snapshot within one layout, including a partly visible first line. */
-    internal data class Anchor(val index: Int, val offset: Int, val held: Locator?)
+    internal data class Anchor(val index: Int, val offset: Int, val held: ReadingPlace?)
 
     internal fun anchor() = Anchor(index, offset, held)
 
@@ -62,7 +84,7 @@ class Viewport(val stream: ReadingStream, private val blocks: BlockSource) {
     }
 
     /** Height of the screen in pixels. */
-    var height = 0
+    var height = initialHeight
         set(value) {
             field = value
             clamp()
@@ -115,22 +137,30 @@ class Viewport(val stream: ReadingStream, private val blocks: BlockSource) {
      * Where the reader is: the start of the first line whose top is at or below [readingTop],
      * which is the first line not hidden behind the status bar.
      */
-    fun locator(readingTop: Int): Locator {
+    fun locator(readingTop: Int): Locator = readingPlace(readingTop).locator
+
+    fun readingPlace(readingTop: Int): ReadingPlace {
         held?.let { return it }
         var i = index
         var top = -offset
-        var fallback: Position? = null
-        while (i <= last && top < height) {
+        // If a tall picture fills the screen, keep the last line above the bars and its negative offset.
+        var target = index
+        var start = 0
+        var lineTop = top
+        scan@ while (i <= last && top < height) {
             val block = blocks.geometry(i)
             for (line in 0 until block.lineCount) {
-                if (top + block.lineTop(line) >= readingTop) return Locators.locate(stream.book, stream.position(i, block.lineStart(line)))
-                fallback = stream.position(i, block.lineStart(line))
+                val y = top + block.lineTop(line)
+                if (y >= height) break@scan
+                target = i
+                start = block.lineStart(line)
+                lineTop = y
+                if (y >= readingTop) break@scan
             }
             top += block.height
             i++
         }
-        // Nothing starts below readingTop on this screen (a tall picture fills it): the line it shows.
-        return Locators.locate(stream.book, fallback ?: stream.position(index))
+        return ReadingPlace(Locators.locate(stream.book, stream.position(target, start)), lineTop - readingTop)
     }
 
     /**
@@ -152,22 +182,31 @@ class Viewport(val stream: ReadingStream, private val blocks: BlockSource) {
     }
 
     /** Puts the line [locator] points at at [readingTop], finding its place even if the book was converted again. */
-    fun restore(locator: Locator, readingTop: Int) {
-        show(Locators.resolve(stream.book, locator), readingTop)
-        held = locator
+    fun restore(locator: Locator, readingTop: Int) = restore(ReadingPlace(locator), readingTop)
+
+    /** Resolve the same character after reflow, even when the new line starts a few words earlier. */
+    fun restore(saved: ReadingPlace, readingTop: Int) {
+        show(Locators.resolve(stream.book, saved.locator), readingTop, saved)
     }
 
-    /** Puts the line holding [position] at [readingTop]. The book's very first line shows the book from its top. */
-    fun show(position: Position, readingTop: Int) {
+    /** A fresh jump puts its line at the reading top. The first line shows the book from its start. */
+    fun show(position: Position, readingTop: Int) = show(position, readingTop, null)
+
+    private fun show(position: Position, readingTop: Int, saved: ReadingPlace?) {
         val target = stream.indexAtOrAfter(position)
         val block = blocks.geometry(target)
         val line = if (block.lineCount == 0) -1 else block.lineOf(if (target == stream.indexOf(position.chapter, position.block)) position.offset else 0)
-        when {
-            line < 0 -> place(target, 0, readingTop)
-            target == 0 && line == 0 -> place(0, 0, 0)
-            else -> place(target, block.lineTop(line), readingTop)
+        val lineTop = if (line < 0) 0 else block.lineTop(line)
+        // Ignore an offset that would put the line below a shorter window or a smaller picture entirely above it.
+        val distance = saved?.lineOffset?.takeIf { it < height - readingTop && it > lineTop - block.height - readingTop }
+        val y = when {
+            distance != null -> readingTop + distance
+            target == 0 && line == 0 -> lineTop
+            else -> readingTop
         }
-        held = Locators.locate(stream.book, if (line < 0) stream.position(target) else stream.position(target, block.lineStart(line)))
+        place(target, lineTop, y)
+        val locator = saved?.locator ?: Locators.locate(stream.book, stream.position(target, if (line < 0) 0 else block.lineStart(line)))
+        held = ReadingPlace(locator, topOf(target) + lineTop - readingTop)
     }
 
     /** Re-applies the limits after block heights or the screen height changed. */

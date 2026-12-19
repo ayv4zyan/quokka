@@ -11,7 +11,11 @@ import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.database.sqlite.transaction
 import app.quokka.engine.position.Locator
 import app.quokka.engine.position.Position
-import app.quokka.engine.text.TextStats
+import app.quokka.pace.Rate
+import app.quokka.reader.viewport.ReadingPlace
+import app.quokka.reader.viewport.ReadingState
+import org.json.JSONArray
+import org.json.JSONException
 import java.io.File
 
 /**
@@ -36,9 +40,10 @@ data class Shelved(
     val openedAt: Long?,
     /** When the book was last added. Adding it again brings it to the top. */
     val addedAt: Long,
+    val bookRate: Rate? = Rate(),
 ) {
     /** Reading time left in the book, or null while its words aren't counted. */
-    val minutesLeft: Int? get() = words?.let { TextStats.minutes(it - wordsRead) }
+    val minutesLeft: Int? get() = words?.let { bookRate?.minutes(it - wordsRead) }
 }
 
 /** What the library shows about a book, read once from its converted form when it is added. */
@@ -46,7 +51,7 @@ class BookFacts(val title: String, val author: String?, val description: String?
 
 /** What Quokka remembers about the reader's books: what each is, where each was left, which was read last, and their highlights. */
 class Library(context: Context, name: String = "library.db") :
-    SQLiteOpenHelper(context, name, null, 3, Quarantine(context.noBackupFilesDir)) {
+    SQLiteOpenHelper(context, name, null, 5, Quarantine(context.noBackupFilesDir)) {
     // A process can die after SQLite recreates the database but before the shelf finishes
     // indexing the EPUBs. Keep the marker across restarts, outside both backup transports.
     private val rebuild = File(context.noBackupFilesDir, "$name.rebuild")
@@ -76,6 +81,11 @@ class Library(context: Context, name: String = "library.db") :
             db.execSQL("DROP TABLE $BOOKS")
             db.execSQL("ALTER TABLE books_v3 RENAME TO $BOOKS")
         }
+        if (oldVersion == 3) {
+            db.execSQL("ALTER TABLE $BOOKS ADD COLUMN line_offset INTEGER")
+            db.execSQL("ALTER TABLE $BOOKS ADD COLUMN controls_hidden INTEGER NOT NULL DEFAULT 0")
+        }
+        if (oldVersion in 3..4) db.execSQL("ALTER TABLE $BOOKS ADD COLUMN return_path TEXT")
     }
 
     /** Records what book [id] is. A book new to the library arrives at the top. */
@@ -110,9 +120,9 @@ class Library(context: Context, name: String = "library.db") :
         writableDatabase.update(BOOKS, values, "id = ?", arrayOf(id))
     }
 
-    fun position(id: String): Locator? = readableDatabase.query(
+    fun position(id: String): ReadingState? = readableDatabase.query(
         BOOKS,
-        arrayOf("chapter", "block", "char_offset", "quote_before", "quote_after"),
+        arrayOf("chapter", "block", "char_offset", "quote_before", "quote_after", "line_offset", "controls_hidden", "return_path"),
         "id = ? AND chapter IS NOT NULL",
         arrayOf(id),
         null,
@@ -120,24 +130,67 @@ class Library(context: Context, name: String = "library.db") :
         null,
     ).use { cursor ->
         if (!cursor.moveToFirst()) return null
-        Locator(Position(cursor.getInt(0), cursor.getInt(1), cursor.getInt(2)), cursor.getString(3), cursor.getString(4))
+        val locator = Locator(Position(cursor.getInt(0), cursor.getInt(1), cursor.getInt(2)), cursor.getString(3), cursor.getString(4))
+        val place = ReadingPlace(locator, if (cursor.isNull(5)) null else cursor.getInt(5), controlsHidden = cursor.getInt(6) != 0)
+        readState(place, cursor.getString(7))
     }
 
     /**
-     * Remembers [locator] as the reader's place in book [id], with [wordsRead] words before it. The
+     * Remembers [state] as the reader's place in book [id], with [wordsRead] words before it. The
      * book is [finished] when the end of the book shows at that place.
      */
-    fun savePosition(id: String, locator: Locator, wordsRead: Int, finished: Boolean) {
+    fun savePosition(id: String, state: ReadingState, wordsRead: Int, finished: Boolean) {
+        val place = state.place
+        val locator = place.locator
         val values = ContentValues().apply {
             put("chapter", locator.position.chapter)
             put("block", locator.position.block)
             put("char_offset", locator.position.offset)
             put("quote_before", locator.before)
             put("quote_after", locator.after)
+            put("line_offset", place.lineOffset)
+            put("controls_hidden", if (place.controlsHidden) 1 else 0)
+            put("return_path", state.returnPath())
             put("words_read", wordsRead)
             put("finished", if (finished) 1 else 0)
         }
         writableDatabase.update(BOOKS, values, "id = ?", arrayOf(id))
+    }
+
+    // Current place and return path change in one SQLite update, including the last pop.
+    private fun ReadingState.returnPath(): String? {
+        if (returns.isEmpty()) return null
+        val path = JSONArray().put(place.fromSearch)
+        // Keep the SQLite row well within a cursor window even after prolonged exploration.
+        for (origin in returns.takeLast(MAX_SAVED_JUMPS)) {
+            val locator = origin.locator
+            val position = locator.position
+            path.put(
+                JSONArray().put(position.chapter).put(position.block).put(position.offset)
+                    .put(locator.before).put(locator.after).put(origin.lineOffset)
+                    .put(origin.controlsHidden).put(origin.fromSearch),
+            )
+        }
+        return path.toString()
+    }
+
+    private fun readState(place: ReadingPlace, encoded: String?): ReadingState {
+        if (encoded == null) return ReadingState(place)
+        return try {
+            val path = JSONArray(encoded)
+            val returns = buildList {
+                for (i in 1 until path.length()) {
+                    val item = path.getJSONArray(i)
+                    val position = Position(item.getInt(0), item.getInt(1), item.getInt(2))
+                    val locator = Locator(position, item.getString(3), item.getString(4))
+                    add(ReadingPlace(locator, if (item.isNull(5)) null else item.getInt(5), item.getBoolean(6), item.getBoolean(7)))
+                }
+            }
+            ReadingState(place.copy(fromSearch = path.getBoolean(0)), returns)
+        } catch (_: JSONException) {
+            // A damaged return path must never prevent opening the saved line.
+            ReadingState(place)
+        }
     }
 
     /** The book opened most recently, or null before the first one. */
@@ -181,6 +234,7 @@ class Library(context: Context, name: String = "library.db") :
     )
 
     private companion object {
+        const val MAX_SAVED_JUMPS = 256
         const val BOOKS = "books"
         val SHELVED = arrayOf("id", "title", "author", "description", "cover", "words", "words_read", "finished", "opened_at", "added_at")
 
@@ -202,7 +256,10 @@ class Library(context: Context, name: String = "library.db") :
                     block INTEGER,
                     char_offset INTEGER,
                     quote_before TEXT,
-                    quote_after TEXT
+                    quote_after TEXT,
+                    line_offset INTEGER,
+                    controls_hidden INTEGER NOT NULL DEFAULT 0,
+                    return_path TEXT
                 )
                 """.trimIndent(),
             )

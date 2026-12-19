@@ -86,6 +86,61 @@ surrounding text**. The numbers make it fast; the quote makes it survive
 re-conversion with a newer engine and, in the second release, other devices.
 Positions never depend on font, text size or screen.
 
+The app saves the reading line's pixel offset below the system bars alongside its
+locator. Reopening restores the same view. After reflow, the line containing the
+saved character keeps that offset wherever the new layout allows it.
+Automatic resume also restores whether the controls were visible. Choosing a
+book explicitly brings the controls up.
+
+Each jump remembers the same information for Back. Consecutive search results
+share one return until the reader scrolls, and a scrub counts as one jump.
+Predictive Back draws the return passage in a second viewport sharing the same
+layout cache. Only committing the gesture moves the reading position and marks
+the line. The library saves the latest 256 returns with the current place in one
+write for automatic resume. Explicitly choosing a book starts a new history.
+
+### Reading time
+
+The word index is independent of layout. Release builds use 230 words per
+minute until reader validation establishes that personalization improves both
+chapter and book estimates. Debug builds exercise the adaptive estimator on
+books with a declared language and word-based counts. Books that count individual
+characters keep the default. There is no speed control or reading log.
+
+Only a touch scroll that comes to rest inside the previous screen's prose can
+contribute. A jump, overlay, focus loss or reflow breaks the observation. A
+backward correction and the scroll back over it earn no credit. Looking back
+or returning to the scrubber dot preserves the last displayed answers. The view
+captures positions and monotonic time, then a worker resolves word counts.
+Completed fragments combine across visits into groups of at least 45 seconds.
+A fragment can take at most 90 seconds and at most two seconds per word plus
+ten seconds of hesitation. A completed group must average 30–600 words per
+minute. Faster traversal and slower near-idle groups are discarded. These
+bounds need reader validation. After three groups the target is the median
+time per word of up to five groups.
+
+The two displayed rates change only with the controls hidden. The chapter
+follows the median. For the book, when some groups are faster and others slower
+than the last displayed rate and the median differs by less than 10%, the
+target stays at that displayed rate. Consistent small changes still count.
+Each step is at most 5% of the previous rate, with a further limit of five
+minutes per step on the book estimate. Between glances the chapter can rise by
+at most one minute and the book normally by five. If four of the last five
+groups take at least 10% more time per word than the last shown book rate,
+or four take at least 10% less, the book limit can grow to 4% of the last
+displayed minutes, rounded down and capped at twelve. The same limits bound
+extra decreases beyond forward progress. Weaker evidence can bring an earlier
+correction back toward the ordinary limit without forcing a jump.
+The bar and current contents row agree, as do the contents total and library.
+The final section uses the book estimate throughout.
+
+The shelf indexes file names at startup. Only the book opening and tiles
+requested by the library grid need their records read. A tile reserves the
+time label's space until it has the saved answer. The shelf serializes changes
+to an atomic file per book in `noBackupFilesDir`. It holds the aggregate rates,
+incomplete group totals and last displayed references. Deleting the book deletes its record. No timestamps or text enter
+these files, and a missing or unreadable record leaves position restore intact.
+
 ### 3. Layout engine (`app`)
 
 Positions blocks; Android's text system draws the letters. Only content near the

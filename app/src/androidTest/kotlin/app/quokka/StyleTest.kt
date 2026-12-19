@@ -69,8 +69,10 @@ class StyleTest {
     fun eachTypefaceSetsThePageLiveAtTheSameLine() {
         assumeTrue(step == null)
         val view = open(Books.FRANKENSTEIN, Books.FRANKENSTEIN_TITLE, Position(8, 2))
+        Device.readOn(-Device.px(12f).toInt())
         val before = settled(view)
-        val top = Device.readingTop(view)
+        val top = checkNotNull(onMain { view.lineTopOf(before.position) })
+        assertTrue(top > Device.readingTop(view))
         openSheet()
         for (face in Face.entries.drop(1) + Face.DEFAULT) {
             ui.findObject(By.res(tagOf(face))).click()
