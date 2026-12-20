@@ -12,6 +12,10 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -20,6 +24,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /** A hidden sheet rises to its content, with Material's 56 dp distance and 125 dp/s velocity thresholds. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -33,6 +39,36 @@ internal fun rememberQuokkaSheetState(skipPartial: Boolean = true): SheetState =
 private val FullSheetValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
 @OptIn(ExperimentalMaterial3Api::class)
 private val PartialSheetValues = FullSheetValues + SheetValue.PartiallyExpanded
+
+/** Guards sheet actions against rapid double-taps and animates [sheet] down before [onDismiss]. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun rememberSheetDismisser(sheet: SheetState, onDismiss: () -> Unit): SheetDismisser {
+    val scope = rememberCoroutineScope()
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    return remember(sheet, scope) { SheetDismisser(sheet, scope) { currentOnDismiss() } }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+internal class SheetDismisser(
+    private val sheet: SheetState,
+    private val scope: CoroutineScope,
+    private val onDismiss: () -> Unit,
+) {
+    var dismissing = false
+        private set
+
+    /** Hides the sheet once, ignoring repeated taps; [before] runs right away and [after] once hidden. */
+    fun dismiss(before: (() -> Unit)? = null, after: (() -> Unit)? = null) {
+        if (dismissing) return
+        dismissing = true
+        before?.invoke()
+        scope.launch { sheet.hide() }.invokeOnCompletion {
+            after?.invoke()
+            onDismiss()
+        }
+    }
+}
 
 /** A modal sheet for secondary actions and lists. */
 @OptIn(ExperimentalMaterial3Api::class)

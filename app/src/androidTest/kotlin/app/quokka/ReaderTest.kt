@@ -154,6 +154,25 @@ class ReaderTest {
     }
 
     @Test
+    fun reentryMarkClearsAfterScrollingOffScreen() {
+        openFromAnotherApp(Books.FRANKENSTEIN)
+        val view = reader(Books.FRANKENSTEIN_TITLE)
+        assertTrue(onMain { view.jumpTo(Position(10, 0)) })
+        settled(view)
+        onMain { view.markReadingLine() }
+        val marked = checkNotNull(onMain { view.markedLine })
+        // Fling past a full screen so the marked block leaves the screen and stops drawing.
+        repeat(2) {
+            flingForward()
+            settled(view)
+        }
+        assertTrue("Still near marked block", settled(view).position != marked)
+        Device.waitFor(5_000, "the off-screen re-entry mark to clear") {
+            Unit.takeIf { onMain { view.markedLine == null } }
+        }
+    }
+
+    @Test
     fun pinchResizesTheTextAndKeepsTheLineUnderTheFingers() {
         openFromAnotherApp(Books.FRANKENSTEIN)
         val view = reader(Books.FRANKENSTEIN_TITLE)

@@ -3,6 +3,8 @@ package app.quokka.engine.convert
 import app.quokka.engine.model.RelativeSize
 import app.quokka.engine.model.RelativeUnit
 import org.jsoup.nodes.Element
+import org.jsoup.select.Evaluator
+import org.jsoup.select.QueryParser
 import org.jsoup.select.Selector
 
 /**
@@ -11,32 +13,49 @@ import org.jsoup.select.Selector
  * pictures set relative to the text. Every other property is ignored on purpose (Principle 4).
  */
 internal class StyleSheet(private val rules: List<Rule>) {
-    internal data class Rule(val selector: String, val specificity: Int, val order: Int, val declarations: Map<String, String>)
+    internal data class Rule(val evaluator: Evaluator, val specificity: Int, val order: Int, val declarations: Map<String, String>)
+
+    private class MergedDeclarations(capacity: Int) : LinkedHashMap<String, String>(capacity)
+
+    private val ordered: List<Rule> by lazy { rules.sortedWith(ruleOrder) }
 
     /** Matches the sheet against a document once, returning each element's declared properties. */
     fun match(root: Element): Map<Element, Map<String, String>> {
-        val matched = HashMap<Element, MutableList<Rule>>()
-        for (rule in rules) {
+        if (ordered.isEmpty()) return emptyMap()
+        val result = HashMap<Element, Map<String, String>>()
+        for (rule in ordered) {
             val elements = try {
-                root.select(rule.selector)
+                root.select(rule.evaluator)
             } catch (_: Selector.SelectorParseException) {
                 continue
             } catch (_: IllegalArgumentException) {
                 continue
             }
-            for (element in elements) matched.getOrPut(element) { mutableListOf() }.add(rule)
-        }
-        val result = HashMap<Element, Map<String, String>>(matched.size)
-        for ((element, list) in matched) {
-            val declared = LinkedHashMap<String, String>()
-            list.sortedWith(compareBy({ it.specificity }, { it.order })).forEach { declared.putAll(it.declarations) }
-            result[element] = declared
+            for (element in elements) {
+                val existing = result[element]
+                when {
+                    existing == null -> result[element] = rule.declarations
+                    existing is MergedDeclarations -> existing.putAll(rule.declarations)
+                    else -> result[element] = MergedDeclarations(existing.size + rule.declarations.size).apply {
+                        putAll(existing)
+                        putAll(rule.declarations)
+                    }
+                }
+            }
         }
         return result
     }
 
     companion object {
         val EMPTY = StyleSheet(emptyList())
+
+        private val ruleOrder = compareBy<Rule>({ it.specificity }, { it.order })
+        private val whitespace = Regex("\\s+")
+        private val blockComment = Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL)
+        private val quotedString = Regex("\"[^\"]*\"|'[^']*'")
+        private val idSelector = Regex("#[\\w-]+")
+        private val classSelector = Regex("\\.[\\w-]+|\\[[^]]*]|:(?!not\\b)[\\w-]+")
+        private val typeSelector = Regex("(^|[\\s>+~(])([a-zA-Z][\\w-]*)")
 
         /** Properties the converter understands. Everything else is dropped while parsing. */
         private val relevant = setOf(
@@ -52,13 +71,24 @@ internal class StyleSheet(private val rules: List<Rule>) {
                 val declarations = parseDeclarations(body)
                 if (declarations.isEmpty()) return@parseBlock
                 for (selector in splitSelectors(selectors)) {
-                    rules += Rule(selector, specificity(selector), order++, declarations)
+                    val evaluator = try {
+                        QueryParser.parse(selector)
+                    } catch (_: Selector.SelectorParseException) {
+                        continue
+                    } catch (_: IllegalArgumentException) {
+                        continue
+                    }
+                    rules += Rule(evaluator, specificity(selector), order++, declarations)
                 }
             }
             return StyleSheet(rules)
         }
 
-        fun combine(sheets: List<StyleSheet>) = StyleSheet(sheets.flatMap { it.rules })
+        fun combine(sheets: List<StyleSheet>): StyleSheet = when (sheets.size) {
+            0 -> EMPTY
+            1 -> sheets[0]
+            else -> StyleSheet(sheets.flatMap { it.rules })
+        }
 
         fun parseDeclarations(body: String): Map<String, String> {
             val result = LinkedHashMap<String, String>()
@@ -79,7 +109,7 @@ internal class StyleSheet(private val rules: List<Rule>) {
         }
 
         private fun expandFontShorthand(value: String, into: MutableMap<String, String>) {
-            val tokens = value.split(Regex("\\s+"))
+            val tokens = value.split(whitespace)
             for (token in tokens) {
                 when {
                     token == "italic" || token == "oblique" -> into["font-style"] = token
@@ -94,7 +124,7 @@ internal class StyleSheet(private val rules: List<Rule>) {
 
         private val sizeKeywords = setOf("xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large", "smaller", "larger")
 
-        private fun stripComments(css: String): String = css.replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), " ")
+        private fun stripComments(css: String): String = css.replace(blockComment, " ")
 
         /** Walks rules, descending into @media and @supports, skipping other at-rules. */
         private fun parseBlock(css: String, onRule: (selectors: String, body: String) -> Unit) {
@@ -179,10 +209,10 @@ internal class StyleSheet(private val rules: List<Rule>) {
 
         /** Specificity packed as ids * 10000 + classes * 100 + types. */
         fun specificity(selector: String): Int {
-            val withoutStrings = selector.replace(Regex("\"[^\"]*\"|'[^']*'"), "")
-            val ids = Regex("#[\\w-]+").findAll(withoutStrings).count()
-            val classes = Regex("\\.[\\w-]+|\\[[^]]*]|:(?!not\\b)[\\w-]+").findAll(withoutStrings).count()
-            val types = Regex("(^|[\\s>+~(])([a-zA-Z][\\w-]*)").findAll(withoutStrings).count()
+            val withoutStrings = selector.replace(quotedString, "")
+            val ids = idSelector.findAll(withoutStrings).count()
+            val classes = classSelector.findAll(withoutStrings).count()
+            val types = typeSelector.findAll(withoutStrings).count()
             return ids * 10000 + classes * 100 + types
         }
     }
@@ -213,10 +243,21 @@ internal enum class VerticalAlign { BASELINE, SUPER, SUB }
 
 /** Applies declared properties to a parent's computed style, following CSS inheritance. */
 internal object Cascade {
+    private val fontSizePattern = Regex("^(-?[0-9]*\\.?[0-9]+)([a-z%]*)$")
+
     fun compute(parent: ComputedStyle, tagDefaults: Map<String, String>, declared: Map<String, String>): ComputedStyle {
-        val properties = tagDefaults + declared
+        val properties = when {
+            tagDefaults.isEmpty() -> declared
+            declared.isEmpty() -> tagDefaults
+            else -> tagDefaults + declared
+        }
         // Inherited properties start from the parent; others start from their initial values.
-        var style = parent.copy(display = null, verticalAlign = VerticalAlign.BASELINE, hidden = parent.hidden, outOfFlow = false)
+        var style = if (properties.isEmpty() && parent.display == null && parent.verticalAlign == VerticalAlign.BASELINE && !parent.outOfFlow) {
+            return parent
+        } else {
+            parent.copy(display = null, verticalAlign = VerticalAlign.BASELINE, outOfFlow = false)
+        }
+        if (properties.isEmpty()) return style
         properties["font-style"]?.let { style = style.copy(italic = it == "italic" || it == "oblique") }
         properties["font-weight"]?.let { value ->
             style = style.copy(
@@ -296,7 +337,7 @@ internal object Cascade {
             else -> null
         }
         if (keyword != null) return keyword
-        val number = Regex("^(-?[0-9]*\\.?[0-9]+)([a-z%]*)$").find(value) ?: return parent
+        val number = fontSizePattern.find(value) ?: return parent
         val amount = number.groupValues[1].toDoubleOrNull() ?: return parent
         return when (number.groupValues[2]) {
             "em", "" -> parent * amount

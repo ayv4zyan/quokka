@@ -187,16 +187,15 @@ internal fun FloatingActions(
                 .drawWithContent {
                     drawContent()
                     // The handles again, over the bar and its shadow, exactly where the text draws them under it.
-                    if (!shownState.value) return@drawWithContent
+                    if (!shownState.value || !hasPosition[0]) return@drawWithContent
                     val at = anchor() ?: return@drawWithContent
                     if (at.handles.isEmpty()) return@drawWithContent
-                    val position = place(at, size.width.roundToInt(), size.height.roundToInt())
                     val scale = SHOWN_FROM + (1f - SHOWN_FROM) * alphaState.value
                     val reach = SHADOW_REACH.toPx()
                     val width = barSize[0] * scale
                     val height = barSize[1] * scale
-                    val left = position.x + (barSize[0] - width) / 2 - reach
-                    val top = position.y + (barSize[1] - height) / 2 - reach
+                    val left = lastPosition[0] + (barSize[0] - width) / 2 - reach
+                    val top = lastPosition[1] + (barSize[1] - height) / 2 - reach
                     clip.rewind()
                     clip.addRoundRect(RoundRect(left, top, left + width + 2 * reach, top + height + 2 * reach, CornerRadius(height / 2 + reach)))
                     val dx = -origin.value.x.roundToInt()
@@ -225,11 +224,12 @@ internal fun FloatingActions(
                                 val belowExtra = NOTCH_BELOW.toPx()
                                 val handleTouch = HANDLE_TOUCH.toPx()
                                 val maxDepth = placeable.height / 2f - ICON_CENTER_CLEARANCE.toPx()
-                                notches.value = at.handles.map { spot ->
+                                val nextNotches = at.handles.map { spot ->
                                     handleNotch(spot, left, top, minWidth, belowExtra, handleTouch, maxDepth).let {
                                         Rect(it.left, it.top, it.right, it.bottom)
                                     }
                                 }
+                                if (notches.value != nextNotches) notches.value = nextNotches
                             }
                         } else {
                             if (!hasPosition[0]) return@layout

@@ -298,6 +298,16 @@ class ViewportTest {
         assertEquals(viewport.topOf(12) + 3, viewport.hit(viewport.topOf(12) + 3).let { viewport.topOf(it.index) + it.y })
     }
 
+    @Test
+    fun `resizing directly to a saved place never measures the start of the book`() {
+        val measured = mutableSetOf<Int>()
+        val viewport = Viewport(stream, BlockSource { i -> measured += i; geometry[i] })
+        val saved = ReadingPlace(Locators.locate(book, Position(2, 0, 0)), lineOffset = 0)
+        viewport.resize(SCREEN, saved, TOP)
+        assertTrue(0 !in measured, "Expected block 0 not to be measured, measured=$measured")
+        assertEquals(Position(2, 0, 0), viewport.locator(TOP).position)
+    }
+
     private companion object {
         const val LINE = 50
         const val CHARS = 10

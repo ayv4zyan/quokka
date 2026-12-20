@@ -81,7 +81,7 @@ fun SheetHeading(
     val covering by remember(list, index) {
         derivedStateOf { list.firstVisibleItemIndex > index || list.firstVisibleItemIndex == index && list.firstVisibleItemScrollOffset > 0 }
     }
-    val edge by animateFloatAsState(if (covering) 1f else 0f, label = "heading edge")
+    val edge = animateFloatAsState(if (covering) 1f else 0f, label = "heading edge")
     val hairline = MaterialTheme.colorScheme.outlineVariant
     Box(
         Modifier
@@ -89,9 +89,10 @@ fun SheetHeading(
             .background(background)
             .drawWithContent {
                 drawContent()
-                if (edge > 0f) {
+                val alpha = edge.value
+                if (alpha > 0f) {
                     val y = size.height - HAIRLINE.toPx() / 2
-                    drawLine(hairline, Offset(0f, y), Offset(size.width, y), HAIRLINE.toPx(), alpha = edge)
+                    drawLine(hairline, Offset(0f, y), Offset(size.width, y), HAIRLINE.toPx(), alpha = alpha)
                 }
             }
             .heightIn(min = SheetHeadingHeight)

@@ -377,6 +377,8 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         pace = null
         savePlace()
         stopFling()
+        resetTouch()
+        selection.close()
         mark.clear()
         markOnLayout = false
         found.clear()
@@ -519,6 +521,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         preview = null
         previous.stop()
         pace?.interrupt()
+        laidOut?.let(::prefetchFor)
         invalidate()
     }
 
@@ -688,8 +691,21 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
 
     override fun onDetachedFromWindow() {
         pace?.interrupt()
+        removeCallbacks(saveWhenStill)
         stopFling()
+        resetTouch()
         super.onDetachedFromWindow()
+    }
+
+    private fun resetTouch() {
+        pinching = false
+        dragging = false
+        touchMoved = false
+        activePointer = MotionEvent.INVALID_POINTER_ID
+        topEdge.finish()
+        bottomEdge.finish()
+        velocityTracker?.recycle()
+        velocityTracker = null
     }
 
     /** Lays the book out again for the current size, insets, text size, face and colors, keeping the reader's line in place. */
@@ -702,8 +718,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         val place = if (previous != null) session.viewport.readingPlace(previous.insets.top) else pending
         pending = null
         session.cache.configure(factory(session))
-        session.viewport.height = height
-        if (place != null) session.viewport.restore(place, systemInsets.top)
+        session.viewport.resize(height, place, systemInsets.top)
         val fadeEnd = systemInsets.top.toFloat()
         val clear = colors.page and 0x00FFFFFF
         statusFade.shader = LinearGradient(0f, 0f, 0f, fadeEnd, intArrayOf(colors.page, colors.page, clear), floatArrayOf(0f, STATUS_FADE_SOLID, 1f), Shader.TileMode.CLAMP)
@@ -749,7 +764,11 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
                 drawBlocks(this, session, pinchStartY - pinchY / pinchScale, pinchStartY + (height - pinchY) / pinchScale)
             }
         } else {
-            selection.drawText(canvas) { drawBlocks(it, session, 0f, height.toFloat()) }
+            if (selection.magnifying) {
+                selection.drawText(canvas) { drawBlocks(it, session, 0f, height.toFloat()) }
+            } else {
+                drawBlocks(canvas, session, 0f, height.toFloat())
+            }
             selection.drawHandles(canvas)
         }
         drawEdges(canvas)
@@ -827,9 +846,7 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
         return used
     }
 
-    /** Asks for the blocks around the new position and redraws. */
-    private fun scrolled() {
-        val session = session ?: return
+    private fun prefetchFor(session: Session) {
         // A fling lays out the way it is going, as far as it will travel, up to five screens.
         val flingAhead = if (scroller.isFinished) 0 else min(abs(scroller.finalY - scroller.currY), height * 5)
         val forward = scroller.isFinished || scroller.finalY >= scroller.currY
@@ -837,7 +854,14 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
             session.viewport.index,
             ahead = height * 3 + if (forward) flingAhead else 0,
             behind = height * 2 + if (forward) 0 else flingAhead,
+            evict = preview == null,
         )
+    }
+
+    /** Asks for the blocks around the new position and redraws. */
+    private fun scrolled() {
+        val session = session ?: return
+        prefetchFor(session)
         invalidate()
         selection.moved()
         access.moved()

@@ -19,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -98,9 +97,18 @@ fun SheetDragHandle(modifier: Modifier = Modifier) {
     Box(
         modifier
             .fillMaxWidth()
-            .drawWithContent {
-                drawContent()
-                drawSheetTopRim(edge, SheetCornerRadius.toPx(), SheetEdgeWidth.toPx())
+            .drawWithCache {
+                if (edge.alpha == 0f || size.width <= 0f || size.height <= 0f) {
+                    onDrawWithContent { drawContent() }
+                } else {
+                    val strokeWidth = SheetEdgeWidth.toPx()
+                    val path = sheetTopRimPath(size.width, size.height, SheetCornerRadius.toPx(), strokeWidth)
+                    val stroke = Stroke(width = strokeWidth)
+                    onDrawWithContent {
+                        drawContent()
+                        drawPath(path, color = edge, style = stroke)
+                    }
+                }
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -223,12 +231,11 @@ fun Modifier.floatingPillSurface(shape: Shape, color: Color): Modifier {
 internal fun SheetState.offsetOrNull(): Float? =
     if (hasPartiallyExpandedState || hasExpandedState) runCatching { requireOffset() }.getOrNull() else null
 
-/** Strokes only the top rounded edge of a bottom sheet so vertical screen edges stay clean. */
-private fun DrawScope.drawSheetTopRim(color: Color, cornerRadius: Float, strokeWidth: Float) {
-    if (color.alpha == 0f || size.width <= 0f || size.height <= 0f) return
+/** Path hugging only the top rounded edge of a bottom sheet so vertical screen edges stay clean. */
+private fun sheetTopRimPath(width: Float, height: Float, cornerRadius: Float, strokeWidth: Float): Path {
     val half = strokeWidth / 2f
-    val r = (cornerRadius - half).coerceIn(0f, minOf(size.width / 2f - half, size.height - half).coerceAtLeast(0f))
-    val path = Path().apply {
+    val r = (cornerRadius - half).coerceIn(0f, minOf(width / 2f - half, height - half).coerceAtLeast(0f))
+    return Path().apply {
         moveTo(half, half + r)
         arcTo(
             rect = Rect(half, half, half + 2 * r, half + 2 * r),
@@ -236,15 +243,14 @@ private fun DrawScope.drawSheetTopRim(color: Color, cornerRadius: Float, strokeW
             sweepAngleDegrees = 90f,
             forceMoveTo = false,
         )
-        lineTo(size.width - half - r, half)
+        lineTo(width - half - r, half)
         arcTo(
-            rect = Rect(size.width - half - 2 * r, half, size.width - half, half + 2 * r),
+            rect = Rect(width - half - 2 * r, half, width - half, half + 2 * r),
             startAngleDegrees = 270f,
             sweepAngleDegrees = 90f,
             forceMoveTo = false,
         )
     }
-    drawPath(path, color = color, style = Stroke(width = strokeWidth))
 }
 
 /**

@@ -27,7 +27,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -39,7 +38,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,8 +93,7 @@ fun StyleSheet(style: ReadingStyle, onDismiss: () -> Unit) {
 /** A typeface to choose: "Aa" and its name, set in the face itself, as large as every other face's. */
 @Composable
 private fun Swatch(face: Face, fonts: FaceFonts, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val family = remember(fonts) { FontFamily(fonts.family) }
-    val shape = RoundedCornerShape(16.dp)
+    val family = fonts.composeFamily
     val scheme = MaterialTheme.colorScheme
     val container by animateColorAsState(if (selected) scheme.secondaryContainer else sheetControlSurfaceColor(), label = "swatch")
     val border by animateColorAsState(if (selected) scheme.primary else Color.Transparent, label = "swatch border")
@@ -105,9 +102,9 @@ private fun Swatch(face: Face, fonts: FaceFonts, selected: Boolean, onClick: () 
     Box(
         modifier
             .height(SWATCH_HEIGHT)
-            .clip(shape)
+            .clip(SWATCH_SHAPE)
             .background(container)
-            .border(2.dp, border, shape)
+            .border(2.dp, border, SWATCH_SHAPE)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 4.dp)
             .testTag(tagOf(face)),
@@ -146,6 +143,7 @@ fun tagOf(theme: Theme) = "theme-${theme.name.lowercase()}"
 
 private val SAMPLE_SIZE = 28.sp
 private val SWATCH_HEIGHT = 96.dp
+private val SWATCH_SHAPE = RoundedCornerShape(16.dp)
 private val SAMPLE_BASELINE = 50.dp
 private val NAME_BASELINE = 78.dp
 

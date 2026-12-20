@@ -41,7 +41,7 @@ class EpubArchive internal constructor(file: File, private var remaining: Long?)
                 if (characters > MAX_PATH_CHARS) throw EpubException.NotAnEpub("Too many ZIP path characters")
                 val path = normalize(entry.name)
                 paths[path] = entry.name
-                lowercase[path.lowercase()] = entry.name
+                lowercase[path.lowercase()] = path
             }
             entries = paths
             entriesLowercase = lowercase
@@ -57,11 +57,11 @@ class EpubArchive internal constructor(file: File, private var remaining: Long?)
     /** Finds the real path for [path], or null if the archive doesn't contain it. */
     fun resolve(path: String): String? {
         val normalized = normalize(path)
-        entries[normalized]?.let { return normalize(it) }
+        if (normalized in entries) return normalized
         val decoded = normalize(percentDecode(path))
-        entries[decoded]?.let { return normalize(it) }
-        entriesLowercase[normalized.lowercase()]?.let { return normalize(it) }
-        entriesLowercase[decoded.lowercase()]?.let { return normalize(it) }
+        if (decoded in entries) return decoded
+        entriesLowercase[normalized.lowercase()]?.let { return it }
+        entriesLowercase[decoded.lowercase()]?.let { return it }
         return null
     }
 

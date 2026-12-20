@@ -324,6 +324,31 @@ class LibraryStoreTest {
         assertEquals(place, library.position("a"))
     }
 
+    @Test
+    fun removingABookWhileAnotherIsAddedNeverResurrectsIt() {
+        val id = books.add(Books.epub("Gone", withCover = false).inputStream())
+        library.describe(id, facts("Gone"))
+        val provider = object : ContentProvider() {
+            override fun onCreate() = true
+            override fun getType(uri: Uri) = "application/octet-stream"
+            override fun insert(uri: Uri, values: ContentValues?) = error("Unexpected insert")
+            override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = error("Unexpected delete")
+            override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = error("Unexpected update")
+            override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): MatrixCursor =
+                MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME)).apply { addRow(arrayOf("note.txt")) }
+        }
+        val app = QuokkaApp.of(context)
+        val shelf = Shelf(books, library, Highlights(library), ContentResolver.wrap(provider), app.diskScope)
+        shelf.load()
+        assertEquals(listOf(id), shelf.state.value.books!!.map { it.id })
+
+        shelf.remove(id)
+        shelf.add(listOf("content://test/note".toUri()))
+
+        val done = Device.waitFor { shelf.state.value.takeIf { it.adding.isEmpty() && id !in library } }
+        assertTrue("Removed book resurrected: ${done.books}", done.books.orEmpty().none { it.id == id })
+    }
+
     private fun facts(title: String, words: Int = 1000, cover: File? = null) = BookFacts(title, "Someone", null, cover, words)
 
     private fun highlight(id: String): Highlight {

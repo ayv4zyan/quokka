@@ -138,10 +138,10 @@ fun NoteSheet(
     // Swiped away or closed: nothing stays open under a hidden sheet.
     LaunchedEffect(sheet) {
         var up = false
-        snapshotFlow { sheet.currentValue }.collect { value ->
-            if (value == SheetValue.Expanded) {
+        snapshotFlow { sheet.currentValue to sheet.targetValue }.collect { (current, target) ->
+            if (current == SheetValue.Expanded || target == SheetValue.Expanded) {
                 up = true
-            } else if (up) {
+            } else if (up && current == SheetValue.Hidden && target == SheetValue.Hidden) {
                 up = false
                 notes.close()
                 shown = emptyList()
@@ -239,8 +239,8 @@ private fun Page(
     LaunchedEffect(page, view) {
         val laidOut = view ?: return@LaunchedEffect
         if (page.placed) return@LaunchedEffect
-        snapshotFlow { scroll.maxValue }.first { it in 1 until Int.MAX_VALUE }
-        scroll.scrollTo(laidOut.scrollTo(page.focus))
+        val maxScroll = snapshotFlow { scroll.maxValue }.first { it < Int.MAX_VALUE }
+        if (maxScroll > 0) scroll.scrollTo(laidOut.scrollTo(page.focus))
         page.placed = true
     }
     // With TalkBack, the note is read as it opens, from where it opened.

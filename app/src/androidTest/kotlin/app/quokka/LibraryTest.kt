@@ -1,9 +1,11 @@
 package app.quokka
 
+import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.createBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
@@ -24,6 +26,7 @@ import app.quokka.engine.position.Locator
 import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
+import app.quokka.library.BookFacts
 import app.quokka.library.Highlight
 import app.quokka.library.TAG_ADD
 import app.quokka.library.TAG_ADDING
@@ -39,6 +42,7 @@ import app.quokka.reader.ReaderView
 import app.quokka.reader.chrome.TAG_BAR
 import app.quokka.reader.chrome.TAG_TIME_LEFT
 import app.quokka.style.Theme
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -348,6 +352,65 @@ class LibraryTest {
         // A finished book isn't the one to continue.
         assertFalse(ui.hasObject(By.res(TAG_CONTINUE)))
         screenshot("library-finished")
+    }
+
+    @Test
+    fun pictureCoverReloadsWhenTheFileChangesOnAReusedTile() {
+        val title = "Changing Cover"
+        val redFile = solidCover("cover-red-", Color.RED)
+        val blueFile = solidCover("cover-blue-", Color.BLUE)
+        val id = runBlocking(app.disk) {
+            app.shelf.load()
+            val id = app.books.add(Books.epub(title, withCover = false).inputStream())
+            app.library.describe(id, BookFacts(title, "Author", null, redFile, 1_000), added = true)
+            app.shelf.refresh()
+            id
+        }
+        try {
+            launch()
+            library()
+            waitFor(what = "the initial red cover to render") {
+                val pixel = coverCenterPixel(tile(title)) ?: return@waitFor null
+                Unit.takeIf { Color.red(pixel) > 200 && Color.green(pixel) < 50 && Color.blue(pixel) < 50 }
+            }
+
+            // Updating the same book's cover path reuses the grid item slot (key = { it.id }).
+            runBlocking(app.disk) {
+                app.library.describe(id, BookFacts(title, "Author", null, blueFile, 1_000))
+                app.shelf.refresh()
+            }
+            waitFor(what = "the reused tile to reload and render the new blue cover") {
+                val pixel = coverCenterPixel(tile(title)) ?: return@waitFor null
+                Unit.takeIf { Color.blue(pixel) > 200 && Color.red(pixel) < 50 && Color.green(pixel) < 50 }
+            }
+        } finally {
+            runBlocking(app.disk) {
+                app.shelf.forget(id)
+                app.books.remove(id)
+                app.shelf.refresh()
+            }
+            redFile.delete()
+            blueFile.delete()
+        }
+    }
+
+    private fun solidCover(prefix: String, color: Int): File {
+        val file = File.createTempFile(prefix, ".png", app.cacheDir)
+        val bitmap = createBitmap(200, 300)
+        bitmap.eraseColor(color)
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        return file
+    }
+
+    private fun coverCenterPixel(tile: UiObject2): Int? {
+        val bounds = Device.boundsOrNull(tile) ?: return null
+        val shot = Device.pixels()
+        return try {
+            shot.getPixel(bounds.centerX(), bounds.top + bounds.width() * 3 / 4)
+        } finally {
+            shot.recycle()
+        }
     }
 
     /** Goes from the book on screen to the library, with the chrome hidden so back leaves the book at once. */

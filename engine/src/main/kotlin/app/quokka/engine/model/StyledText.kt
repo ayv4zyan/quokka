@@ -62,3 +62,9 @@ data class InternalTarget(val range: BlockRange) : LinkTarget
 @Serializable
 @SerialName("external")
 data class ExternalTarget(val url: String) : LinkTarget
+
+internal fun Span.internalTarget(): BlockRange? = when (val style = style) {
+    is NoteRef -> style.target
+    is Link -> (style.target as? InternalTarget)?.range
+    else -> null
+}

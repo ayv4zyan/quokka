@@ -165,3 +165,28 @@ data class ListMarker(val ordered: Boolean, val number: Int = 1, val numbering: 
 
 @Serializable
 enum class Numbering { DECIMAL, LOWER_ALPHA, UPPER_ALPHA, LOWER_ROMAN, UPPER_ROMAN }
+
+internal fun Block.mapTexts(transform: (StyledText) -> StyledText): Block = when (this) {
+    is Paragraph -> transform(text).let { if (it === text) this else copy(text = it) }
+    is Heading -> transform(text).let { if (it === text) this else copy(text = it) }
+    is Preformatted -> transform(text).let { if (it === text) this else copy(text = it) }
+    is Table -> {
+        var changed = false
+        val mappedRows = rows.map { row ->
+            var rowChanged = false
+            val mappedCells = row.cells.map { cell ->
+                val mapped = transform(cell.text)
+                if (mapped === cell.text) cell else {
+                    rowChanged = true
+                    cell.copy(text = mapped)
+                }
+            }
+            if (!rowChanged) row else {
+                changed = true
+                row.copy(cells = mappedCells)
+            }
+        }
+        if (changed) copy(rows = mappedRows) else this
+    }
+    is Image, is SceneBreak, is Fallback -> this
+}

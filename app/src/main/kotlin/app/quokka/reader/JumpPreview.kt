@@ -49,8 +49,10 @@ internal class JumpPreview(private val view: View, val other: Viewport, private 
     }
 
     fun stop() {
+        animator?.removeAllUpdateListeners()
         animator?.removeAllListeners()
         animator?.cancel()
+        animator = null
     }
 
     inline fun draw(canvas: Canvas, live: Viewport, colors: Typography.Colors, draw: (Viewport) -> Unit) {

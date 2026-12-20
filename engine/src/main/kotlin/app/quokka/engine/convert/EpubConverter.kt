@@ -10,11 +10,10 @@ import app.quokka.engine.epub.RawTocEntry
 import app.quokka.engine.epub.localName
 import app.quokka.engine.epub.parseDocument
 import app.quokka.engine.model.Block
-import app.quokka.engine.model.Book
 import app.quokka.engine.model.BlockRange
+import app.quokka.engine.model.Book
 import app.quokka.engine.model.Chapter
 import app.quokka.engine.model.ExternalTarget
-import app.quokka.engine.model.Fallback
 import app.quokka.engine.model.Heading
 import app.quokka.engine.model.Image
 import app.quokka.engine.model.InlineImage
@@ -22,12 +21,10 @@ import app.quokka.engine.model.InternalTarget
 import app.quokka.engine.model.Link
 import app.quokka.engine.model.NoteRef
 import app.quokka.engine.model.Paragraph
-import app.quokka.engine.model.Preformatted
-import app.quokka.engine.model.SceneBreak
 import app.quokka.engine.model.Stream
 import app.quokka.engine.model.StyledText
-import app.quokka.engine.model.Table
 import app.quokka.engine.model.TocEntry
+import app.quokka.engine.model.mapTexts
 import app.quokka.engine.text.TextStats
 import org.jsoup.nodes.Document
 import java.io.File
@@ -43,6 +40,7 @@ object EpubConverter {
     const val FORMAT_VERSION = 7
 
     private const val MAX_CONVERSION_BYTES = 64L * 1024 * 1024
+    private val whitespace = Regex("\\s+")
 
     @Throws(EpubException::class)
     fun convert(file: File): Book = try {
@@ -66,7 +64,7 @@ object EpubConverter {
         val converted = pkg.spine.mapNotNull { spineItem ->
             val item = readableItem(spineItem.item, pkg.manifest) ?: return@mapNotNull null
             val chapter = if (item.isImage) {
-                ConvertedChapter(listOf(Image(item.path)), emptyList(), emptyMap(), pkg.metadata.language)
+                ConvertedChapter(listOf(Image(item.path)), emptyList(), emptyMap())
             } else {
                 val bytes = archive.read(item.path) ?: return@mapNotNull null
                 val document = parseDocument(bytes)
@@ -77,15 +75,16 @@ object EpubConverter {
         }
 
         // Empty documents (blank separator pages) are dropped; links to them land on the next chapter.
-        val kept = converted.filter { it.third.blocks.isNotEmpty() }
-        val dropped = converted.filter { it.third.blocks.isEmpty() }.map { it.first }.toSet()
+        val (kept, empty) = converted.partition { it.third.blocks.isNotEmpty() }
+        val dropped = empty.mapTo(HashSet(empty.size)) { it.first }
         if (kept.isEmpty()) throw EpubException.Empty()
         val anchors = HashMap<String, BlockRange>()
+        var keptCursor = kept.size
         var nextKept = kept.size
         for (entry in converted.asReversed()) {
-            val keptIndex = kept.indexOf(entry)
-            if (keptIndex >= 0) nextKept = keptIndex
             val (path, _, chapter) = entry
+            val keptIndex = if (chapter.blocks.isNotEmpty()) --keptCursor else -1
+            if (keptIndex >= 0) nextKept = keptIndex
             val target = nextKept.coerceAtMost(kept.size - 1)
             anchors.putIfAbsent(path, BlockRange(target, 0, 1))
             if (keptIndex >= 0) {
@@ -154,27 +153,18 @@ object EpubConverter {
         return StyleSheet.combine(sheets)
     }
 
-    private fun resolveLinks(block: Block, anchors: Map<String, BlockRange>): Block {
-        fun text(styled: StyledText): StyledText {
-            if (styled.spans.none { it.style is Link }) return styled
-            val spans = styled.spans.mapNotNull { span ->
-                val style = span.style
-                val url = ((style as? Link)?.target as? ExternalTarget)?.url ?: return@mapNotNull span
-                when {
-                    url.startsWith(LinkMarker.NOTE) -> resolve(url.removePrefix(LinkMarker.NOTE), anchors)?.let { span.copy(style = NoteRef(it)) }
-                    url.startsWith(LinkMarker.LINK) -> resolve(url.removePrefix(LinkMarker.LINK), anchors)?.let { span.copy(style = Link(InternalTarget(it))) }
-                    else -> span
-                }
+    private fun resolveLinks(block: Block, anchors: Map<String, BlockRange>): Block = block.mapTexts { styled ->
+        if (styled.spans.none { it.style is Link }) return@mapTexts styled
+        val spans = styled.spans.mapNotNull { span ->
+            val style = span.style
+            val url = ((style as? Link)?.target as? ExternalTarget)?.url ?: return@mapNotNull span
+            when {
+                url.startsWith(LinkMarker.NOTE) -> resolve(url.removePrefix(LinkMarker.NOTE), anchors)?.let { span.copy(style = NoteRef(it)) }
+                url.startsWith(LinkMarker.LINK) -> resolve(url.removePrefix(LinkMarker.LINK), anchors)?.let { span.copy(style = Link(InternalTarget(it))) }
+                else -> span
             }
-            return styled.copy(spans = spans)
         }
-        return when (block) {
-            is Paragraph -> block.copy(text = text(block.text))
-            is Heading -> block.copy(text = text(block.text))
-            is Preformatted -> block.copy(text = text(block.text))
-            is Table -> block.copy(rows = block.rows.map { row -> row.copy(cells = row.cells.map { it.copy(text = text(it.text)) }) })
-            is Image, is SceneBreak, is Fallback -> block
-        }
+        styled.copy(spans = spans)
     }
 
     /** A missing fragment still lands at the start of its document. */
@@ -194,7 +184,7 @@ object EpubConverter {
         return TocEntry(withoutCaption(oneLine(title), target, chapters), target, children)
     }
 
-    private fun oneLine(text: String) = text.replace(StyledText.OBJECT_REPLACEMENT, ' ').replace(Regex("\\s+"), " ").trim()
+    private fun oneLine(text: String) = text.replace(StyledText.OBJECT_REPLACEMENT, ' ').replace(whitespace, " ").trim()
 
     /**
      * A label made from the whole text of a heading that held an illustration repeats the

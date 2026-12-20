@@ -111,14 +111,17 @@ fun PictureViewer(open: OpenPicture, onClosed: () -> Unit) {
         val onBlack by remember(viewer) { derivedStateOf { viewer.lifted > 0.5f } }
         LightBars(onBlack)
 
-        LaunchedEffect(viewer) { viewer.lift() }
+        DisposableEffect(open) {
+            onDispose { (open.content as? Viewable.Pixels)?.picture?.open = false }
+        }
+        LaunchedEffect(viewer) { viewer.startLift(this) }
         // The picture shrinks toward its place in the text as a back gesture goes, and lands there when it lets go.
         PredictiveBackHandler { progress ->
             try {
                 progress.collect { viewer.followBack(it.progress) }
                 viewer.close(onClosed)
             } catch (e: CancellationException) {
-                scope.launch { viewer.cancelBack() }
+                viewer.cancelBack(scope)
                 throw e
             }
         }
@@ -134,7 +137,7 @@ fun PictureViewer(open: OpenPicture, onClosed: () -> Unit) {
                 .testTag("picture-viewer")
                 .pointerInput(viewer) {
                     detectTapGestures(
-                        onDoubleTap = { scope.launch { viewer.toggleZoom(it) } },
+                        onDoubleTap = { viewer.startToggleZoom(scope, it) },
                         onTap = { scope.launch { viewer.close(onClosed) } },
                     )
                 }
@@ -152,6 +155,7 @@ fun PictureViewer(open: OpenPicture, onClosed: () -> Unit) {
                     }
                     val vector = drawing
                     if (vector != null) {
+                        if (vector.width <= 0 || vector.height <= 0) return@Canvas
                         withTransform({
                             translate(bounds.left, bounds.top)
                             scale(bounds.width / vector.width, bounds.height / vector.height, pivot = Offset.Zero)
@@ -161,6 +165,7 @@ fun PictureViewer(open: OpenPicture, onClosed: () -> Unit) {
                         return@Canvas
                     }
                     val image = full ?: textCopy ?: return@Canvas
+                    if (image.width <= 0 || image.height <= 0) return@Canvas
                     withTransform({
                         translate(bounds.left, bounds.top)
                         scale(bounds.width / image.width, bounds.height / image.height, pivot = Offset.Zero)
@@ -168,11 +173,14 @@ fun PictureViewer(open: OpenPicture, onClosed: () -> Unit) {
                         drawImage(image)
                     }
                 }
-                is Viewable.Drawing -> withTransform({
-                    translate(bounds.left, bounds.top)
-                    scale(bounds.width / content.drawing.width, bounds.height / content.drawing.height, pivot = Offset.Zero)
-                }) {
-                    drawIntoCanvas { it.nativeCanvas.drawPicture(content.drawing) }
+                is Viewable.Drawing -> {
+                    if (content.drawing.width <= 0 || content.drawing.height <= 0) return@Canvas
+                    withTransform({
+                        translate(bounds.left, bounds.top)
+                        scale(bounds.width / content.drawing.width, bounds.height / content.drawing.height, pivot = Offset.Zero)
+                    }) {
+                        drawIntoCanvas { it.nativeCanvas.drawPicture(content.drawing) }
+                    }
                 }
             }
         }
@@ -236,6 +244,9 @@ private class Viewer(private val open: OpenPicture, private val safe: Rect, dens
     /** The running animation of zoom, pan or drag; a finger stops it. */
     private var motion: Job? = null
 
+    /** The running open/cancel-back lift animation; backing out or closing stops it. */
+    private var liftJob: Job? = null
+
     /** The zoom a double tap goes to. */
     private val closeUp: Float
     private val rest: Float
@@ -282,30 +293,38 @@ private class Viewer(private val open: OpenPicture, private val safe: Rect, dens
 
     private val zoomed get() = scale > 1.01f
 
-    suspend fun lift() {
-        // The copy is on screen over the text before the text lets the picture go, so it never blinks.
-        withFrameNanos { }
-        (open.content as? Viewable.Pixels)?.picture?.open = true
-        animate(0f, 1f, animationSpec = tween(LIFT_MILLIS, easing = FastOutSlowInEasing)) { value, _ -> lifted = value }
+    fun startLift(scope: CoroutineScope) {
+        liftJob?.cancel()
+        liftJob = scope.launch {
+            // The copy is on screen over the text before the text lets the picture go, so it never blinks.
+            withFrameNanos { }
+            (open.content as? Viewable.Pixels)?.picture?.open = true
+            animate(0f, 1f, animationSpec = tween(LIFT_MILLIS, easing = FastOutSlowInEasing)) { value, _ -> lifted = value }
+        }
     }
 
     /** A back gesture has come [progress] of the way, from 0 to 1: the picture shrinks toward the text as far. */
     fun followBack(progress: Float) {
         if (closing) return
+        liftJob?.cancel()
         motion?.cancel()
         lifted = 1f - progress * BACK_TRAVEL
     }
 
     /** The reader changed their mind: the picture goes back to rest. */
-    suspend fun cancelBack() {
+    fun cancelBack(scope: CoroutineScope) {
         if (closing) return
-        animate(lifted, 1f, animationSpec = tween(ZOOM_MILLIS, easing = FastOutSlowInEasing)) { value, _ -> lifted = value }
+        liftJob?.cancel()
+        liftJob = scope.launch {
+            animate(lifted, 1f, animationSpec = tween(ZOOM_MILLIS, easing = FastOutSlowInEasing)) { value, _ -> lifted = value }
+        }
     }
 
     /** Shrinks the picture back into its place in the text, from wherever it is now. */
     suspend fun close(onClosed: () -> Unit) {
         if (closing) return
         closing = true
+        liftJob?.cancel()
         motion?.cancel()
         animate(lifted, 0f, animationSpec = tween(LIFT_MILLIS, easing = FastOutSlowInEasing)) { value, _ -> lifted = value }
         // The text draws the picture again under the copy before the copy goes.
@@ -315,12 +334,18 @@ private class Viewer(private val open: OpenPicture, private val safe: Rect, dens
     }
 
     /** A double tap zooms in around the tapped point, to fill the screen or to reading size, or back out to rest. */
-    suspend fun toggleZoom(at: Offset) {
+    fun startToggleZoom(scope: CoroutineScope, at: Offset) {
         if (closing) return
-        if (scale > rest * 1.01f) return animateTo(rest, restPan)
-        // The point under the finger stays there as the picture grows.
-        val point = (at - fitted.center - pan) / scale
-        animateTo(closeUp, bound(at - fitted.center - point * closeUp, closeUp))
+        motion?.cancel()
+        motion = scope.launch {
+            if (scale > rest * 1.01f) {
+                animateTo(rest, restPan)
+                return@launch
+            }
+            // The point under the finger stays there as the picture grows.
+            val point = (at - fitted.center - pan) / scale
+            animateTo(closeUp, bound(at - fitted.center - point * closeUp, closeUp))
+        }
     }
 
     /**
@@ -391,8 +416,20 @@ private class Viewer(private val open: OpenPicture, private val safe: Rect, dens
         }
         val limit = limits(scale)
         coroutineScope {
-            launch { AnimationState(pan.x, fling.x).animateDecay(decay) { pan = pan.copy(x = value.coerceIn(-limit.x, limit.x)) } }
-            launch { AnimationState(pan.y, fling.y).animateDecay(decay) { pan = pan.copy(y = value.coerceIn(-limit.y, limit.y)) } }
+            if (limit.x > 0f && fling.x != 0f) launch {
+                AnimationState(pan.x, fling.x).animateDecay(decay) {
+                    val clamped = value.coerceIn(-limit.x, limit.x)
+                    pan = pan.copy(x = clamped)
+                    if (clamped != value) cancelAnimation()
+                }
+            }
+            if (limit.y > 0f && fling.y != 0f) launch {
+                AnimationState(pan.y, fling.y).animateDecay(decay) {
+                    val clamped = value.coerceIn(-limit.y, limit.y)
+                    pan = pan.copy(y = clamped)
+                    if (clamped != value) cancelAnimation()
+                }
+            }
         }
     }
 

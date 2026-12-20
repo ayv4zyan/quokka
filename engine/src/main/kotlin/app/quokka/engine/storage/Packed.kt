@@ -149,14 +149,38 @@ internal object Packed {
         }
     }
 
-    private class Decoder(private val input: Input, private var count: Int = 0) : AbstractDecoder() {
-        private var index = 0
+    private class Decoder(private val input: Input) : AbstractDecoder() {
+        private var counts = IntArray(16)
+        private var indices = IntArray(16)
+        private var depth = 0
         override val serializersModule: SerializersModule = EmptySerializersModule()
 
         override fun decodeSequentially() = true
-        override fun decodeElementIndex(descriptor: SerialDescriptor): Int = if (index == count) CompositeDecoder.DECODE_DONE else index++
-        override fun beginStructure(descriptor: SerialDescriptor): CompositeDecoder = Decoder(input, descriptor.elementsCount)
-        override fun decodeCollectionSize(descriptor: SerialDescriptor): Int = input.count().also { count = it }
+
+        override fun decodeElementIndex(descriptor: SerialDescriptor): Int {
+            val top = depth - 1
+            val i = indices[top]
+            if (i == counts[top]) return CompositeDecoder.DECODE_DONE
+            indices[top] = i + 1
+            return i
+        }
+
+        override fun beginStructure(descriptor: SerialDescriptor): CompositeDecoder {
+            if (depth == counts.size) {
+                counts = counts.copyOf(counts.size * 2)
+                indices = indices.copyOf(indices.size * 2)
+            }
+            counts[depth] = descriptor.elementsCount
+            indices[depth] = 0
+            depth++
+            return this
+        }
+
+        override fun endStructure(descriptor: SerialDescriptor) {
+            depth--
+        }
+
+        override fun decodeCollectionSize(descriptor: SerialDescriptor): Int = input.count().also { counts[depth - 1] = it }
 
         override fun decodeBoolean() = input.byte() != 0
         override fun decodeByte() = input.byte().toByte()

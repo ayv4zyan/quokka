@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Icon
@@ -195,7 +196,7 @@ private fun BottomBar(
                     Modifier
                         .weight(1f)
                         .padding(vertical = TITLE_GAP)
-                        .clip(RoundedCornerShape(TITLE_CORNER))
+                        .clip(TITLE_SHAPE)
                         .then(if (onContents == null) Modifier else Modifier.clickable(onClickLabel = contentsLabel, role = Role.Button, onClick = onContents))
                         .heightIn(min = BAR_HEIGHT - TITLE_GAP * 2)
                         .padding(horizontal = 8.dp)
@@ -269,14 +270,14 @@ private fun Scrubber(state: ChromeState, fonts: FaceFonts, barHeight: Dp) {
     // Allow a little sideways drift before unfolding. Keep all three titles while stepping.
     val unfold = if (byChapter) 1f else ((pull - 0.15f) / 0.85f).coerceAtLeast(0f)
     val expansion by animateFloatAsState(unfold, tween(90), label = "unfold chapters")
-    val lift by animateFloatAsState(if (below) unfold else -unfold, tween(120), label = "clear the thumb")
+    val lift = animateFloatAsState(if (below) unfold else -unfold, tween(120), label = "clear the thumb")
     val description = stringResource(R.string.scrubber)
     // Accessibility hears whole percents, so the handle moving under the text doesn't flood it with changes.
     val percent by remember { derivedStateOf { (state.handle * 100).roundToInt() } }
     var track by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var target by remember { mutableStateOf<LayoutCoordinates?>(null) }
     // The marks come and go with the bubble, and keep their places while they fade out.
-    val marksShown by animateFloatAsState(if (dragging) 1f else 0f, tween(BUBBLE_MS), label = "marks")
+    val marksShown = animateFloatAsState(if (dragging) 1f else 0f, tween(BUBBLE_MS), label = "marks")
     val marks = remember { mutableStateOf(state.marks) }
     if (state.marks.isNotEmpty()) marks.value = state.marks
     val markColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = MARK_ALPHA)
@@ -302,17 +303,18 @@ private fun Scrubber(state: ChromeState, fonts: FaceFonts, barHeight: Dp) {
                 val part = Size(PART_MARK_WIDTH.toPx(), MARK_HEIGHT.toPx())
                 val corner = CornerRadius(MARK_HEIGHT.toPx() / 2)
                 onDrawBehind {
-                    if (marksShown == 0f) return@onDrawBehind
+                    val alpha = marksShown.value
+                    if (alpha == 0f) return@onDrawBehind
                     for (section in at.indices) {
                         if (!drawn[section]) continue
                         val mark = if (state.parts[section]) part else chapter
                         val y = handleHalf + at[section] * travel
-                        drawRoundRect(markColor, Offset(x - mark.width / 2, y - mark.height / 2), mark, corner, alpha = marksShown)
+                        drawRoundRect(markColor, Offset(x - mark.width / 2, y - mark.height / 2), mark, corner, alpha = alpha)
                     }
                     // Distinct from every chapter tick, even against text or pictures.
                     val origin = Offset(x, handleHalf + state.scrubStart * travel)
-                    drawCircle(originRim, 5.dp.toPx(), origin, alpha = marksShown)
-                    drawCircle(originColor, 3.5.dp.toPx(), origin, alpha = marksShown)
+                    drawCircle(originRim, 5.dp.toPx(), origin, alpha = alpha)
+                    drawCircle(originColor, 3.5.dp.toPx(), origin, alpha = alpha)
                 }
             },
     ) {
@@ -321,7 +323,7 @@ private fun Scrubber(state: ChromeState, fonts: FaceFonts, barHeight: Dp) {
         AnimatedVisibility(
             dragging,
             modifier = Modifier.align(Alignment.TopEnd).padding(start = 12.dp, end = TARGET_WIDTH)
-                .onTrack(lift = { lift }, fingerOffset = { touchOffset }) {
+                .onTrack(lift = { lift.value }, fingerOffset = { touchOffset }) {
                     bubbleAt + (fingerAt - bubbleAt) * expansion
                 },
             enter = fadeIn(tween(BUBBLE_MS)) + scaleIn(
@@ -456,7 +458,7 @@ private fun Scrubber(state: ChromeState, fonts: FaceFonts, barHeight: Dp) {
                     .size(width = if (dragging) HANDLE_WIDTH_DRAGGING else HANDLE_WIDTH, height = HANDLE_HEIGHT)
                     .background(
                         if (dragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                        RoundedCornerShape(percent = 50),
+                        CircleShape,
                     ),
             )
         }
@@ -523,7 +525,7 @@ private val CHAPTER_STEP = 28.dp
 
 /** The chapter title's touch target is as tall as the bar's buttons, with a soft corner for its ripple. */
 private val TITLE_GAP = 8.dp
-private val TITLE_CORNER = 12.dp
+private val TITLE_SHAPE = RoundedCornerShape(12.dp)
 
 const val TAG_BAR = "chrome"
 const val TAG_LIBRARY = "library"

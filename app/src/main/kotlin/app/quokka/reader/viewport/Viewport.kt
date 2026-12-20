@@ -83,12 +83,21 @@ class Viewport private constructor(val stream: ReadingStream, private val blocks
         held = anchor.held
     }
 
+    private var _height = initialHeight
+
     /** Height of the screen in pixels. */
-    var height = initialHeight
+    var height: Int
+        get() = _height
         set(value) {
-            field = value
+            _height = value
             clamp()
         }
+
+    /** Updates [height] and immediately restores [place], avoiding a throwaway clamp at the old position. */
+    internal fun resize(height: Int, place: ReadingPlace?, readingTop: Int) {
+        _height = height
+        if (place != null) restore(place, readingTop) else clamp()
+    }
 
     private val last get() = stream.size - 1
 

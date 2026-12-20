@@ -27,7 +27,17 @@ class BookShortcuts(private val context: Context, shelf: () -> Shelf) {
     init {
         scope.launch {
             val maxCount = ShortcutManagerCompat.getMaxShortcutCountPerActivity(context)
-            shelf().state.mapNotNull { it.books?.let { books -> ShortcutShelf.from(books, maxCount) } }
+            shelf().state
+                .mapNotNull { it.books }
+                .distinctUntilChanged { old, new ->
+                    old.size == new.size && old.indices.all { i ->
+                        val a = old[i]
+                        val b = new[i]
+                        a.id == b.id && a.title == b.title && a.cover?.path == b.cover?.path &&
+                            a.finished == b.finished && a.openedAt == b.openedAt && a.addedAt == b.addedAt
+                    }
+                }
+                .mapNotNull { books -> ShortcutShelf.from(books, maxCount) }
                 .distinctUntilChanged()
                 .collectLatest { sync(it) }
         }

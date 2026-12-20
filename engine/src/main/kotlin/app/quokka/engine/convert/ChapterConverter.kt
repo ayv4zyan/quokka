@@ -39,7 +39,6 @@ internal class ConvertedChapter(
     val notes: List<Block>,
     /** Element id -> the blocks it covers. */
     val anchors: Map<String, LocalRange>,
-    val language: String?,
 )
 
 /**
@@ -87,10 +86,11 @@ internal class ChapterConverter(
     /** While converting table cells, blocks go here and anchors point at the table. */
     private var scratch: MutableList<Block>? = null
     private var anchorOverride: LocalRange? = null
+    private val orderedNumbers = HashMap<Element, Int>()
 
     fun convert(): ConvertedChapter {
-        val root = document.getAllElements().firstOrNull { it.localName == "html" } ?: document
-        val body = root.getAllElements().firstOrNull { it.localName == "body" } ?: root
+        val root = firstDescendantNamed(document, "html") ?: document
+        val body = firstDescendantNamed(root, "body") ?: root
         val lang = root.attrLocal("lang")?.trim()?.takeIf { it.isNotEmpty() } ?: bookLanguage
         val rootStyle = Cascade.compute(ComputedStyle(), emptyMap(), styles[root].orEmpty())
         val bodyStyle = Cascade.compute(rootStyle, emptyMap(), styles[body].orEmpty())
@@ -107,7 +107,13 @@ internal class ChapterConverter(
         if (body.id().isNotEmpty()) anchors[body.id()] = LocalRange(Stream.MAIN, 0, 1)
         visitChildren(body, context.copy(run = runFor(context.run, context.style, body)))
         flush()
-        return finish(lang)
+        return finish()
+    }
+
+    private fun firstDescendantNamed(root: Element, name: String): Element? {
+        if (root.localName == name) return root
+        for (child in root.children()) firstDescendantNamed(child, name)?.let { return it }
+        return null
     }
 
     // region Walking
@@ -203,7 +209,9 @@ internal class ChapterConverter(
     private fun declarations(element: Element): Map<String, String> {
         val sheet = styles[element].orEmpty()
         val inline = element.attr("style")
-        return if (inline.isBlank()) sheet else sheet + StyleSheet.parseDeclarations(inline)
+        if (inline.isBlank()) return sheet
+        val parsed = StyleSheet.parseDeclarations(inline)
+        return if (sheet.isEmpty()) parsed else sheet + parsed
     }
 
     private fun contextFor(element: Element, parent: Context): Context {
@@ -264,7 +272,7 @@ internal class ChapterConverter(
     private fun linkFor(href: String, element: Element): String? {
         if (EpubArchive.isExternal(href)) {
             val scheme = href.substringBefore(':').lowercase()
-            return href.takeIf { scheme in setOf("http", "https", "mailto") }
+            return href.takeIf { scheme in externalSchemes }
         }
         val (target, fragment) = EpubArchive.resolveHref(path, href) ?: return null
         val resolved = archive.resolve(target) ?: target
@@ -289,14 +297,17 @@ internal class ChapterConverter(
         (context.style.display ?: defaultDisplay(element.localName)) != Display.INLINE
 
     private fun markerFor(item: Element): ListMarker {
-        val list = item.parents().firstOrNull { it.localName in setOf("ol", "ul", "menu", "dir") }
+        val list = item.parents().firstOrNull { it.localName in listTags }
         if (list == null || list.localName != "ol") return ListMarker(ordered = false)
-        val items = list.children().filter { it.localName == "li" }
-        var number = list.attr("start").trim().toIntOrNull() ?: 1
-        for (sibling in items) {
-            sibling.attr("value").trim().toIntOrNull()?.let { number = it }
-            if (sibling === item) break
-            number++
+        val number = orderedNumbers[item] ?: run {
+            var current = list.attr("start").trim().toIntOrNull() ?: 1
+            for (sibling in list.children()) {
+                if (sibling.localName != "li") continue
+                sibling.attr("value").trim().toIntOrNull()?.let { current = it }
+                orderedNumbers[sibling] = current
+                current++
+            }
+            orderedNumbers[item] ?: current
         }
         val numbering = when (list.attr("type").trim()) {
             "a" -> Numbering.LOWER_ALPHA
@@ -536,7 +547,7 @@ internal class ChapterConverter(
      * paragraphs become section breaks only when they are rare (otherwise the book just uses them
      * for spacing), and section breaks are kept only where they mean something.
      */
-    private fun finish(lang: String?): ConvertedChapter {
+    private fun finish(): ConvertedChapter {
         val paragraphCount = main.count { it is Paragraph }
         val spacersAreBreaks = spacers.size * 10 <= paragraphCount
         val bodySize = bodyFontSize()
@@ -577,7 +588,7 @@ internal class ChapterConverter(
             val clampedStart = start.coerceIn(0, maxOf(size - 1, 0))
             LocalRange(range.stream, clampedStart, end.coerceIn(clampedStart + 1, maxOf(size, clampedStart + 1)))
         }
-        return ConvertedChapter(result, notes.toList(), remapped, lang)
+        return ConvertedChapter(result, notes.toList(), remapped)
     }
 
     /** The text size most of the chapter's text is set in. */
@@ -635,6 +646,8 @@ internal class ChapterConverter(
         private val marginDigits = Regex("^[0-9]{1,5}\\.?$")
 
         private val codeTags = setOf("code", "kbd", "samp", "tt")
+        private val externalSchemes = setOf("http", "https", "mailto")
+        private val listTags = setOf("ol", "ul", "menu", "dir")
 
         private val noteLabel = Regex("^[\\[(]?([0-9]{1,4}|[*\u2020\u2021\u00A7\u00B6#]{1,3}|[a-z]|[ivxlc]{1,6})[\\])]?$")
 

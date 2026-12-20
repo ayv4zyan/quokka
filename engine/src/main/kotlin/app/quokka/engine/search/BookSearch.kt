@@ -5,9 +5,6 @@ import app.quokka.engine.model.BlockRange
 import app.quokka.engine.model.Fallback
 import app.quokka.engine.model.Heading
 import app.quokka.engine.model.Image
-import app.quokka.engine.model.InternalTarget
-import app.quokka.engine.model.Link
-import app.quokka.engine.model.NoteRef
 import app.quokka.engine.model.Paragraph
 import app.quokka.engine.model.Preformatted
 import app.quokka.engine.model.SceneBreak
@@ -15,6 +12,7 @@ import app.quokka.engine.model.Span
 import app.quokka.engine.model.Stream
 import app.quokka.engine.model.Table
 import app.quokka.engine.model.TocEntry
+import app.quokka.engine.model.internalTarget
 import app.quokka.engine.position.Contents
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
@@ -82,10 +80,11 @@ class BookSearch(stream: ReadingStream, contents: Contents) {
             groups.add(group)
         }
         val outside = Outside(stream)
-        for (index in 0 until stream.size) {
-            val position = stream.position(index)
-            val section = contents.sectionAt(index)
-            add(Place.Text(position.chapter, position.block, stream.block(index).plainText(), index), section)
+        val sections = contents.sections
+        var section = 0
+        stream.forEachBlock { index, chapter, blockIndex, block ->
+            while (section + 1 < sections.size && sections[section + 1].start <= index) section++
+            add(Place.Text(chapter, blockIndex, block.plainText(), index), section)
             outside.notesAfter[index]?.forEach { add(it, section) }
         }
         for ((chapter, blocks) in outside.documents) {
@@ -93,7 +92,7 @@ class BookSearch(stream: ReadingStream, contents: Contents) {
             for (place in blocks) add(place, titles.size - 1)
         }
 
-        val text = StringBuilder()
+        val text = StringBuilder(places.sumOf { it.text.length + 1 })
         val starts = IntArray(places.size + 1)
         val sources = arrayOfNulls<IntArray>(places.size)
         val scratch = IntList(1024)
@@ -161,36 +160,47 @@ class BookSearch(stream: ReadingStream, contents: Contents) {
         /** The places of each document outside the reading order, in book order. */
         val documents = LinkedHashMap<Int, MutableList<Place>>()
 
+        private class NoteReference(val target: BlockRange, val position: Position, val streamIndex: Int)
+
         init {
             val book = stream.book
             // Each note's first reference from the stream, by chapter and then by the note's first block.
-            val references = HashMap<Int, LinkedHashMap<Int, Pair<BlockRange, Position>>>()
-            val lastIndex = HashMap<Int, Int>()
-            for (index in 0 until stream.size) {
-                val block = stream.block(index)
-                val position = stream.position(index)
-                lastIndex[position.chapter] = index
+            val references = HashMap<Int, LinkedHashMap<Int, NoteReference>>()
+            val lastIndex = IntArray(book.chapters.size) { -1 }
+            stream.forEachBlock { index, chapter, blockIndex, block ->
+                lastIndex[chapter] = index
                 for (span in block.spans()) {
-                    val target = span.target() ?: continue
+                    val target = span.internalTarget() ?: continue
                     if (target.stream != Stream.NOTES) continue
-                    references.getOrPut(target.chapter) { LinkedHashMap() }
-                        .putIfAbsent(target.start, target to stream.position(index, if (block is Table) 0 else span.start))
+                    val byStart = references.getOrPut(target.chapter) { LinkedHashMap() }
+                    if (target.start !in byStart) {
+                        val offset = if (block is Table) 0 else span.start
+                        byStart[target.start] = NoteReference(target, Position(chapter, blockIndex, offset), index)
+                    }
                 }
             }
             for (chapter in book.chapters) {
                 val last = lastIndex[chapter.index]
-                if (last == null) {
-                    documents[chapter.index] = chapter.blocks.mapIndexedTo(ArrayList()) { block, it -> Place.Document(chapter.index, block, it.plainText()) }
+                if (last < 0) {
+                    documents[chapter.index] = chapter.blocks.mapIndexedTo(ArrayList(chapter.blocks.size)) { block, it ->
+                        Place.Document(chapter.index, block, it.plainText())
+                    }
                 }
-                val noteReferences = references[chapter.index]?.values.orEmpty()
+                if (chapter.notes.isEmpty()) continue
+                val firstReference = arrayOfNulls<NoteReference>(chapter.notes.size)
+                references[chapter.index]?.values?.forEach { entry ->
+                    val start = entry.target.start.coerceAtLeast(0)
+                    val end = maxOf(entry.target.end, entry.target.start + 1).coerceAtMost(chapter.notes.size)
+                    for (block in start until end) {
+                        if (firstReference[block] == null) firstReference[block] = entry
+                    }
+                }
                 chapter.notes.forEachIndexed { block, it ->
-                    val reference = noteReferences
-                        .filter { (target, _) -> block >= target.start && block < maxOf(target.end, target.start + 1) }
-                        .minByOrNull { (_, at) -> stream.indexOf(at.chapter, at.block) ?: Int.MAX_VALUE }
-                    val note = reference?.first ?: BlockRange(chapter.index, block, block + 1, Stream.NOTES)
-                    val place = Place.Note(chapter.index, block, it.plainText(), note, reference?.second)
-                    val after = reference?.second?.let { at -> stream.indexOf(at.chapter, at.block) } ?: last
-                    if (after != null) notesAfter.getOrPut(after) { ArrayList() } += place
+                    val reference = firstReference[block]
+                    val note = reference?.target ?: BlockRange(chapter.index, block, block + 1, Stream.NOTES)
+                    val place = Place.Note(chapter.index, block, it.plainText(), note, reference?.position)
+                    val after = reference?.streamIndex ?: last
+                    if (after >= 0) notesAfter.getOrPut(after) { ArrayList() } += place
                     else documents.getOrPut(chapter.index) { ArrayList() } += place
                 }
             }
@@ -215,12 +225,6 @@ class BookSearch(stream: ReadingStream, contents: Contents) {
             is Preformatted -> text.spans
             is Table -> rows.flatMap { row -> row.cells.flatMap { it.text.spans } }
             is Image, is SceneBreak, is Fallback -> emptyList()
-        }
-
-        private fun Span.target(): BlockRange? = when (val style = style) {
-            is NoteRef -> style.target
-            is Link -> (style.target as? InternalTarget)?.range
-            else -> null
         }
     }
 

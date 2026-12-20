@@ -294,14 +294,14 @@ private fun SheetScaffold(
     // The reader swiped the sheet away: a word's definition takes the selection with it, the rest of a passage's actions only closes.
     LaunchedEffect(sheet) {
         var open = false
-        snapshotFlow { sheet.currentValue }.collect { value ->
-            if (value != SheetValue.Hidden) {
+        snapshotFlow { sheet.currentValue to sheet.targetValue }.collect { (current, target) ->
+            if (current != SheetValue.Hidden || target != SheetValue.Hidden) {
                 open = true
             } else if (open) {
                 open = false
-                val current = latest
-                if (current != null && latestWanted) {
-                    if (current.defines) onDismiss() else moreFor = null
+                val currentContent = latest
+                if (currentContent != null && latestWanted) {
+                    if (currentContent.defines) onDismiss() else moreFor = null
                 }
             }
         }

@@ -1,5 +1,10 @@
 package app.quokka
 
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import app.quokka.Device.onMain
@@ -9,11 +14,23 @@ import app.quokka.Device.screenshot
 import app.quokka.Device.settled
 import app.quokka.Device.ui
 import app.quokka.Selecting.actions
+import app.quokka.engine.model.BlockRange
 import app.quokka.engine.model.InternalTarget
 import app.quokka.engine.model.Link
 import app.quokka.engine.model.NoteRef
 import app.quokka.engine.model.Stream
+import app.quokka.engine.position.Excerpt
+import app.quokka.engine.position.Position
+import app.quokka.reader.notes.NotePage
+import app.quokka.reader.notes.NoteSheet
+import app.quokka.reader.notes.Notes
 import app.quokka.reader.notes.PassageView
+import app.quokka.reader.pictures.OpenPicture
+import app.quokka.reader.selection.SelectionAnchor
+import app.quokka.reader.selection.SelectionState
+import app.quokka.style.QuokkaTheme
+import app.quokka.style.readingColors
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -193,6 +210,64 @@ class NoteTest {
         Device.tap(ui.displayWidth / 2, center.y.toInt() + Device.px(18f * 1.5f * 3).toInt())
         Noting.sheetGone()
         assertTrue("The tap that closed the note toggled the chrome", Device.statusBarVisible())
+    }
+
+    @Test
+    fun aShortNonScrollableNoteWithFocusFinishesPlacing() {
+        val app = QuokkaApp.of(Device.instrumentation.targetContext)
+        val id = runBlocking(app.disk) {
+            app.books.add(Books.epub("Short Note", withCover = false, body = "<p>First line.</p><p>Second line.</p>").inputStream())
+        }
+        val book = app.books.open(id)
+        try {
+            val excerpt = checkNotNull(Excerpt.document(book.book, BlockRange(0, 1, 2, Stream.MAIN)))
+            assertEquals(2, excerpt.size)
+            assertEquals(1, excerpt.focus)
+            val notes = Notes()
+            var noteView: PassageView? = null
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                lateinit var page: NotePage
+                scenario.onActivity { activity ->
+                    val fonts = app.fonts.of(app.style.face.value)
+                    activity.setContent {
+                        QuokkaTheme {
+                            NoteSheet(
+                                notes = notes,
+                                book = book,
+                                textSizeSp = app.style.textSizeSp,
+                                colors = readingColors(),
+                                fonts = fonts,
+                                selecting = false,
+                                listener = object : PassageView.Listener {
+                                    override fun onExcerpt(excerpt: Excerpt) = Unit
+                                    override fun onJump(position: Position) = Unit
+                                    override fun onExternalLink(url: String) = Unit
+                                    override fun onPicture(open: OpenPicture) = Unit
+                                    override fun onSelection(state: SelectionState) = Unit
+                                    override fun onSelectionAnchor(anchor: SelectionAnchor?) = Unit
+                                },
+                                onView = { noteView = it },
+                                onViewReleased = { if (noteView === it) noteView = null },
+                                body = { Box(Modifier.fillMaxSize()) },
+                            )
+                        }
+                    }
+                    notes.open(excerpt)
+                    page = notes.pages.single()
+                    assertEquals(1, page.focus)
+                    assertFalse("A note with focus > 0 starts unplaced", page.placed)
+                }
+                Noting.sheet()
+                Device.waitFor(5_000, "the non-scrollable note page to finish placing") {
+                    Unit.takeIf { onMain { page.placed } }
+                }
+                assertEquals(0, onMain { page.scroll.maxValue })
+                assertEquals(2, checkNotNull(onMain { noteView }).excerpt.size)
+            }
+        } finally {
+            book.close()
+            runBlocking(app.disk) { app.books.remove(id) }
+        }
     }
 
     /** Waits for the sheet to show a page other than [page]'s. */
