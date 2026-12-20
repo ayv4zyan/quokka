@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewTreeObserver
 import androidx.core.graphics.withSave
+import app.quokka.dictionary.WordContext
 import app.quokka.engine.position.Passage
 import app.quokka.reader.layout.BlockLayout
 import app.quokka.reader.layout.Typography
@@ -30,7 +31,14 @@ sealed interface SelectionState {
     data object Adjusting : SelectionState
 
     /** A selection at rest. [highlight] is the highlight that holds all of it, if one does. */
-    data class Settled(val range: TextRange, val text: String, val words: Int, val language: String?, val highlight: String?) : SelectionState
+    data class Settled(
+        val range: TextRange,
+        val text: String,
+        val words: Int,
+        val language: String?,
+        val highlight: String?,
+        val wordContext: WordContext?,
+    ) : SelectionState
 }
 
 /**
@@ -394,7 +402,13 @@ internal class TextSelection(
         val text = passage.text(range)
         val language = passage.languageAt(range.start)
         val highlight = marks.firstOrNull { range in it.range }?.id
-        onChange(SelectionState.Settled(range, text, Words(text, locale(language)).count(), language, highlight))
+        val count = Words(text, locale(language)).count()
+        val context = if (count == 1 && range.start.index == range.end.index) {
+            WordContext.around(passage.block(range.start.index).plainText(), range.start.offset, range.end.offset)
+        } else {
+            null
+        }
+        onChange(SelectionState.Settled(range, text, count, language, highlight, context))
     }
 
     private fun endDrag() {

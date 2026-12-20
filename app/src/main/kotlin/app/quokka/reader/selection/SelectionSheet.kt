@@ -147,7 +147,7 @@ fun SelectionSheet(
         val apps = immediateBar?.apps ?: app.textApps.get(iconSize)
         val plan = immediateBar?.plan ?: planFor(context, settled, apps, canHighlight)
         value = withContext(Dispatchers.IO) {
-            val lookup = if (plan.lookUp == LookUp.NEVER) null else app.dictionary.lookup(settled.text)
+            val lookup = if (plan.lookUp == LookUp.NEVER) null else app.dictionary.lookup(settled.text, settled.wordContext)
             SheetContent(settled, plan, lookup, apps)
         }
     }
@@ -516,14 +516,15 @@ private fun Definition(query: String, lookup: Lookup?, first: FocusRequester, ex
     val likeliest = lookup.entries.first()
     val others = lookup.entries.drop(1)
     val compact = likeliest.compactSenses()
+    val likely = if (lookup.strongMatch) likeliest.senses.first() else null
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
         Text(likeliest.headword, style = MaterialTheme.typography.headlineSmall, modifier = lead.testTag("headword"))
         if (expanded) {
-            Senses(likeliest, examples = true)
+            Senses(likeliest.senses, examples = true, likely = likely)
             for (entry in others) {
                 Spacer(Modifier.height(16.dp))
                 Text(entry.headword, style = MaterialTheme.typography.titleLarge)
-                Senses(entry, examples = true)
+                Senses(entry.senses, examples = true)
             }
             Text(
                 AnnotatedString.fromHtml(
@@ -535,10 +536,7 @@ private fun Definition(query: String, lookup: Lookup?, first: FocusRequester, ex
                 modifier = Modifier.padding(top = 12.dp),
             )
         } else {
-            for ((partOfSpeech, senses) in compact.groupBy { it.partOfSpeech }) {
-                PartOfSpeechLabel(partOfSpeech)
-                senses.forEachIndexed { i, sense -> SenseLine(i + 1, sense, example = false) }
-            }
+            Senses(compact, examples = false, likely = likely)
             for (entry in others) OtherEntry(entry)
         }
         if (others.isNotEmpty() || likeliest.senses.size > compact.size || likeliest.senses.any { it.examples.isNotEmpty() }) {
@@ -549,12 +547,12 @@ private fun Definition(query: String, lookup: Lookup?, first: FocusRequester, ex
     }
 }
 
-/** Every sense of [entry], under a label for each part of speech. */
+/** Keep the cue on the same definition when the reader expands the sheet. */
 @Composable
-private fun Senses(entry: DictionaryEntry, examples: Boolean) {
-    for ((partOfSpeech, senses) in entry.senses.groupBy { it.partOfSpeech }) {
+private fun Senses(senses: List<Sense>, examples: Boolean, likely: Sense? = null) {
+    for ((partOfSpeech, group) in senses.groupBy { it.partOfSpeech }) {
         PartOfSpeechLabel(partOfSpeech)
-        senses.forEachIndexed { i, sense -> SenseLine(i + 1, sense, examples) }
+        group.forEachIndexed { i, sense -> SenseLine(i + 1, sense, examples, sense === likely) }
     }
 }
 
@@ -570,10 +568,13 @@ private fun PartOfSpeechLabel(partOfSpeech: PartOfSpeech) {
 }
 
 @Composable
-private fun SenseLine(number: Int, sense: Sense, example: Boolean) {
+private fun SenseLine(number: Int, sense: Sense, example: Boolean, likely: Boolean) {
     Row(Modifier.padding(vertical = 3.dp)) {
         Text("$number", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(22.dp))
         Column {
+            if (likely) {
+                Text(stringResource(R.string.likely_here), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
             Text(sense.definition, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             if (example && sense.examples.isNotEmpty()) {
                 Text(

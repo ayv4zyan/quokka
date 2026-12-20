@@ -6,8 +6,10 @@ Quokka is an EPUB reader for Android 13 and newer. It has no pages: a book is on
 scroll, chapters joined seamlessly. Opening the app takes you straight back to your line. You set
 your text size by pinching and pick one of three typefaces, and every book reads in your style, not
 the publisher's. Progress is time left in the chapter, not page numbers. Select a word to see its
-meaning from a built-in offline dictionary. There is no store, and books open straight from Files
-or a messenger.
+most likely meaning in the sentence. If a noun is ambiguous, the dictionary can also
+use clues from the sentences on either side. “Likely here” marks a particularly
+strong match. The dictionary works offline and keeps every meaning available.
+There is no store, and books open straight from Files or a messenger.
 
 It reads reflowable, DRM-free EPUB 2 and EPUB 3. Fixed-layout and DRM-locked books get a kind
 explanation instead. [PRINCIPLES.md](PRINCIPLES.md) says what Quokka is and why;
@@ -25,18 +27,47 @@ mise exec -- ./gradlew :app:assembleDebug      # app/build/outputs/apk/debug/app
 mise exec -- ./gradlew :app:assembleRelease    # minified, signed with the debug key for checks
 ```
 
-The first build downloads the pinned Open English WordNet release once and compiles it into the
-dictionary the app maps from its assets.
+The first build downloads pinned copies of Open English WordNet, SemCor 3.0, the
+[Princeton WordNet Gloss Corpus](https://wordnetcode.princeton.edu/glosstag.shtml)
+and [Stanford GloVe 6B](https://nlp.stanford.edu/projects/glove/) word vectors
+(134 MB compressed, cached by Gradle). The compiler learns from annotated prose
+and definitions, sharing evidence across synonyms. It packs a four-bit subset of
+the word vectors, the learned models and definitions into one memory-mapped asset.
+All lookups run offline on the device. The reader uses the number of training
+examples to balance local context against WordNet order. It also uses the object
+of a verb to distinguish meanings such as playing music and playing a sport.
+For common verbs, the words that follow can distinguish an instruction
+(“told her to go”) from a report (“told him the news”). The reader also
+compares the surrounding sentence with competing meanings. In “The farmer
+herded the sheep back into the pen”, it can identify a livestock enclosure
+even when the exact word “livestock” is absent.
 
 ## Test
 
 ```sh
 mise exec -- ./gradlew ktlintCheck :engine:test :dictionary:test :app:testDebugUnitTest :app:lint
+mise exec -- ./gradlew :dictionary:contextBenchmark  # compare first and compact definitions on held-out fiction and verbs
+mise exec -- ./gradlew :dictionary:independentBenchmark  # separate Senseval and SemEval comparison
+mise exec -- ./gradlew :dictionary:readerBenchmark  # paired sentences with broad intended meanings
 scripts/fetch-corpus.sh                         # the real-EPUB corpus, not committed
 mise exec -- ./gradlew :engine:corpusTest       # convert every corpus book and check it
 mise exec -- ./gradlew :engine:dump --args="corpus/gutenberg/pg84.epub3.epub 3"   # read a converted chapter
 mise exec -- ./gradlew :dictionary:define --args="running geese 'ice cream'"      # what a selection finds
 ```
+
+The [optional contextual encoder](dictionary/encoder/README.md) has a
+separate Android package, training instructions and a comparison against
+the standard dictionary.
+
+The optional independent benchmark downloads the [unified WSD evaluation
+data](https://github.com/akranlu/wsd-data/tree/697cb66cf7ba874c276c863f2e9e2ea32b6c52d9/data/ALL)
+from [Raganato et al.](https://aclanthology.org/E17-1010/). It compares the
+previous and current rankings on the same ambiguous single-word selections.
+These test texts and keys stay outside training and the APK.
+
+The reading examples check whether the first or compact definitions convey an
+intended meaning. They are hand-written diagnostics with explicit acceptable
+definitions, separate from both corpus scores and from reader feedback.
 
 `ktlintCheck` reports `<file>:<line>:<column> Unused import` for Kotlin sources. Open the
 reported line and delete the named import. If Android Studio's Optimize Imports keeps a symbol

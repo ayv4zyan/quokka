@@ -25,5 +25,13 @@ class LicenseFilesTest {
         assertTrue("WordNet 3.1 Copyright 2011 by Princeton University." in read("licenses/open_english_wordnet/WNDB_License.txt"))
     }
 
+    @Test
+    fun theContextModelShipsItsCorpusNotices() {
+        assertTrue("WordNet 1.6 Copyright 1997 by Princeton University" in read("licenses/semcor/LICENSE"))
+        assertTrue("WordNet Gloss Disambiguation Project Copyright 2008" in read("licenses/glosstag/LICENSE.txt"))
+        assertTrue("SemCor 3.0" in read("licenses/semcor/README"))
+        assertTrue("GloVe 6B" in read("licenses/glove/NOTICE.txt"))
+    }
+
     private fun read(path: String) = assets.open(path).bufferedReader().use { it.readText() }
 }

@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.UiModeManager
 import android.content.Context
 import app.quokka.dictionary.Dictionary
+import app.quokka.dictionary.bundledDictionary
 import app.quokka.library.BookShortcuts
 import app.quokka.library.Books
 import app.quokka.library.Highlights
@@ -44,8 +45,10 @@ class QuokkaApp : Application() {
 
     /** The offline English dictionary, read in place from its uncompressed asset. Any thread may use it. */
     val dictionary: Dictionary by lazy {
-        assets.openFd(DICTIONARY_ASSET).use { file ->
-            FileInputStream(file.fileDescriptor).channel.use { Dictionary(it.map(FileChannel.MapMode.READ_ONLY, file.startOffset, file.declaredLength)) }
+        bundledDictionary { name ->
+            assets.openFd(name).use { file ->
+                FileInputStream(file.fileDescriptor).channel.use { it.map(FileChannel.MapMode.READ_ONLY, file.startOffset, file.declaredLength) }
+            }
         }
     }
 
@@ -63,9 +66,6 @@ class QuokkaApp : Application() {
     val fonts by lazy { Fonts(resources) }
 
     companion object {
-        /** The asset the build packages the compiled dictionary as. */
-        private const val DICTIONARY_ASSET = "dictionary.bin"
-
         fun of(context: Context) = context.applicationContext as QuokkaApp
     }
 }

@@ -1,0 +1,10 @@
+GloVe 6B, Wikipedia 2014 and Gigaword 5, 100-dimensional word vectors
+Jeffrey Pennington, Richard Socher and Christopher D. Manning (2014)
+https://nlp.stanford.edu/projects/glove/
+
+Open Data Commons Public Domain Dedication and License (PDDL) 1.0
+https://opendatacommons.org/licenses/pddl/1-0/
+
+Quokka uses a centered, quantized subset of the word vectors and derived
+representations of WordNet meanings. The source vectors were distributed
+in word2vec text format by https://github.com/piskvorky/gensim-data.

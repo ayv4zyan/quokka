@@ -111,7 +111,7 @@ jobs:
 
       - name: Run unit tests, lint, and assemble APKs
         run: |
-          tasks=(ktlintCheck :engine:test :dictionary:test :app:testDebugUnitTest :app:lint)
+          tasks=(ktlintCheck :engine:test :dictionary:test :dictionary:contextBenchmark :app:testDebugUnitTest :app:lint)
           if [[ "${{ needs.changes.outputs.run_e2e }}" == "true" ]]; then
             tasks+=(:app:assembleDebug :app:assembleDebugAndroidTest)
           fi

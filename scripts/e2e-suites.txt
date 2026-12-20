@@ -11,6 +11,7 @@ PictureTest notes-pictures
 JustifiedTest search-selection-access-polish
 SearchTest search-selection-access-polish
 SelectionTest search-selection-access-polish
+DictionaryDeviceTest search-selection-access-polish
 AccessTest search-selection-access-polish
 PolishTest search-selection-access-polish
 RelaunchTest persistence-style

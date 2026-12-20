@@ -2,20 +2,73 @@ package app.quokka.dictionary.compiler
 
 import app.quokka.dictionary.Format
 import app.quokka.dictionary.PartOfSpeech
+import app.quokka.dictionary.SentenceVector
+import app.quokka.dictionary.SequenceEncoder
 import app.quokka.dictionary.code
 import app.quokka.dictionary.keyOf
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
+import kotlin.math.roundToInt
 
 /** Writes [wordNet] in the layout that [Format] describes. */
-internal fun writeDictionary(wordNet: WordNet): ByteArray {
+internal fun writeDictionary(wordNet: WordNet, learned: Model, sentences: SentenceWeights): ByteArray =
+    writeDictionary(wordNet, learned, sentences, null)
+
+/** Same lookup and morphology as production. Instead of training the old models,
+ * store a single row id per synset and the training count in each usage record. */
+internal fun writeEncoderLexicon(wordNet: WordNet, counts: Map<Pair<String, String>, Int>): ByteArray {
+    val empty = Weights(0.0, emptyMap())
+    val usage = UsageModel(
+        List(PartOfSpeech.entries.size) { empty }, counts.mapValues { empty }, counts, emptyMap(), LanguageWeights(emptyMap(), emptyMap()),
+    )
+    val sequence = SequenceWeights(ByteArray(SequenceEncoder.ROW), emptyMap(), emptyMap())
+    val model = Model(usage, SemanticWeights(emptyMap(), emptyMap(), sequence))
+    val rows = wordNet.synsets.keys.withIndex().associate { it.value to it.index }
+    return writeDictionary(wordNet, model, SentenceWeights(emptyMap(), emptyMap()), rows)
+}
+
+private fun writeDictionary(
+    wordNet: WordNet,
+    learned: Model,
+    sentences: SentenceWeights,
+    rows: Map<String, Int>?,
+): ByteArray {
+    val model = learned.usageModel
     val headwords = headwords(wordNet)
     val keys = keys(wordNet, headwords)
     val writtenForms = wordNet.entries.mapValues { it.value.writtenForm }
+    val context = if (rows == null) contextWords(wordNet) else emptyMap()
     val codebook = Codebook(wordNet.synsets.values.flatMap { listOf(it.definition) + it.examples })
     val out = Output()
     out.write(ByteArray(Format.HEADER_SIZE))
 
+    val tags = ByteBuffer.allocate(4 + 6 * model.tags.size)
+    tags.putInt(model.tags.size)
+    for ((word, tag) in model.tags.toSortedMap()) tags.putInt(word).putShort(tag.toShort())
+    out.write(tags.array())
+    val grammar = model.grammar.map(out::weights)
+    fun table(embeddings: Map<Int, ByteArray>, width: Int = Format.WIDTH): Int {
+        val start = out.size()
+        val rows = ByteBuffer.allocate(4 + (4 + width) * embeddings.size)
+        rows.putInt(embeddings.size)
+        for ((token, vector) in embeddings.toSortedMap()) rows.putInt(token).put(vector)
+        out.write(rows.array())
+        return start
+    }
+    val sentence = table(sentences.tokens, SentenceVector.PACKED)
+    val language = table(model.language.embeddings)
+    val semantic = table(learned.semantics.inputs)
+    val sequence = out.size()
+    val weights = learned.semantics.sequence
+    out.write(weights.recurrent)
+    table(weights.tokens, SequenceEncoder.ROW)
+    val usage = model.usage.mapValues { (sense, weights) ->
+        val offset = out.weights(weights)
+        val vector = model.language.meanings[sense]
+        out.write(Format.usageFlags(model.observations[sense] ?: 0, vector != null))
+        if (vector != null) out.write(vector)
+        offset
+    }
     val tokens = codebook.tokens.map { it.toByteArray(Charsets.UTF_8) }
     val tokenStarts = IntArray(tokens.size + 1)
     for ((index, token) in tokens.withIndex()) {
@@ -42,6 +95,28 @@ internal fun writeDictionary(wordNet: WordNet): ByteArray {
         for (example in synset.examples) out.text(codebook, example)
         out.varint(synset.members.size)
         for (member in synset.members) out.varint(strings.getValue(checkNotNull(writtenForms[member]) { "$id lists unknown member $member" }))
+        if (rows != null) {
+            out.write(0)
+            out.write(1)
+            out.ints(intArrayOf(rows.getValue(id)))
+            out.write(0)
+            continue
+        }
+        val clues = clueTable(synset, synset.members.map(writtenForms::getValue), context[id].orEmpty()) { word ->
+            keys[word]?.inflections.orEmpty().map { keyOf(it.second) }
+        }
+        check(clues.size <= 0xFFFF)
+        out.write(clues.size ushr 8)
+        out.write(clues.size)
+        out.ints(clues)
+        val concept = learned.semantics.concepts[id]
+        val definition = weights.definitions[id]
+        val meaning = sentences.meanings[id]
+        val flags = (if (concept == null) 0 else 1) or (if (definition == null) 0 else 2)
+        out.write(flags or (if (meaning == null) 0 else 4))
+        if (concept != null) out.write(concept)
+        if (definition != null) out.write(definition)
+        if (meaning != null) out.write(meaning)
     }
 
     val sortedKeys = keys.keys.map { it.toByteArray(Charsets.UTF_8) to it }.sortedWith { a, b -> compareUnsigned(a.first, b.first) }
@@ -58,7 +133,10 @@ internal fun writeDictionary(wordNet: WordNet): ByteArray {
             for ((partOfSpeech, senses) in groups) {
                 out.write(partOfSpeech.code)
                 out.varint(senses.size)
-                for (synset in senses) out.varint(checkNotNull(synsets[synset]) { "$headword has a sense in unknown synset $synset" })
+                for (synset in senses) {
+                    out.varint(synsets.getValue(synset))
+                    out.varint(usage[headword to synset] ?: 0)
+                }
             }
         }
         out.varint(record.inflections.size)
@@ -73,6 +151,9 @@ internal fun writeDictionary(wordNet: WordNet): ByteArray {
 
     val bytes = out.toByteArray()
     ByteBuffer.wrap(bytes).putInt(Format.MAGIC).putInt(Format.VERSION).putInt(records.size).putInt(keyTable).putInt(tokenTable)
+    ByteBuffer.wrap(bytes).position(Format.GRAMMAR).apply { grammar.forEach { putInt(it) } }
+    ByteBuffer.wrap(bytes).putInt(Format.LANGUAGE, language).putInt(Format.SEMANTIC, semantic).putInt(Format.SEQUENCE, sequence)
+    ByteBuffer.wrap(bytes).putInt(Format.SENTENCE, sentence)
     return bytes
 }
 
@@ -137,6 +218,18 @@ private class Codebook(texts: List<String>) {
 }
 
 private class Output : ByteArrayOutputStream(1 shl 24) {
+    fun weights(weights: Weights): Int {
+        val offset = size()
+        val bytes = ByteBuffer.allocate(6 + 5 * weights.terms.size)
+        bytes.putShort((weights.bias * Format.SCALE).roundToInt().toShort())
+        bytes.putInt(weights.terms.size)
+        for ((hash, value) in weights.terms.toSortedMap()) {
+            bytes.putInt(hash).put((value * Format.SCALE).roundToInt().coerceIn(-127, 127).toByte())
+        }
+        write(bytes.array())
+        return offset
+    }
+
     fun ints(values: IntArray) {
         val buffer = ByteBuffer.allocate(4 * values.size)
         values.forEach(buffer::putInt)

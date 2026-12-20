@@ -3,8 +3,10 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-/** The asset name the app opens the dictionary by. */
-val DICTIONARY_ASSET = "dictionary.bin"
+// Encoder builds install separately and package only their own dictionary assets.
+val encoderBundle = providers.gradleProperty("encoderBundle").orNull?.let { rootProject.file(it) }
+val DICTIONARY_ASSET = if (encoderBundle == null) "dictionary.bin" else "lexicon.bin"
+val encoderAssets = listOf("encoder.onnx", "senses.bin", "vocab.txt", "projection.bin")
 
 // The dictionary file that :dictionary compiles from Open English WordNet.
 val dictionary = configurations.dependencyScope("dictionary")
@@ -25,7 +27,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.quokka.reader"
+        applicationId = if (encoderBundle == null) "app.quokka.reader" else "app.quokka.reader.encoder"
         minSdk = 33
         targetSdk = 36
         versionCode = 28
@@ -60,6 +62,7 @@ android {
     androidResources {
         // The app memory-maps the dictionary, which only works on an uncompressed asset.
         noCompress += DICTIONARY_ASSET
+        if (encoderBundle != null) noCompress += encoderAssets
     }
 
     lint {
@@ -78,6 +81,7 @@ kotlin {
 dependencies {
     implementation(project(":engine"))
     implementation(project(":dictionary"))
+    if (encoderBundle != null) implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
@@ -117,6 +121,10 @@ abstract class DictionaryAsset : DefaultTask() {
 
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val encoder: ConfigurableFileCollection
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
     abstract val licenses: ConfigurableFileCollection
 
     @get:Input
@@ -130,14 +138,25 @@ abstract class DictionaryAsset : DefaultTask() {
         val directory = assets.get().asFile
         directory.deleteRecursively()
         dictionary.singleFile.copyTo(File(directory, assetName.get()))
+        for (asset in encoder) asset.copyTo(File(directory, asset.name))
         for (license in licenses) license.copyTo(File(directory, "licenses/open_english_wordnet/${license.name}"))
     }
 }
 
 androidComponents {
     onVariants { variant ->
+        if (encoderBundle != null) {
+            variant.sources.assets?.addStaticSourceDirectory("encoder/assets")
+            variant.androidTest?.sources?.kotlin?.addStaticSourceDirectory("encoder/tests")
+        }
         val asset = tasks.register<DictionaryAsset>("${variant.name}DictionaryAsset") {
-            dictionary.from(dictionaryFile)
+            val bundle = encoderBundle
+            if (bundle == null) {
+                dictionary.from(dictionaryFile)
+            } else {
+                dictionary.from(bundle.resolve(DICTIONARY_ASSET))
+                encoder.from(encoderAssets.map { bundle.resolve(it) })
+            }
             licenses.from(dictionaryLicenseFiles)
             assetName.set(DICTIONARY_ASSET)
         }

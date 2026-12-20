@@ -1,0 +1,8 @@
+ELECTRA-Small, Google Research
+https://github.com/google-research/electra
+ONNX conversion and quantization by Xenova
+https://huggingface.co/Xenova/electra-small-discriminator/tree/bf42955d025fcc8d2a29daf0019a616a307e3bf4
+Quokka exposes additional hidden layers of the quantized graph for word sense ranking.
+
+ONNX Runtime 1.23.2, Microsoft Corporation
+https://github.com/microsoft/onnxruntime/tree/v1.23.2

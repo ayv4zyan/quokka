@@ -3,6 +3,8 @@ package app.quokka.dictionary
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+internal enum class Ranking { SPARSE, MASKED, SEMANTIC, CALIBRATED, HYBRID, SENTENCE }
+
 enum class PartOfSpeech { NOUN, VERB, ADJECTIVE, ADVERB }
 
 data class Sense(
@@ -10,13 +12,31 @@ data class Sense(
     val definition: String,
     val examples: List<String>,
     val synonyms: List<String>,
+    internal val clues: Int = 0,
+    internal val usage: Int = 0,
 )
 
-/** A headword and its senses, grouped by part of speech, each group in WordNet's frequency order. */
-data class DictionaryEntry(val headword: String, val senses: List<Sense>)
+/** A headword and its senses, grouped by part of speech, in WordNet's order unless context favors a sense. */
+data class DictionaryEntry(
+    val headword: String,
+    val senses: List<Sense>,
+    internal val suggestions: List<Sense> = emptyList(),
+) {
+    /** Without a confident context, reserve a place for each part of speech. */
+    fun compactSenses(): List<Sense> {
+        if (suggestions.isNotEmpty()) return suggestions
+        val groups = senses.groupBy { it.partOfSpeech }.values.toList()
+        val fromFirst = (COMPACT_SIZE - (groups.size - 1)).coerceAtLeast(1)
+        return (groups.first().take(fromFirst) + groups.drop(1).map { it.first() }).take(COMPACT_SIZE)
+    }
+
+    internal companion object {
+        const val COMPACT_SIZE = 3
+    }
+}
 
 /** What a selection means. [entries] is never empty and starts with the headword the reader most likely meant. */
-data class Lookup(val query: String, val entries: List<DictionaryEntry>)
+data class Lookup(val query: String, val entries: List<DictionaryEntry>, val strongMatch: Boolean = false)
 
 /**
  * The offline English dictionary, read in place from the compiled file (see [Format]).
@@ -24,8 +44,11 @@ data class Lookup(val query: String, val entries: List<DictionaryEntry>)
  * Construction reads only the header, so [data] can be a memory-mapped file. Lookups never
  * change the buffer, so one instance serves any number of threads.
  */
-class Dictionary(data: ByteBuffer) {
+class Dictionary internal constructor(data: ByteBuffer, private val contextual: ((Lookup, WordContext) -> Lookup)?) {
+    constructor(data: ByteBuffer) : this(data, null)
+
     private val buffer: ByteBuffer = data.slice().order(ByteOrder.BIG_ENDIAN)
+    private val model = ContextModel(buffer)
     private val keyCount: Int
     private val keyTable: Int
     private val tokenTable: Int
@@ -41,16 +64,31 @@ class Dictionary(data: ByteBuffer) {
 
     /**
      * Looks up a selection from a book: one word, a hyphenated word or a phrase, with any
-     * surrounding punctuation, possessive, case or inflection. Returns null when nothing matches.
+     * surrounding punctuation, possessive, case or inflection. For a single word, [context] can
+     * bring the most likely meaning to the front. Returns null when nothing matches.
      */
-    fun lookup(selection: String): Lookup? {
+    fun lookup(selection: String, context: WordContext? = null): Lookup? {
         val parsed = Selection.parse(selection) ?: return null
         for (spelling in parsed.spellings) {
             val entries = entries(spelling)
-            if (entries.isNotEmpty()) return Lookup(parsed.text, entries)
+            if (entries.isNotEmpty()) {
+                val lookup = Lookup(parsed.text, entries)
+                if (context == null) return lookup
+                if (contextual != null) return contextual(lookup, context)
+                // A possessive can be part of a real headword. Strip it for scoring only
+                // when the dictionary actually had to fall back to the base spelling.
+                if (parsed.text.endsWith("'s", ignoreCase = true) && spelling == parsed.text.dropLast(2)) {
+                    return rank(Lookup(spelling, entries), context, Ranking.SENTENCE).copy(query = parsed.text)
+                }
+                return rank(lookup, context, Ranking.SENTENCE)
+            }
         }
         return null
     }
+
+    /** Lets the benchmark score the same candidates with and without the neural model. */
+    internal fun rank(lookup: Lookup, context: WordContext, ranking: Ranking): Lookup =
+        context.forSelection().rank(lookup, model, ranking) { word -> record(word)?.inflections.orEmpty().map { it.base } }
 
     /**
      * Exact headwords first. Then the base forms morphy finds, each limited to the parts of
@@ -110,18 +148,19 @@ class Dictionary(data: ByteBuffer) {
             val partOfSpeech = partOfSpeech(cursor.byte())
             repeat(cursor.varint()) {
                 val synset = cursor.varint()
-                if (mask and partOfSpeech.bit != 0) senses += sense(partOfSpeech, synset, headword)
+                val usage = cursor.varint()
+                if (mask and partOfSpeech.bit != 0) senses += sense(partOfSpeech, synset, headword, usage)
             }
         }
         return DictionaryEntry(headword, senses)
     }
 
-    private fun sense(partOfSpeech: PartOfSpeech, offset: Int, headword: String): Sense {
+    private fun sense(partOfSpeech: PartOfSpeech, offset: Int, headword: String, usage: Int): Sense {
         val cursor = Cursor(offset)
         val definition = cursor.text()
         val examples = List(cursor.varint()) { cursor.text() }
         val synonyms = List(cursor.varint()) { string(cursor.varint()) }.filterNot { sameSpelling(it, headword) }
-        return Sense(partOfSpeech, definition, examples, synonyms)
+        return Sense(partOfSpeech, definition, examples, synonyms, cursor.position, usage)
     }
 
     private fun record(text: String): Record? {
@@ -135,7 +174,10 @@ class Dictionary(data: ByteBuffer) {
             var mask = 0
             repeat(cursor.varint()) {
                 mask = mask or partOfSpeech(cursor.byte()).bit
-                repeat(cursor.varint()) { cursor.varint() }
+                repeat(cursor.varint()) {
+                    cursor.varint() // synset
+                    cursor.varint() // usage vector
+                }
             }
             Headword(start, written, mask)
         }
