@@ -3,12 +3,18 @@ package app.quokka.reader.highlights
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +37,7 @@ import app.quokka.style.SheetTextInset
 import app.quokka.style.SheetTitle
 import app.quokka.style.inBookFace
 import app.quokka.style.rememberQuokkaSheetState
+import app.quokka.style.rememberSheetDismisser
 
 /**
  * Every highlight in [book] in reading order, each under the title of its place in the contents,
@@ -41,9 +48,12 @@ import app.quokka.style.rememberQuokkaSheetState
 @Composable
 fun HighlightsSheet(book: OpenBook, highlights: List<PlacedHighlight>, fonts: FaceFonts, onJump: (PlacedHighlight) -> Unit, onDismiss: () -> Unit) {
     val sheet = rememberQuokkaSheetState(skipPartial = false)
+    val dismisser = rememberSheetDismisser(sheet, onDismiss)
     QuokkaSheet(
         onDismiss = onDismiss,
         sheet = sheet,
+        // The highlights scroll on under the navigation bar, and the last one stops above it.
+        windowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top) },
         tag = "highlights-sheet",
     ) {
         SheetTitle(stringResource(R.string.highlights))
@@ -57,13 +67,13 @@ fun HighlightsSheet(book: OpenBook, highlights: List<PlacedHighlight>, fonts: Fa
             return@QuokkaSheet
         }
         val highlightStyle = inBookFace(fonts, MaterialTheme.typography.bodyLarge)
-        LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding()) {
+        LazyColumn(Modifier.fillMaxWidth(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             items(highlights, key = { it.highlight.id }) { placed ->
                 val section = book.contents.sections[book.contents.sectionAt(placed.range.start.index)]
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .clickable { onJump(placed) }
+                        .clickable { dismisser.dismiss(before = { onJump(placed) }) }
                         .heightIn(min = ROW_HEIGHT)
                         .padding(horizontal = SheetTextInset, vertical = ROW_PADDING)
                         .testTag("highlight"),

@@ -109,7 +109,10 @@ class PassageView(
             override val backdrop get() = this@PassageView.backdrop
             override val insetTop get() = scroll?.shownTop ?: 0
             override val insetBottom get() = max(0, height - (scroll?.shownBottom ?: height))
-            override fun hit(y: Int) = blockAt(y).let { Viewport.Hit(it, y - tops[it]) }
+            override fun hit(y: Int): Viewport.Hit {
+                val index = blockAt(y)
+                return if (index < 0) Viewport.Hit(0, 0) else Viewport.Hit(index, y - tops[index])
+            }
             override fun layout(index: Int) = blocks[index]
             override fun topOf(index: Int) = tops[index]
             override fun scroll(dy: Int) = scroll?.scrollBy(dy) ?: 0
@@ -142,7 +145,10 @@ class PassageView(
             override val count get() = blocks.size
             override fun layout(index: Int) = blocks[index]
             override fun topOf(index: Int) = tops[index]
-            override fun hit(y: Int) = blockAt(y).let { Viewport.Hit(it, y - tops[it]) }
+            override fun hit(y: Int): Viewport.Hit {
+                val index = blockAt(y)
+                return if (index < 0) Viewport.Hit(0, 0) else Viewport.Hit(index, y - tops[index])
+            }
             override val shown get() = blocks.indices
             override val readingTop = 0
             override val readingBottom get() = height
@@ -261,26 +267,40 @@ class PassageView(
         access.reset()
     }
 
-    /** The block at row [y], the first or last one beyond the passage's ends. */
+    /** The block at row [y], the first or last one beyond the passage's ends, or -1 when empty. */
     private fun blockAt(y: Int): Int {
-        var index = 0
-        while (index < blocks.size - 1 && y >= tops[index + 1]) index++
-        return index
+        if (blocks.isEmpty()) return -1
+        var low = 0
+        var high = blocks.lastIndex
+        while (low < high) {
+            val mid = (low + high + 1) ushr 1
+            if (tops[mid] <= y) low = mid else high = mid - 1
+        }
+        return low
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (typography == null) return
+        if (typography == null || blocks.isEmpty()) return
         selection.beginFrame()
-        selection.drawText(canvas) { text ->
-            for (i in blocks.indices) {
-                val top = tops[i].toFloat()
-                selection.paintBehind(text, i, blocks[i], top)
-                found.paintBehind(text, i, blocks[i], top, colors)
-                blocks[i].draw(text, top)
-            }
+        if (selection.magnifying) {
+            selection.drawText(canvas, ::drawVisible)
+        } else {
+            drawVisible(canvas)
         }
         selection.drawHandles(canvas)
         selection.endFrame()
+    }
+
+    private fun drawVisible(canvas: Canvas) {
+        val visible = scroll
+        val first = if (visible != null) blockAt(visible.shownTop) else 0
+        val last = if (visible != null) blockAt(visible.shownBottom) else blocks.lastIndex
+        for (i in first..last) {
+            val top = tops[i].toFloat()
+            selection.paintBehind(canvas, i, blocks[i], top)
+            found.paintBehind(canvas, i, blocks[i], top, colors)
+            blocks[i].draw(canvas, top)
+        }
     }
 
     /** A finger exploring the passage with TalkBack on. */
@@ -300,6 +320,7 @@ class PassageView(
             return
         }
         val index = blockAt(y.roundToInt())
+        if (index < 0) return
         blocks[index].tap(x, y.roundToInt() - tops[index], tapSlop)?.let { perform(it, index) }
     }
 
@@ -337,7 +358,7 @@ class PassageView(
 
     /** The sheet let this passage go: its selection ends and its pictures are released. */
     fun close() {
-        clearSelection()
+        selection.close()
         found.clear()
         pictures.close()
     }

@@ -50,9 +50,8 @@ internal class Spans(private val typography: Typography, private val pictures: P
      */
     fun spannable(styled: StyledText, paint: TextPaint, lineHeight: Int, lang: String?, block: Int, width: Int): Spannable {
         val text = SpannableString(styled.text)
-        // Measured only for text that holds pictures, which are sized by it.
-        val units by lazy(LazyThreadSafetyMode.NONE) { TextUnits(paint.textSize, xHeight(paint)) }
-        val holdsPictures = styled.spans.any { it.style is InlineImage }
+        var units: TextUnits? = null
+        var holdsPictures = false
         for (span in styled.spans) {
             if (span.start >= span.end || span.start < 0 || span.end > styled.text.length) continue
             val android: Any = when (val style = span.style) {
@@ -81,11 +80,15 @@ internal class Spans(private val typography: Typography, private val pictures: P
                     LinkSpan(Tap.Note(style.target), block)
                 }
                 is Language -> LocaleSpan(Locale.forLanguageTag(style.tag))
-                is InlineImage -> InlinePictureSpan(
-                    pictures.inline(style.source, units, width, style.size),
-                    style.alt,
-                    descent = style.size?.descent(units) ?: (paint.textSize * 0.2f),
-                )
+                is InlineImage -> {
+                    holdsPictures = true
+                    val measured = units ?: TextUnits(paint.textSize, xHeight(paint)).also { units = it }
+                    InlinePictureSpan(
+                        pictures.inline(style.source, measured, width, style.size),
+                        style.alt,
+                        descent = style.size?.descent(measured) ?: (paint.textSize * 0.2f),
+                    )
+                }
             }
             text.setSpan(android, span.start, span.end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
@@ -98,13 +101,13 @@ internal class Spans(private val typography: Typography, private val pictures: P
         text.setSpan(height, 0, text.length, Spannable.SPAN_INCLUSIVE_INCLUSIVE)
         return text
     }
+}
 
-    /** How tall the font's lowercase x is, which a picture sized in ex follows. */
-    private fun xHeight(paint: TextPaint): Float {
-        val bounds = Rect()
-        paint.getTextBounds("x", 0, 1, bounds)
-        return bounds.height().toFloat().takeIf { it > 0 } ?: (paint.textSize / 2)
-    }
+/** How tall the font's lowercase x is, which a picture sized in ex follows. */
+internal fun xHeight(paint: TextPaint): Float {
+    val bounds = Rect()
+    paint.getTextBounds("x", 0, 1, bounds)
+    return bounds.height().toFloat().takeIf { it > 0 } ?: (paint.textSize / 2)
 }
 
 /**

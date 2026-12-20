@@ -297,6 +297,15 @@ private class TableBlock(
         return row
     }
 
+    override fun offsetAt(x: Float, y: Int): Int {
+        val piece = pieces.minWithOrNull(
+            compareBy<TextPiece> { if (y < it.y) it.y - y else max(0, y - it.y - it.layout.height) }
+                .thenBy { if (x < it.x) it.x - x else max(0f, x - it.x - it.layout.width) },
+        ) ?: return 0
+        val line = piece.layout.getLineForVertical((y - piece.y).coerceIn(0, max(0, piece.layout.height - 1)))
+        return piece.start + piece.layout.getOffsetForHorizontal(line, x - piece.x)
+    }
+
     override val readables by lazy {
         val open = squeezed?.let { Tap.Table(it, RectF(left, rowY.first().toFloat(), right, rowY.last().toFloat())) }
         val table = Readable.Table(Rect(left.roundToInt(), rowY.first(), right.roundToInt(), rowY.last()), rowY.size - 1, columns, open)
@@ -499,7 +508,7 @@ class BlockFactory(
     private val bodyHyphen = defaultHyphen(typography.body)
 
     /** The text's units where a picture stands as its own block. */
-    private val bodyUnits = TextUnits(typography.textSize, Rect().also { typography.body.getTextBounds("x", 0, 1, it) }.height().toFloat())
+    private val bodyUnits = TextUnits(typography.textSize, xHeight(typography.body))
 
     /** A drawing the book sets in its text as SVG markup, drawn like a picture; null for other content and drawings that can't be read. */
     private fun drawing(block: Fallback): Picture? {
@@ -555,11 +564,18 @@ class BlockFactory(
 
         // Quote rules sit at the start side, one per level; a rule continues from the block above when it shares the quote.
         val depth = nesting.quoteDepth
-        val previousDepth = previousVisible(index)?.let { passage.block(it).nesting.quoteDepth } ?: 0
-        val ruleX = FloatArray(depth) { level ->
-            if (rtl) (left + measure - level * typography.quoteIndent - typography.ruleWidth) else (left + level * typography.quoteIndent).toFloat()
+        val ruleX: FloatArray
+        val ruleTop: IntArray
+        if (depth == 0) {
+            ruleX = EMPTY_FLOATS
+            ruleTop = EMPTY_INTS
+        } else {
+            val previousDepth = previousVisible(index)?.let { passage.block(it).nesting.quoteDepth } ?: 0
+            ruleX = FloatArray(depth) { level ->
+                if (rtl) (left + measure - level * typography.quoteIndent - typography.ruleWidth) else (left + level * typography.quoteIndent).toFloat()
+            }
+            ruleTop = IntArray(depth) { level -> if (level < previousDepth && !passage.startsChapter(index)) 0 else gap }
         }
-        val ruleTop = IntArray(depth) { level -> if (level < previousDepth && !passage.startsChapter(index)) 0 else gap }
 
         val marker = nesting.marker?.label()
         val markerGap = typography.textSize * 0.4f
@@ -592,7 +608,7 @@ class BlockFactory(
      */
     fun drawWide(index: Int, table: Table): android.graphics.Picture {
         val margin = typography.margin
-        val block = table(index, table, margin, margin, wide = true)
+        val block = table(index, table, margin, margin, wide = true) as TableBlock
         val drawing = android.graphics.Picture()
         val width = (block.right + margin).roundToInt()
         val canvas = drawing.beginRecording(width, block.height)
@@ -604,21 +620,13 @@ class BlockFactory(
     }
 
     /**
-     * [table], block [index], in the column; when the column is narrower than its words, at its
-     * natural width scaled down to fit, so no word breaks.
+     * [table], block [index], in the column; when [fit] and the column is narrower than its words,
+     * laid out once at its natural width and scaled down to fit so no word breaks.
      */
-    private fun fittedTable(index: Int, table: Table, gap: Int, end: Int): BlockLayout {
-        val inColumn = table(index, table, gap, end)
-        if (inColumn.squeezed == null) return inColumn
-        val natural = table(index, table, 0, 0, wide = true, wideLeft = 0)
-        val (x, width) = box(table.nesting, bookRtl)
-        val scale = min(1f, width / natural.right)
-        val drawn = natural.right * scale
-        return FittedTable(natural, table, scale, if (bookRtl) x + width - drawn else x.toFloat(), gap, end)
-    }
+    private fun fittedTable(index: Int, table: Table, gap: Int, end: Int): BlockLayout =
+        table(index, table, gap, end, fit = true)
 
-    /** [table], block [index], in the column, or, when [wide], at its natural width from [wideLeft]. */
-    private fun table(index: Int, table: Table, gap: Int, end: Int, wide: Boolean = false, wideLeft: Int = typography.margin): TableBlock {
+    private fun table(index: Int, table: Table, gap: Int, end: Int, wide: Boolean = false, fit: Boolean = false): BlockLayout {
         val (boxX, boxWidth) = box(table.nesting, bookRtl)
         val padX = (typography.textSize * 0.5f).roundToInt()
         val padY = (typography.textSize * 0.4f).roundToInt()
@@ -667,14 +675,16 @@ class BlockFactory(
         }
         for (cell in placed.sortedBy { it.columns }) {
             val longest = Layout.getDesiredWidth(cell.text, cell.paint) + 2 * padX
-            val word = cell.text.split(WHITESPACE).maxOfOrNull { cell.paint.measureText(it) }.let { (it ?: 0f) + 2 * padX }
+            val word = longestWordWidth(cell.text, cell.paint) + 2 * padX
             spread(minWidth, cell, word)
             spread(maxWidth, cell, max(longest, word))
         }
         val sumMin = minWidth.sum()
         val sumMax = maxWidth.sum()
-        val x = if (wide) wideLeft else boxX
-        val width = if (wide) min(sumMax, max(sumMin, measure * WIDE_MEASURES)) else boxWidth.toFloat()
+        val scaled = fit && !wide && sumMin > boxWidth + 1
+        val useWide = wide || scaled
+        val x = if (scaled) 0 else if (wide) typography.margin else boxX
+        val width = if (useWide) min(sumMax, max(sumMin, measure * WIDE_MEASURES)) else boxWidth.toFloat()
         val columnWidth = FloatArray(columnCount) { c ->
             when {
                 sumMax <= width -> maxWidth[c]
@@ -710,10 +720,10 @@ class BlockFactory(
             if (need > spanned) rowHeight[cell.row + cell.rows - 1] += need - spanned
         }
         val rowY = IntArray(rowCount + 1)
-        rowY[0] = gap
+        rowY[0] = if (scaled) 0 else gap
         for (r in 0 until rowCount) rowY[r + 1] = rowY[r] + rowHeight[r]
 
-        return TableBlock(
+        val block = TableBlock(
             squeezed = table.takeIf { sumMin > width + 1 },
             cells = layouts.toTypedArray(),
             cellX = FloatArray(placed.size) { i ->
@@ -728,9 +738,27 @@ class BlockFactory(
             columns = columnCount,
             left = tableLeft,
             right = tableLeft + tableWidth,
-            height = rowY[rowCount] + end,
+            height = rowY[rowCount] + if (scaled) 0 else end,
             typography = typography,
         )
+        if (!scaled) return block
+        val scale = min(1f, boxWidth / block.right)
+        val drawn = block.right * scale
+        return FittedTable(block, table, scale, if (rtl) boxX + boxWidth - drawn else boxX.toFloat(), gap, end)
+    }
+
+    private fun longestWordWidth(text: CharSequence, paint: TextPaint): Float {
+        var maxWord = 0f
+        var start = 0
+        val length = text.length
+        while (start < length) {
+            while (start < length && text[start].isWhitespace()) start++
+            var end = start
+            while (end < length && !text[end].isWhitespace()) end++
+            if (end > start) maxWord = max(maxWord, paint.measureText(text, start, end))
+            start = end
+        }
+        return maxWord
     }
 
     /** Left edge and width of a block, after quote and list insets, which sit on the side where lines start. */
@@ -777,7 +805,8 @@ class BlockFactory(
     }
 
     private companion object {
-        val WHITESPACE = Regex("\\s+")
+        val EMPTY_FLOATS = FloatArray(0)
+        val EMPTY_INTS = IntArray(0)
 
         /** How wide, in columns of text, a table may open in the viewer before its cells wrap. */
         const val WIDE_MEASURES = 2.5f

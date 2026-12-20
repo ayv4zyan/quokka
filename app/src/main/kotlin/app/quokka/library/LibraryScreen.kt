@@ -174,12 +174,11 @@ private fun RestoreTime(book: Shelved, shelf: Shelf) {
 /** The book the reader is in the middle of, large, so going back to it is one easy tap. */
 @Composable
 private fun ContinueReading(book: Shelved, onSeen: ((Shelved) -> Unit)?, onOpen: () -> Unit, onHold: () -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(28.dp)
     Surface(
-        shape = shape,
+        shape = CONTINUE_SHAPE,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(1.dp, surfaceEdgeColor()),
-        modifier = modifier.fillMaxWidth().clip(shape).combinedClickable(onClick = onOpen, onLongClick = onHold).testTag(TAG_CONTINUE),
+        modifier = modifier.fillMaxWidth().clip(CONTINUE_SHAPE).combinedClickable(onClick = onOpen, onLongClick = onHold).testTag(TAG_CONTINUE),
     ) {
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Cover(book, Modifier.width(CONTINUE_COVER_WIDTH))
@@ -199,7 +198,7 @@ private fun ContinueReading(book: Shelved, onSeen: ((Shelved) -> Unit)?, onOpen:
 
 @Composable
 private fun BookTile(book: Shelved, onSeen: ((Shelved) -> Unit)?, onOpen: () -> Unit, onHold: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(onClick = onOpen, onLongClick = onHold).testTag(TAG_BOOK)) {
+    Column(modifier.clip(BOOK_TILE_SHAPE).combinedClickable(onClick = onOpen, onLongClick = onHold).testTag(TAG_BOOK)) {
         Cover(book, Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
         Text(book.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -224,7 +223,7 @@ private fun Modifier.trackTime(book: Shelved, onSeen: ((Shelved) -> Unit)?): Mod
 /** A book being copied and converted: where its cover will be, breathing gently, under its file name. */
 @Composable
 private fun AddingTile(adding: Adding, modifier: Modifier = Modifier) {
-    val breath by rememberInfiniteTransition(label = "adding").animateFloat(
+    val breath = rememberInfiniteTransition(label = "adding").animateFloat(
         initialValue = 0.45f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(BREATH_MS), RepeatMode.Reverse),
@@ -235,8 +234,8 @@ private fun AddingTile(adding: Adding, modifier: Modifier = Modifier) {
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .graphicsLayer { alpha = breath }
-                .clip(RoundedCornerShape(6.dp))
+                .graphicsLayer { alpha = breath.value }
+                .clip(ADDING_SHAPE)
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         )
         Spacer(Modifier.height(8.dp))
@@ -289,6 +288,9 @@ private val libraryInsets: WindowInsets
 private const val BREATH_MS = 900
 private val TILE_MIN_WIDTH = 100.dp
 private val CONTINUE_COVER_WIDTH = 100.dp
+private val CONTINUE_SHAPE = RoundedCornerShape(28.dp)
+private val BOOK_TILE_SHAPE = RoundedCornerShape(8.dp)
+private val ADDING_SHAPE = RoundedCornerShape(6.dp)
 
 const val TAG_SHELF = "shelf"
 const val TAG_CONTINUE = "continue-reading"

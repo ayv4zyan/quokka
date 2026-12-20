@@ -38,7 +38,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -70,9 +69,9 @@ import app.quokka.style.SheetDragHandle
 import app.quokka.style.SheetShape
 import app.quokka.style.quokkaSheetTag
 import app.quokka.style.rememberQuokkaSheetState
+import app.quokka.style.rememberSheetDismisser
 import app.quokka.style.sheetContainerColor
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 
 /**
  * What a long press on a book shows: its cover, title, author and the publisher's description,
@@ -86,28 +85,17 @@ import kotlinx.coroutines.launch
 @Composable
 fun BookSheet(book: Shelved, onShare: () -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
     val sheet = rememberQuokkaSheetState()
-    val scope = rememberCoroutineScope()
+    val dismisser = rememberSheetDismisser(sheet, onDismiss)
     var anchored by remember { mutableStateOf(false) }
-    var dismissing by remember { mutableStateOf(false) }
     val exploring = touchExplorationEnabled()
     val first = remember { FocusRequester() }
-
-    // The sheet slides away before the action, so nothing jumps.
-    fun dismiss(after: (() -> Unit)? = null) {
-        if (dismissing) return
-        dismissing = true
-        scope.launch { sheet.hide() }.invokeOnCompletion {
-            after?.invoke()
-            onDismiss()
-        }
-    }
 
     LaunchedEffect(sheet) {
         snapshotFlow { anchored && sheet.hasExpandedState }.first { it }
         // Let the first frame finish composition, layout and GPU upload before the spring starts,
         // so the fastest frames of the rise aren't spent on first-frame setup.
         withFrameNanos { }
-        if (!dismissing) {
+        if (!dismisser.dismissing) {
             sheet.show()
             if (exploring) first.requestFocus()
         }
@@ -140,7 +128,7 @@ fun BookSheet(book: Shelved, onShare: () -> Unit, onRemove: () -> Unit, onDismis
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) {
                                 change.consume()
-                                if (!dragged) dismiss()
+                                if (!dragged) dismisser.dismiss()
                                 break
                             }
                             if ((change.position - down.position).getDistance() > slop) dragged = true
@@ -152,7 +140,7 @@ fun BookSheet(book: Shelved, onShare: () -> Unit, onRemove: () -> Unit, onDismis
                     traversalIndex = 1f
                     contentDescription = closeSheet
                     onClick {
-                        dismiss()
+                        dismisser.dismiss()
                         true
                     }
                 },
@@ -199,8 +187,8 @@ fun BookSheet(book: Shelved, onShare: () -> Unit, onRemove: () -> Unit, onDismis
                 }
                 if (book.description != null) Description(book.description)
                 Column(Modifier.padding(top = 12.dp, bottom = 8.dp)) {
-                    Action(R.drawable.ic_share, R.string.share_book, TAG_SHARE) { dismiss(onShare) }
-                    Action(R.drawable.ic_delete, R.string.remove_book, TAG_REMOVE) { dismiss(onRemove) }
+                    Action(R.drawable.ic_share, R.string.share_book, TAG_SHARE) { dismisser.dismiss(after = onShare) }
+                    Action(R.drawable.ic_delete, R.string.remove_book, TAG_REMOVE) { dismisser.dismiss(after = onRemove) }
                 }
             }
         }

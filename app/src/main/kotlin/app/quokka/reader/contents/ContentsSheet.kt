@@ -25,7 +25,6 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -51,8 +50,8 @@ import app.quokka.style.SheetPillInset
 import app.quokka.style.SheetPillPadding
 import app.quokka.style.SheetTitle
 import app.quokka.style.rememberQuokkaSheetState
+import app.quokka.style.rememberSheetDismisser
 import app.quokka.style.sheetContainerColor
-import kotlinx.coroutines.launch
 
 /**
  * The book's table of contents, [outline], set like a printed contents page in the reader's face,
@@ -78,7 +77,7 @@ fun ContentsSheet(
     onDismiss: () -> Unit,
 ) {
     val sheet = rememberQuokkaSheetState(skipPartial = false)
-    val scope = rememberCoroutineScope()
+    val dismisser = rememberSheetDismisser(sheet, onDismiss)
     val list = rememberContentsListState(outline, current)
     val container = sheetContainerColor()
     QuokkaSheet(
@@ -101,10 +100,7 @@ fun ContentsSheet(
                     else -> Place.AHEAD
                 }
                 val time = @Composable { if (place == Place.HERE) stringResource(R.string.time_left, readingTime(minutesLeft)) else readingTime(minutes(entry)) }
-                val jump: () -> Unit = {
-                    onJump(entry)
-                    scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() }
-                }
+                val jump: () -> Unit = { dismisser.dismiss(before = { onJump(entry) }) }
                 // Space closes a part's chapters and opens the next part, so parts group what is under them.
                 val gapAfter = outline.getOrNull(index + 1)?.let { next -> next.depth == 0 && (next.part || entry.depth > 0) } ?: false
                 if (entry.depth > 0) {

@@ -182,7 +182,7 @@ class SetLine internal constructor(
     /** Adds the outline of the block layout's characters from [from] up to [to] on this line to [path], when the line mixes directions. */
     fun selection(from: Int, to: Int, path: Path) {
         val styled = styledLayout ?: return
-        val part = Path()
+        val part = scratchPath().apply { reset() }
         styled.getSelectionPath(lead + (from - start).coerceIn(0, length), lead + (to - start).coerceIn(0, length), part)
         part.offset(dx, dy)
         path.addPath(part)
@@ -210,27 +210,20 @@ fun justify(
     val spanned = text as? Spanned
     var paragraphPaint = paint
     var paragraphSpace = spaceWidth
-    var hasCharacterSpans = false
-    if (spanned != null) {
-        val styles = spanned.getSpans(0, text.length, CharacterStyle::class.java)
-        val fullLocale = if (styles.size == 1 && styles[0] is LocaleSpan &&
-            spanned.getSpanStart(styles[0]) == 0 && spanned.getSpanEnd(styles[0]) == text.length
-        ) {
-            (styles[0] as LocaleSpan).locale
-        } else {
-            null
-        }
-        if (fullLocale != null) {
-            // A single full-paragraph language span folds into the paint, keeping every line on the plain path.
-            paragraphPaint = paint.copy().apply { textLocale = fullLocale }
-            paragraphSpace = paragraphPaint.measureText(" ")
-        } else {
-            hasCharacterSpans = styles.isNotEmpty()
-        }
+    val isFullLocale: (CharacterStyle) -> Boolean = {
+        spanned != null && it is LocaleSpan && spanned.getSpanStart(it) == 0 && spanned.getSpanEnd(it) == text.length
     }
+    val styles = spanned?.getSpans(0, text.length, CharacterStyle::class.java)
+    val fullLocale = (styles?.lastOrNull(isFullLocale) as? LocaleSpan)?.locale
+    if (fullLocale != null) {
+        // A full-paragraph language span folds into the paint, keeping unstyled lines on the plain path.
+        paragraphPaint = paint.copy().apply { textLocale = fullLocale }
+        paragraphSpace = paragraphPaint.measureText(" ")
+    }
+    val otherSpans = styles?.filterNot(isFullLocale).orEmpty()
     val workPaint = scratchPaint()
     val lines = Array(layout.lineCount) { line ->
-        setLine(layout, line, text, plain, spanned, hasCharacterSpans, paragraphPaint, workPaint, paragraphSpace, hyphen)
+        setLine(layout, line, text, plain, spanned, otherSpans, paragraphPaint, workPaint, paragraphSpace, hyphen)
     }
     return JustifiedLines(lines, paragraphPaint)
 }
@@ -238,13 +231,44 @@ fun justify(
 /** The hyphen glyph [paint] draws for broken words. */
 internal fun defaultHyphen(paint: TextPaint): String = if (paint.hasGlyph(HYPHEN)) HYPHEN else "-"
 
+/** Computes word and letter spacing for one line, re-measuring when letter spacing changes. */
+private inline fun computeSpacing(
+    width: Float,
+    natural: Float,
+    spaceCount: Int,
+    charCount: Int,
+    space: Float,
+    textSize: Float,
+    measureWithLetterSpacing: (Float) -> Float,
+    onResult: (wordSpacing: Float, letterSpacing: Float, unspaced: Float) -> Unit,
+) {
+    val stretch = Stretch.of(width - natural, spaceCount, charCount, space, textSize)
+    var letterSpacing = stretch.letterSpacing
+    var wordSpacing = stretch.perSpace
+    var unspaced = natural
+    if (letterSpacing != 0f) {
+        unspaced = measureWithLetterSpacing(letterSpacing)
+        if (spaceCount > 0) {
+            val maxWord = max(0f, Stretch.mostStretch(space, textSize) - max(0f, letterSpacing) * textSize)
+            wordSpacing = ((width - unspaced) / spaceCount).coerceAtMost(maxWord)
+        } else if (unspaced != natural) {
+            // A line of one word takes its letter spacing as measured, so it ends at the edge rather than near it.
+            val wanted = letterSpacing * (width - natural) / (unspaced - natural)
+            letterSpacing = if (wanted > 0f) min(wanted, Stretch.MAX_LETTER_SPACING) else max(wanted, -Stretch.MAX_TIGHTENING)
+            unspaced = measureWithLetterSpacing(letterSpacing)
+            wordSpacing = 0f
+        }
+    }
+    onResult(wordSpacing, letterSpacing, unspaced)
+}
+
 private fun setLine(
     layout: StaticLayout,
     line: Int,
     text: CharSequence,
     plain: String,
     spanned: Spanned?,
-    hasCharacterSpans: Boolean,
+    otherSpans: List<CharacterStyle>,
     paint: TextPaint,
     workPaint: TextPaint,
     space: Float,
@@ -259,8 +283,8 @@ private fun setLine(
     val lead = leadText.length
     val rtl = layout.getParagraphDirection(line) == Layout.DIR_RIGHT_TO_LEFT
     val mixed = layout.mixed(line, start, visibleEnd, rtl)
-    val lineHasSpans = hasCharacterSpans && spanned != null &&
-        spanned.getSpans(start, contentEnd - dropped, CharacterStyle::class.java).isNotEmpty()
+    val lineEnd = contentEnd - dropped
+    val lineHasSpans = spanned != null && otherSpans.any { spanned.getSpanStart(it) < lineEnd && spanned.getSpanEnd(it) > start }
     val useStyledLayout = lineHasSpans || mixed || layout.getLineContainsTab(line)
 
     val width = layout.width.toFloat()
@@ -301,28 +325,24 @@ private fun setLine(
         // A paragraph's last line keeps its natural spacing, unless the breaker squeezed it to fit.
         if (!last || natural > width) {
             val spaceCount = countSpaces(source, sourceStart + lead, sourceVisibleEnd)
-            val stretch = Stretch.of(width - natural, spaceCount, sourceVisibleEnd - (sourceStart + lead), space, paint.textSize)
-            letterSpacing = stretch.letterSpacing
-            wordSpacing = stretch.perSpace
-            var unspaced = natural
-            if (letterSpacing != 0f) {
-                workPaint.set(paint)
-                workPaint.wordSpacing = 0f
-                workPaint.letterSpacing = letterSpacing
-                unspaced = workPaint.getRunAdvance(source, sourceStart, sourceVisibleEnd, sourceStart, sourceVisibleEnd, rtl, sourceVisibleEnd)
-                if (spaceCount > 0) {
-                    val maxWord = max(0f, Stretch.mostStretch(space, paint.textSize) - max(0f, letterSpacing) * paint.textSize)
-                    wordSpacing = ((width - unspaced) / spaceCount).coerceAtMost(maxWord)
-                } else if (unspaced != natural) {
-                    // A line of one word takes its letter spacing as measured, so it ends at the edge rather than near it.
-                    val wanted = letterSpacing * (width - natural) / (unspaced - natural)
-                    letterSpacing = if (wanted > 0f) min(wanted, Stretch.MAX_LETTER_SPACING) else max(wanted, -Stretch.MAX_TIGHTENING)
-                    workPaint.letterSpacing = letterSpacing
-                    unspaced = workPaint.getRunAdvance(source, sourceStart, sourceVisibleEnd, sourceStart, sourceVisibleEnd, rtl, sourceVisibleEnd)
-                    wordSpacing = 0f
-                }
+            workPaint.set(paint)
+            workPaint.wordSpacing = 0f
+            computeSpacing(
+                width = width,
+                natural = natural,
+                spaceCount = spaceCount,
+                charCount = sourceVisibleEnd - (sourceStart + lead),
+                space = space,
+                textSize = paint.textSize,
+                measureWithLetterSpacing = { ls ->
+                    workPaint.letterSpacing = ls
+                    workPaint.getRunAdvance(source, sourceStart, sourceVisibleEnd, sourceStart, sourceVisibleEnd, rtl, sourceVisibleEnd)
+                },
+            ) { ws, ls, unspaced ->
+                wordSpacing = ws
+                letterSpacing = ls
+                drawnWidth = unspaced + ws * spaceCount
             }
-            drawnWidth = unspaced + wordSpacing * spaceCount
         }
 
         return SetLine(
@@ -361,24 +381,25 @@ private fun setLine(
     // A paragraph's last line keeps its natural spacing, unless the breaker squeezed it to fit.
     if (!last || natural > width) {
         val spaceCount = countSpaces(setText, lead, visibleSetEnd)
-        val stretch = Stretch.of(width - natural, spaceCount, visibleSetEnd - lead, space, paint.textSize)
-        letterSpacing = stretch.letterSpacing
-        wordSpacing = stretch.perSpace
-        var unspaced = natural
-        if (letterSpacing != 0f) {
-            val spaced = paint.copy().apply { this.letterSpacing = letterSpacing }
-            linePaint = spaced
-            unspaced = Layout.getDesiredWidth(setText, 0, visibleSetEnd, spaced)
-            if (spaceCount > 0) {
-                val maxWord = max(0f, Stretch.mostStretch(space, paint.textSize) - max(0f, letterSpacing) * paint.textSize)
-                wordSpacing = ((width - unspaced) / spaceCount).coerceAtMost(maxWord)
-            } else if (unspaced != natural) {
-                // A line of one word takes its letter spacing as measured, so it ends at the edge rather than near it.
-                val wanted = letterSpacing * (width - natural) / (unspaced - natural)
-                letterSpacing = if (wanted > 0f) min(wanted, Stretch.MAX_LETTER_SPACING) else max(wanted, -Stretch.MAX_TIGHTENING)
-                spaced.letterSpacing = letterSpacing
-                wordSpacing = 0f
-            }
+        var spacedPaint: TextPaint? = null
+        computeSpacing(
+            width = width,
+            natural = natural,
+            spaceCount = spaceCount,
+            charCount = visibleSetEnd - lead,
+            space = space,
+            textSize = paint.textSize,
+            measureWithLetterSpacing = { ls ->
+                val p = spacedPaint ?: paint.copy().also {
+                    spacedPaint = it
+                    linePaint = it
+                }
+                p.letterSpacing = ls
+                Layout.getDesiredWidth(setText, 0, visibleSetEnd, p)
+            },
+        ) { ws, ls, _ ->
+            wordSpacing = ws
+            letterSpacing = ls
         }
         if (spaceCount > 0 && wordSpacing != 0f) {
             val adjusted = if (linePaint === paint) paint.copy().also { linePaint = it } else linePaint
@@ -519,9 +540,11 @@ private fun isMark(c: Char) = Character.getType(c).let { it == Character.NON_SPA
 
 private val scratchPaintPool = ThreadLocal.withInitial(::TextPaint)
 private val scratchRectPool = ThreadLocal.withInitial(::Rect)
+private val scratchPathPool = ThreadLocal.withInitial(::Path)
 
 private fun scratchPaint(): TextPaint = checkNotNull(scratchPaintPool.get())
 private fun scratchRect(): Rect = checkNotNull(scratchRectPool.get())
+private fun scratchPath(): Path = checkNotNull(scratchPathPool.get())
 
 private val NO_HYPHENS = Triple("", "", 0)
 private const val SOFT_HYPHEN = '\u00AD'
@@ -563,7 +586,7 @@ fun Layout.drawnSelectionPath(start: Int, end: Int, justified: JustifiedLines?, 
             if (justified != null) {
                 justified[line].selection(from, until, path)
             } else {
-                val part = Path()
+                val part = scratchPath().apply { reset() }
                 getSelectionPath(from, to, part)
                 path.addPath(part)
             }

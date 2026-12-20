@@ -29,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -64,11 +63,11 @@ import app.quokka.style.SheetHeading
 import app.quokka.style.SheetTextInset
 import app.quokka.style.inBookFace
 import app.quokka.style.rememberQuokkaSheetState
+import app.quokka.style.rememberSheetDismisser
 import app.quokka.style.sheetContainerColor
 import app.quokka.style.sheetControlSurfaceColor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 
 /**
  * The search sheet: a field, and below it what the query finds as the reader types, grouped under
@@ -84,7 +83,7 @@ fun SearchSheet(search: SearchState, fonts: FaceFonts, onShown: (Boolean) -> Uni
     // The page dims as the sheet starts to come and brightens as it starts to go, in step with it.
     LaunchedEffect(sheet) { snapshotFlow { sheet.targetValue != SheetValue.Hidden }.collect(onShown) }
     DisposableEffect(Unit) { onDispose { onShown(false) } }
-    val scope = rememberCoroutineScope()
+    val dismisser = rememberSheetDismisser(sheet, search::close)
     val focus = remember { FocusRequester() }
     LaunchedEffect(search) { search.findAsTyped() }
 
@@ -190,10 +189,13 @@ fun SearchSheet(search: SearchState, fonts: FaceFonts, onShown: (Boolean) -> Uni
                     index += 1 + group.matches.size
                     items(group.matches, contentType = { "result" }) { match ->
                         Result(match, snippetStyle, emphasis) {
-                            focusManager.clearFocus()
-                            keyboardController?.hide()
-                            search.destinationOf(match)?.let(onResult)
-                            scope.launch { sheet.hide() }.invokeOnCompletion { search.close() }
+                            dismisser.dismiss(
+                                before = {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                    search.destinationOf(match)?.let(onResult)
+                                },
+                            )
                         }
                     }
                 }
