@@ -228,6 +228,7 @@ class NoteTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 lateinit var page: NotePage
                 scenario.onActivity { activity ->
+                    val fonts = app.fonts.of(app.style.face.value)
                     activity.setContent {
                         QuokkaTheme {
                             NoteSheet(
@@ -235,7 +236,7 @@ class NoteTest {
                                 book = book,
                                 textSizeSp = app.style.textSizeSp,
                                 colors = readingColors(),
-                                fonts = app.fonts.of(app.style.face.value),
+                                fonts = fonts,
                                 selecting = false,
                                 listener = object : PassageView.Listener {
                                     override fun onExcerpt(excerpt: Excerpt) = Unit
