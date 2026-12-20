@@ -14,8 +14,8 @@ class WordIndex(private val stream: ReadingStream) {
     /** Words before each stream block; the last entry is the count for the whole stream. */
     private val before = IntArray(stream.size + 1).also { before ->
         var count = 0
-        for (i in 0 until stream.size) {
-            val text = stream.block(i).plainText()
+        stream.forEachBlock { i, _, _, block ->
+            val text = block.plainText()
             TextStats.scan(text, 0, text.length) { _, character ->
                 if (character) countsCharacters = true
                 count++

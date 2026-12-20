@@ -31,7 +31,7 @@ internal data class RunStyle(
     val lang: String? = null,
 ) {
     /** Style for a collapsed space between two runs: only what both neighbours share. */
-    fun between(next: RunStyle) = RunStyle(
+    fun between(next: RunStyle): RunStyle = if (this == next) this else RunStyle(
         italic = italic && next.italic,
         bold = bold && next.bold,
         smallCaps = smallCaps && next.smallCaps,
@@ -57,8 +57,10 @@ internal data class PendingImage(val offset: Int, val source: String, val alt: S
  * character run so that styles can be switched off as well as on (roman text inside italics).
  */
 internal class TextBuilder {
+    private class Run(val start: Int, var end: Int, val style: RunStyle)
+
     private val text = StringBuilder()
-    private val runs = mutableListOf<Triple<Int, Int, RunStyle>>()
+    private val runs = mutableListOf<Run>()
     private val images = mutableListOf<PendingImage>()
     private var pendingSpace = false
 
@@ -86,7 +88,7 @@ internal class TextBuilder {
         while (i < value.length) {
             val c = value[i]
             if (isCollapsible(c)) {
-                if (i > start) addWord(value.substring(start, i), style)
+                if (i > start) addWord(value, start, i, style)
                 if (text.isNotEmpty() && text.last() != '\n') {
                     if (!pendingSpace) pendingLineBreak = false
                     pendingSpace = true
@@ -96,7 +98,7 @@ internal class TextBuilder {
             }
             i++
         }
-        if (start < value.length) addWord(value.substring(start), style)
+        if (start < value.length) addWord(value, start, value.length, style)
     }
 
     fun lineBreak(style: RunStyle) {
@@ -158,18 +160,18 @@ internal class TextBuilder {
     private fun slice(from: Int, to: Int): TextBuilder {
         val piece = TextBuilder()
         piece.text.append(text, from, to)
-        for ((start, end, style) in runs) {
-            val s = maxOf(start, from)
-            val e = minOf(end, to)
-            if (s < e) piece.runs += Triple(s - from, e - from, style)
+        for (run in runs) {
+            val s = maxOf(run.start, from)
+            val e = minOf(run.end, to)
+            if (s < e) piece.runs += Run(s - from, e - from, run.style)
         }
         for (image in images) if (image.offset in from until to) piece.images += image.copy(offset = image.offset - from)
         return piece
     }
 
-    private fun addWord(word: String, style: RunStyle) {
-        flushSpace(style, word.codePointAt(0))
-        add(word, style)
+    private fun addWord(value: String, start: Int, end: Int, style: RunStyle) {
+        flushSpace(style, value.codePointAt(start))
+        add(value, start, end, style)
     }
 
     /**
@@ -180,21 +182,23 @@ internal class TextBuilder {
     private fun flushSpace(next: RunStyle, nextCodePoint: Int? = null) {
         if (!pendingSpace) return
         pendingSpace = false
-        val previous = runs.lastOrNull()?.third ?: return
+        val previous = runs.lastOrNull()?.style ?: return
         if (text.isEmpty() || text.last() == '\n') return
         if (pendingLineBreak && nextCodePoint != null && isFullWidth(text.codePointBefore(text.length)) && isFullWidth(nextCodePoint)) return
-        add(" ", previous.between(next))
+        add(" ", 0, 1, previous.between(next))
     }
 
-    private fun add(value: String, style: RunStyle) {
-        if (value.isEmpty()) return
+    private fun add(value: String, style: RunStyle) = add(value, 0, value.length, style)
+
+    private fun add(value: String, from: Int, to: Int, style: RunStyle) {
+        if (from >= to) return
         val start = text.length
-        text.append(value)
+        text.append(value, from, to)
         val last = runs.lastOrNull()
-        if (last != null && last.third == style && last.second == start) {
-            runs[runs.size - 1] = Triple(last.first, text.length, style)
+        if (last != null && last.style == style && last.end == start) {
+            last.end = text.length
         } else {
-            runs += Triple(start, text.length, style)
+            runs += Run(start, text.length, style)
         }
     }
 
@@ -214,11 +218,11 @@ internal class TextBuilder {
         fun collect(style: (RunStyle) -> SpanStyle?) {
             var openStart = -1
             var openStyle: SpanStyle? = null
-            for ((start, end, run) in runs) {
-                val s = (start - from).coerceIn(0, content.length)
-                val e = (end - from).coerceIn(0, content.length)
+            for (run in runs) {
+                val s = (run.start - from).coerceIn(0, content.length)
+                val e = (run.end - from).coerceIn(0, content.length)
                 if (s == e) continue
-                val current = style(run)
+                val current = style(run.style)
                 if (current != openStyle) {
                     if (openStyle != null && openStart < s) spans += Span(openStart, s, openStyle)
                     openStart = s

@@ -15,7 +15,7 @@ import app.quokka.engine.model.TocEntry
  *
  * The [outline] keeps the nesting, for the contents sheet.
  */
-class Contents(private val stream: ReadingStream) {
+class Contents(stream: ReadingStream) {
     /**
      * [start] and [end] are stream indexes; [end] is exclusive. [parent] is the title of the entry
      * that encloses this section's entry, as "BOOK ONE: 1805" for its "CHAPTER I"; null at the top.

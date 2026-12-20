@@ -30,16 +30,10 @@ internal object Folding {
                 i++
                 continue
             }
-            val codePoint = text.codePointAt(i)
-            when {
-                isSpace(codePoint) -> space(out, begin, sources, i)
-                isIgnored(codePoint) -> Unit
-                else -> {
-                    val folded = of(codePoint)
-                    for (f in folded) if (f == ' ') space(out, begin, sources, i) else append(out, sources, f, i)
-                }
-            }
-            i += Character.charCount(codePoint)
+            val codePoint = if (Character.isHighSurrogate(c)) text.codePointAt(i) else c.code
+            val folded = of(codePoint)
+            for (f in folded) if (f == ' ') space(out, begin, sources, i) else append(out, sources, f, i)
+            i += if (codePoint >= Character.MIN_SUPPLEMENTARY_CODE_POINT) 2 else 1
         }
     }
 
@@ -75,6 +69,8 @@ internal object Folding {
     }
 
     private fun compute(codePoint: Int): String {
+        if (isSpace(codePoint)) return " "
+        if (isIgnored(codePoint)) return ""
         SPECIAL[codePoint]?.let { return it }
         // Compatibility decomposition splits accents from letters and spells out ligatures, the long s and full-width forms.
         val decomposed = Normalizer.normalize(String(Character.toChars(codePoint)), Normalizer.Form.NFKD)

@@ -6,8 +6,6 @@ import app.quokka.engine.model.Book
 import app.quokka.engine.model.Fallback
 import app.quokka.engine.model.Heading
 import app.quokka.engine.model.Image
-import app.quokka.engine.model.InternalTarget
-import app.quokka.engine.model.Link
 import app.quokka.engine.model.Nesting
 import app.quokka.engine.model.NoteRef
 import app.quokka.engine.model.Paragraph
@@ -16,6 +14,8 @@ import app.quokka.engine.model.SceneBreak
 import app.quokka.engine.model.Stream
 import app.quokka.engine.model.StyledText
 import app.quokka.engine.model.Table
+import app.quokka.engine.model.internalTarget
+import app.quokka.engine.model.mapTexts
 
 /**
  * Blocks a sheet shows over the text, so the reader sees them without leaving their place: a
@@ -145,11 +145,7 @@ private fun Book.withoutLinksBack(block: Block, source: BlockRange): Block? {
     var emptied = false
     val result = block.mapTexts { text ->
         val cuts = text.spans.filter { span ->
-            val target = when (val style = span.style) {
-                is NoteRef -> style.target
-                is Link -> (style.target as? InternalTarget)?.range
-                else -> null
-            }
+            val target = span.internalTarget()
             target != null && leadsBack(source, target)
         }.map { it.start until it.end }
         if (cuts.isEmpty()) return@mapTexts text
@@ -200,14 +196,6 @@ private fun Block.texts(): List<StyledText> = when (this) {
     is Preformatted -> listOf(text)
     is Table -> rows.flatMap { row -> row.cells.map { it.text } }
     is Image, is SceneBreak, is Fallback -> emptyList()
-}
-
-private fun Block.mapTexts(transform: (StyledText) -> StyledText): Block = when (this) {
-    is Paragraph -> copy(text = transform(text))
-    is Heading -> copy(text = transform(text))
-    is Preformatted -> copy(text = transform(text))
-    is Table -> copy(rows = rows.map { row -> row.copy(cells = row.cells.map { it.copy(text = transform(it.text)) }) })
-    is Image, is SceneBreak, is Fallback -> this
 }
 
 private fun Block.withNesting(nesting: Nesting): Block = when (this) {

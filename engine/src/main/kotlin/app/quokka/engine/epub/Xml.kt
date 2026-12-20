@@ -29,12 +29,14 @@ internal fun Element.descendantsNamed(name: String): List<Element> = getAllEleme
 
 /** Attribute value by local name, ignoring any namespace prefix (`opf:role`, `xml:lang`). */
 internal fun Element.attrLocal(name: String): String? {
+    if (attributesSize() == 0) return null
     if (hasAttr(name)) return attr(name)
     return attributes().firstOrNull { it.key.substringAfter(':').equals(name, ignoreCase = true) }?.value
 }
 
 /** EPUB structural semantics from `epub:type` and ARIA `role="doc-..."`. */
 internal fun Element.semantics(): Set<String> {
+    if (attributesSize() == 0) return emptySet()
     val types = mutableSetOf<String>()
     attributes().filter { it.key.endsWith(":type") }
         .forEach { attr -> attr.value.split(' ', '\t', '\n').filter { it.isNotBlank() }.forEach { types += it.substringAfter(':').lowercase() } }
