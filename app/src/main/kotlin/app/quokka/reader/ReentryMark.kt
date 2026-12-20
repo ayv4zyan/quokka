@@ -30,6 +30,7 @@ class ReentryMark(private val view: View) {
     /** When the mark began to fade, or 0 while it holds. */
     private var fadingSince = 0L
     private val fade = Runnable { fade() }
+    private val expire = Runnable { clear() }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bounds = RectF()
 
@@ -39,12 +40,14 @@ class ReentryMark(private val view: View) {
         travel = 0
         fadingSince = 0L
         view.removeCallbacks(fade)
+        view.removeCallbacks(expire)
         view.postDelayed(fade, HOLD_MS)
         view.invalidate()
     }
 
     fun clear() {
         view.removeCallbacks(fade)
+        view.removeCallbacks(expire)
         index = -1
     }
 
@@ -57,7 +60,9 @@ class ReentryMark(private val view: View) {
 
     private fun fade() {
         if (index < 0 || fadingSince != 0L) return
+        view.removeCallbacks(fade)
         fadingSince = AnimationUtils.currentAnimationTimeMillis()
+        view.postDelayed(expire, FADE_MS)
         view.invalidate()
     }
 
@@ -66,7 +71,7 @@ class ReentryMark(private val view: View) {
         if (block.lineCount == 0) return
         val alpha = if (fadingSince == 0L) 1f else 1f - (AnimationUtils.currentAnimationTimeMillis() - fadingSince) / FADE_MS.toFloat()
         if (alpha <= 0f) {
-            index = -1
+            clear()
             return
         }
         if (fadingSince != 0L) view.postInvalidateOnAnimation()

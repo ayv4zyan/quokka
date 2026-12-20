@@ -101,11 +101,17 @@ internal class TextSelection(
     var marks: List<Mark> = emptyList()
         set(value) {
             field = value
+            maxMarkSpan = value.maxOfOrNull { it.range.end.index - it.range.start.index } ?: 0
             view.invalidate()
         }
 
+    private var maxMarkSpan = 0
+
     /** True while a finger is moving an end of the selection; it then owns the touch stream. */
     val dragging get() = drag != null
+
+    /** True while the magnifier needs text recorded into its render node. */
+    val magnifying get() = magnifier.active
 
     /**
      * A finger moving one end of the selection while [anchor] stays selected; it touches the text
@@ -165,16 +171,39 @@ internal class TextSelection(
     /** The anchor [onAnchor] last heard. */
     private var anchor: SelectionAnchor? = null
     private val location = IntArray(2)
+    private var lastWindowX = Int.MIN_VALUE
+    private var lastWindowY = Int.MIN_VALUE
+    private var anchorDirty = true
 
     /** Before every frame of the window: the view itself may have moved, as a passage in a scrolling sheet does. */
     private val beforeFrame = ViewTreeObserver.OnPreDrawListener {
-        place()
+        view.getLocationInWindow(location)
+        if (anchorDirty || location[0] != lastWindowX || location[1] != lastWindowY) {
+            place(location[0], location[1])
+        }
         true
     }
     private var observing = false
 
     private val autoScroll = Runnable { stepAutoScroll() }
     private var autoScrolling = false
+
+    init {
+        view.addOnAttachStateChangeListener(
+            object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    anchorDirty = true
+                }
+
+                override fun onViewDetachedFromWindow(v: View) {
+                    observe(false)
+                    view.removeCallbacks(autoScroll)
+                    autoScrolling = false
+                    magnifier.close()
+                }
+            },
+        )
+    }
 
     /** Forgets everything; a new book is open. */
     fun reset() {
@@ -183,10 +212,18 @@ internal class TextSelection(
         if (range != null || drag != null) clear()
     }
 
+    /** Immediately tears down selection observers, auto-scroll and magnifier overlay. */
+    fun close() {
+        pointer = MotionEvent.INVALID_POINTER_ID
+        clear()
+        magnifier.close()
+    }
+
     fun clear() {
         range = null
         endDrag()
         observe(false)
+        anchorDirty = true
         place()
         view.invalidate()
         onChange(SelectionState.None)
@@ -197,6 +234,7 @@ internal class TextSelection(
         endDrag()
         this.range = range
         movedStart = false
+        anchorDirty = true
         view.invalidate()
         settle()
     }
@@ -471,7 +509,7 @@ internal class TextSelection(
     /** Call once a frame is drawn: tells [onAnchor] where the selection now is. */
     fun endFrame() {
         if (range == null && anchor == null) return
-        place()
+        if (anchorDirty) place()
     }
 
     /**
@@ -481,6 +519,7 @@ internal class TextSelection(
      */
     fun moved(windowX: Int? = null, windowY: Int? = null) {
         if (range == null && anchor == null) return
+        anchorDirty = true
         if (windowX != null && windowY != null) place(windowX, windowY) else place()
     }
 
@@ -505,7 +544,15 @@ internal class TextSelection(
 
         if (marks.isNotEmpty()) {
             var drewMark = false
-            for (mark in marks) {
+            var low = 0
+            var high = marks.size
+            val minStart = index - maxMarkSpan
+            while (low < high) {
+                val mid = (low + high) ushr 1
+                if (marks[mid].range.start.index < minStart) low = mid + 1 else high = mid
+            }
+            for (m in low until marks.size) {
+                val mark = marks[m]
                 if (mark.range.start.index > index) break
                 if (mark.range.covers(index)) {
                     if (!drewMark) {
@@ -575,6 +622,9 @@ internal class TextSelection(
     }
 
     private fun place(windowX: Int, windowY: Int) {
+        lastWindowX = windowX
+        lastWindowY = windowY
+        anchorDirty = false
         val next = locate(windowX, windowY)
         if (next == anchor) return
         anchor = next

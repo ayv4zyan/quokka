@@ -13,6 +13,7 @@ import app.quokka.pace.Rate
 import app.quokka.reader.viewport.ReadingState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
@@ -104,7 +106,14 @@ class Shelf(
         mutable.update { it.copy(books = rated(rows), unavailable = false) }
         if (undescribed.isNotEmpty()) converter.launch {
             try {
-                for (id in undescribed) if (describeStored(id)) refresh()
+                for (id in undescribed) {
+                    val saved = onDisk { library.position(id) }
+                    val prepared = prepareStored(id, saved) ?: continue
+                    onDisk {
+                        applyStored(id, prepared)
+                        refresh()
+                    }
+                }
             } catch (_: SQLiteException) {
                 unavailable()
             }
@@ -154,20 +163,24 @@ class Shelf(
         }
     }
 
+    private suspend fun <T> onDisk(block: () -> T): T = withContext(disk.coroutineContext.minusKey(Job)) { block() }
+
     private suspend fun add(uri: Uri, item: Adding, name: String) {
+        var addedId: String? = null
+        var facts: BookFacts? = null
         val problem = try {
             if (!isEpub(resolver, uri, null, name)) {
                 Problem.NOT_EPUB
             } else {
                 val id = (resolver.openInputStream(uri) ?: throw IOException("No content at $uri")).use(books::add)
                 currentCoroutineContext().ensureActive()
-                if (needsDescription(id) || !library.touch(id)) {
-                    open(id).use { book ->
+                addedId = id
+                if (needsDescription(id) || !onDisk { library.touch(id) }) {
+                    facts = open(id).use { book ->
                         currentCoroutineContext().ensureActive()
-                        val facts = describe(book)
-                        currentCoroutineContext().ensureActive()
-                        library.describe(id, facts, added = true)
+                        describe(book)
                     }
+                    currentCoroutineContext().ensureActive()
                 }
                 null
             }
@@ -179,11 +192,14 @@ class Shelf(
             Problem.UNREADABLE
         }
         // The book takes its place in the same step its placeholder leaves, so nothing jumps.
-        refresh { state ->
-            state.copy(
-                adding = state.adding - item,
-                cantOpen = if (problem == null) state.cantOpen else state.cantOpen + CantOpen(name, problem),
-            )
+        onDisk {
+            if (problem == null && addedId != null && facts != null) library.describe(addedId, facts, added = true)
+            refresh { state ->
+                state.copy(
+                    adding = state.adding - item,
+                    cantOpen = if (problem == null) state.cantOpen else state.cantOpen + CantOpen(name, problem),
+                )
+            }
         }
     }
 
@@ -207,20 +223,28 @@ class Shelf(
         )
     }
 
-    private fun describeStored(id: String): Boolean {
-        try {
-            books.open(id).use { book ->
-                library.describe(id, describe(book))
-                library.position(id)?.let { saved ->
-                    library.savePosition(id, saved, book.words.before(Locators.resolve(book.book, saved.place.locator)), finished = false)
-                }
-            }
-            return true
-        } catch (_: EpubException) {
-            return false
-        } catch (_: IOException) {
-            return false
+    private class PreparedStored(val facts: BookFacts, val saved: ReadingState?, val wordsRead: Int)
+
+    private fun prepareStored(id: String, saved: ReadingState?): PreparedStored? = try {
+        books.open(id).use { book ->
+            val wordsRead = saved?.let { book.words.before(Locators.resolve(book.book, it.place.locator)) } ?: 0
+            PreparedStored(describe(book), saved, wordsRead)
         }
+    } catch (_: EpubException) {
+        null
+    } catch (_: IOException) {
+        null
+    }
+
+    private fun applyStored(id: String, prepared: PreparedStored) {
+        library.describe(id, prepared.facts)
+        prepared.saved?.let { saved -> library.savePosition(id, saved, prepared.wordsRead, finished = false) }
+    }
+
+    private fun describeStored(id: String): Boolean {
+        val prepared = prepareStored(id, library.position(id)) ?: return false
+        applyStored(id, prepared)
+        return true
     }
 
     /** Removes book [id] from the library: its files, the reader's place in it, and its highlights. */
@@ -283,7 +307,8 @@ class Shelf(
 
     /** Reads the books again after the database changed, applying [change] in the same step. */
     fun refresh(change: (ShelfState) -> ShelfState = { it }) {
-        mutable.update { state -> change(state.copy(books = rated(visibleRows()), unavailable = false)) }
+        val books = rated(visibleRows())
+        mutable.update { state -> change(state.copy(books = books, unavailable = false)) }
     }
 
     // Keep missing rows and their annotations for an identical EPUB imported later.

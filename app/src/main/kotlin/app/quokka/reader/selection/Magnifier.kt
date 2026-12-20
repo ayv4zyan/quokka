@@ -74,6 +74,7 @@ internal class Magnifier(private val view: View) {
 
     /** Whether the lens is wanted: true from [show] until [dismiss], while it may still be fading in. */
     private var shown = false
+    val active: Boolean get() = shown
     private var background = 0
 
     /** Where the lens is going, and where it is, as the point it magnifies in the view. */
@@ -129,6 +130,15 @@ internal class Magnifier(private val view: View) {
         if (!shown) return
         shown = false
         fadeTo(0f)
+    }
+
+    /** Tears the lens down immediately, without waiting for a fade, when its view closes or detaches. */
+    fun close() {
+        shown = false
+        fade?.cancel()
+        fade = null
+        visibility = 0f
+        detach()
     }
 
     private fun attach() {

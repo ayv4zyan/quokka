@@ -29,6 +29,7 @@ class LayoutCache(private val count: Int) : Closeable {
     @Volatile private var requestIndex = 0
     @Volatile private var requestAhead = 0
     @Volatile private var requestBehind = 0
+    @Volatile private var requestEvict = true
     private val requestSerial = AtomicInteger()
 
     private val worker = Thread(::work, "quokka-layout").apply {
@@ -50,10 +51,11 @@ class LayoutCache(private val count: Int) : Closeable {
     }
 
     /** Lays out blocks from [index] on until [ahead] pixels, and before it until [behind] pixels. Main thread. */
-    fun prefetch(index: Int, ahead: Int, behind: Int) {
+    fun prefetch(index: Int, ahead: Int, behind: Int, evict: Boolean = true) {
         requestIndex = index
         requestAhead = ahead
         requestBehind = behind
+        requestEvict = evict
         requestSerial.incrementAndGet()
         LockSupport.unpark(worker)
     }
@@ -69,7 +71,7 @@ class LayoutCache(private val count: Int) : Closeable {
         while (!closed) {
             val serial = requestSerial.get()
             val generation = generation
-            if (serial == handled || generation == null) {
+            if (serial == handled || generation == null || count == 0) {
                 LockSupport.park(this)
                 continue
             }
@@ -77,16 +79,21 @@ class LayoutCache(private val count: Int) : Closeable {
             val index = requestIndex.coerceIn(0, count - 1)
             val ahead = requestAhead
             val behind = requestBehind
+            val evict = requestEvict
 
             var end = index
             var pixels = 0
-            while (end < count && pixels < ahead && requestSerial.get() == serial && !closed) pixels += layout(generation, end++).height
+            while (end < count && pixels < ahead && requestSerial.get() == serial && this.generation === generation && !closed) {
+                pixels += layout(generation, end++).height
+            }
             var start = index
             pixels = 0
-            while (start > 0 && pixels < behind && requestSerial.get() == serial && !closed) pixels += layout(generation, --start).height
+            while (start > 0 && pixels < behind && requestSerial.get() == serial && this.generation === generation && !closed) {
+                pixels += layout(generation, --start).height
+            }
 
-            // A newer request moved the window; forget nothing around this one.
-            if (requestSerial.get() != serial) continue
+            // A newer request moved the window, or a dual-viewport transition is keeping outgoing blocks alive.
+            if (!evict || requestSerial.get() != serial || this.generation !== generation) continue
             // Forget blocks well outside the window: as far away again as the window is long.
             val keep = maxOf(end - start, MIN_KEEP)
             for (i in 0 until count) {

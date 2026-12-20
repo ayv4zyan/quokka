@@ -70,17 +70,23 @@ fun Cover(book: Shelved, modifier: Modifier = Modifier) {
 @Composable
 private fun PictureCover(file: File, book: Shelved) {
     val picture by produceState(covers.get(file.path)?.let(Picture::Shown) ?: Picture.Loading, file) {
-        if (value == Picture.Loading) value = withContext(Dispatchers.IO) { decode(file) }?.let(Picture::Shown) ?: Picture.Missing
+        val cached = covers.get(file.path)
+        if (cached != null) {
+            value = Picture.Shown(cached)
+        } else {
+            value = Picture.Loading
+            value = withContext(Dispatchers.IO) { decode(file) }?.let(Picture::Shown) ?: Picture.Missing
+        }
     }
     // A cover already decoded shows at once; one decoded now fades in.
-    val alpha by animateFloatAsState(if (picture is Picture.Shown) 1f else 0f, label = "cover")
+    val alpha = animateFloatAsState(if (picture is Picture.Shown) 1f else 0f, label = "cover")
     when (val shown = picture) {
         Picture.Loading -> Bound(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest)) {}
         Picture.Missing -> Bound(Modifier.fillMaxSize()) { TypographicCover(book) }
         is Picture.Shown -> {
             // Within reason: an odd banner or sliver is cropped toward a book's shape rather than shown as a strip.
             val aspect = (shown.image.width.toFloat() / shown.image.height).coerceIn(NARROWEST_COVER, WIDEST_COVER)
-            Bound(Modifier.aspectRatio(aspect).graphicsLayer { this.alpha = alpha }) {
+            Bound(Modifier.aspectRatio(aspect).graphicsLayer { this.alpha = alpha.value }) {
                 // A picture with see-through parts was made for a white page: it stands on paper, so its ink shows in the dark too.
                 Image(shown.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().background(PAPER))
             }
@@ -91,11 +97,10 @@ private fun PictureCover(file: File, book: Shelved) {
 /** A cover's edge: rounded a little, lifted off the page, with a hairline so light or dark covers keep their shape. */
 @Composable
 private fun Bound(modifier: Modifier, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(COVER_CORNER)
     val rim = if (isSystemInDarkTheme()) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f)
-    Box(modifier.shadow(2.dp, shape).clip(shape)) {
+    Box(modifier.shadow(2.dp, COVER_SHAPE).clip(COVER_SHAPE)) {
         content()
-        Box(Modifier.matchParentSize().border(0.5.dp, rim, shape))
+        Box(Modifier.matchParentSize().border(0.5.dp, rim, COVER_SHAPE))
     }
 }
 
@@ -159,13 +164,24 @@ private fun TypographicCover(book: Shelved) {
  */
 private data class WholeWords(val min: TextUnit, val max: TextUnit) : TextAutoSize {
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
-        var size = max.value
-        while (size > min.value) {
+        fun fits(size: Float): Boolean {
             val layout = performLayout(constraints, text, size.sp)
-            if (!layout.didOverflowHeight && !layout.breaksWord(text.text)) return size.sp
-            size *= SHRINK
+            return !layout.didOverflowHeight && !layout.breaksWord(text.text)
         }
-        return min
+        if (fits(max.value)) return max
+        var low = min.value
+        var high = max.value
+        var best = min.value
+        repeat(SEARCH_STEPS) {
+            val mid = (low + high) / 2f
+            if (fits(mid)) {
+                best = mid
+                low = mid
+            } else {
+                high = mid
+            }
+        }
+        return best.sp
     }
 
     private fun TextLayoutResult.breaksWord(text: String) = (0 until lineCount - 1).any { line ->
@@ -174,7 +190,7 @@ private data class WholeWords(val min: TextUnit, val max: TextUnit) : TextAutoSi
     }
 
     private companion object {
-        const val SHRINK = 0.94f
+        const val SEARCH_STEPS = 5
     }
 }
 
@@ -199,4 +215,4 @@ internal val PAPER = Color(0xFFFFFAF2)
 private const val COVER_ASPECT = 2f / 3f
 internal const val NARROWEST_COVER = 0.5f
 internal const val WIDEST_COVER = 1f
-private val COVER_CORNER = 6.dp
+private val COVER_SHAPE = RoundedCornerShape(6.dp)

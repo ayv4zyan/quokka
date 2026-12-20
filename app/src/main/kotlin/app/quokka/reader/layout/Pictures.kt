@@ -190,7 +190,7 @@ class Pictures(
     /** A source for a drawing set in the text as [svg] markup. */
     fun drawn(svg: String): String {
         val source = "$DRAWN${svg.hashCode().toUInt().toString(16)}-${svg.length}"
-        markup.putIfAbsent(source, svg.toByteArray())
+        markup.computeIfAbsent(source) { svg.toByteArray() }
         return source
     }
 
@@ -207,15 +207,15 @@ class Pictures(
     fun readable(source: String) = intrinsicSize(source) != null
 
     internal fun intrinsicSize(source: String): IntArray? {
-        val size = sizes.getOrPut(source) {
-            val bytes = read(source) ?: return@getOrPut intArrayOf(0, 0)
+        val size = sizes.computeIfAbsent(source) {
+            val bytes = read(source) ?: return@computeIfAbsent intArrayOf(0, 0)
             if (isSvg(source, bytes)) {
                 val color = ink
-                val drawing = parse(bytes, color) ?: return@getOrPut intArrayOf(0, 0)
+                val drawing = parse(bytes, color) ?: return@computeIfAbsent intArrayOf(0, 0)
                 vectors += source
                 if (drawing.inked) inked += source
                 drawings.put(DrawingKey(source, if (drawing.inked) color else 0), drawing.svg)
-                return@getOrPut drawing.size
+                return@computeIfAbsent drawing.size
             }
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
@@ -321,20 +321,23 @@ class Pictures(
     }
 
     private fun decode(key: String, picture: Picture, color: Int) {
-        val bitmap = if (picture.source in vectors) render(picture, color) else read(picture.source)?.let { bytes ->
-            try {
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, _, _ ->
-                    decoder.setTargetSize(picture.width, picture.height)
+        try {
+            val bitmap = if (picture.source in vectors) render(picture, color) else read(picture.source)?.let { bytes ->
+                try {
+                    ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, _, _ ->
+                        decoder.setTargetSize(picture.width, picture.height)
+                    }
+                } catch (_: IOException) {
+                    null
                 }
-            } catch (_: IOException) {
-                null
             }
-        }
-        pending.remove(key)
-        if (bitmap != null) {
-            decoded.put(key, bitmap)
-            picture.bitmap = bitmap
-            main.post(onDecoded)
+            if (bitmap != null) {
+                picture.bitmap = bitmap
+                decoded.put(key, bitmap)
+                main.post(onDecoded)
+            }
+        } finally {
+            pending.remove(key)
         }
     }
 

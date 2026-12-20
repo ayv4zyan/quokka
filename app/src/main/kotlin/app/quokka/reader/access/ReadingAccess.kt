@@ -231,7 +231,7 @@ internal class ReadingAccess(private val host: View, private val surface: Readin
         }
         val readable = placed.readable
         val shown = surface.shown
-        val near = placed.index in (shown.first - NEAR)..(shown.last + NEAR)
+        val near = !shown.isEmpty() && placed.index in (shown.first - NEAR)..(shown.last + NEAR)
         if (surface.scrolls) node.addAction(AccessibilityActionCompat.ACTION_SHOW_ON_SCREEN)
         val resources = host.resources
         when (readable) {
