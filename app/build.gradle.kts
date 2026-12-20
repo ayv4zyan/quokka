@@ -28,8 +28,8 @@ android {
         applicationId = "app.quokka.reader"
         minSdk = 33
         targetSdk = 36
-        versionCode = 28
-        versionName = "0.1.27"
+        versionCode = 29
+        versionName = "0.1.28"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
