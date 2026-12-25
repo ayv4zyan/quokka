@@ -140,6 +140,10 @@ class FormulaTest {
         assertEquals("sin x", line("<mi>sin</mi><mo>&#x2061;</mo><mi>x</mi>"))
         assertEquals("∑_(i = 1)^n i", line("<munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><mi>i</mi>"))
         assertEquals("x\u0304 = v\u20D7", line("<mover><mi>x</mi><mo>¯</mo></mover><mo>=</mo><mover><mi>v</mi><mo>→</mo></mover>"))
+        // A bar over more than a letter changes what is said: a conjugate, a mean, a complement.
+        assertEquals("(2\u0305 +\u0305 3\u0305i\u0305)x", line("<mrow><mo>(</mo><mover accent='false'><mrow><mn>2</mn><mo>+</mo><mn>3</mn><mi>i</mi></mrow><mo accent='true'>¯</mo></mover><mo>)</mo></mrow><mi>x</mi>"))
+        assertEquals("(AB)\u20D7", line("<mover><mrow><mi>A</mi><mi>B</mi></mrow><mo>→</mo></mover>"))
+        assertEquals("a + b", line("<mover><mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow><mo>⏞</mo></mover>"))
         assertEquals("1/2 x", line("<mfrac><mn>1</mn><mn>2</mn></mfrac><mi>x</mi>"))
         assertEquals("√3/2", line("<mfrac><msqrt><mn>3</mn></msqrt><mn>2</mn></mfrac>"))
         assertEquals("[1, 0; 0, 1]", line("<mfenced open='[' close=']'><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd></mtr></mtable></mfenced>"))

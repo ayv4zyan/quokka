@@ -87,13 +87,30 @@ internal object LinearMath {
         val base = write(node.base)
         val out = StringBuilder(base)
         val letter = base.isNotEmpty() && base.codePointCount(0, base.length) == 1
-        fun mark(part: MathNode?, accent: Boolean, sign: String, combining: Map<String, Char>) {
+
+        /** A bar runs over every letter it covers; a hat or an arrow stands on the whole, in parentheses. */
+        fun cover(mark: Char) {
+            val whole = out.toString().trim()
+            out.clear()
+            if (mark in LINES) {
+                whole.codePoints().forEach { c ->
+                    out.appendCodePoint(c)
+                    if (!Character.isWhitespace(c) && Character.getType(c) != Character.NON_SPACING_MARK.toInt()) out.append(if (mark == '\u0304') '\u0305' else mark)
+                }
+            } else {
+                out.append(if (whole.startsWith('(') && whole == wrap(whole)) whole else "($whole)").append(mark)
+            }
+        }
+        fun mark(part: MathNode?, marked: Boolean, sign: String, combining: Map<String, Char>) {
             if (part == null) return
             val text = of(part)
+            // Books call a bar no accent to set it higher, and it says the same.
+            val accent = marked || part is MathOperator && combining[text]?.let { it in LINES } == true
             when {
                 text.isEmpty() -> Unit
                 accent && letter -> combining[text]?.let(out::append)
-                // A brace or a bar over a whole expression shows what belongs together, which a line of text can't.
+                accent && base.isNotBlank() && text in combining -> cover(combining.getValue(text))
+                // A brace over a whole expression shows what belongs together, which a line of text can't.
                 accent || part is MathOperator && Operators.of(part.text, Form.POSTFIX).accent && !Operators.isArrow(part.text.codePointAt(0)) -> Unit
                 else -> out.append(sign).append(wrap(text))
             }
@@ -142,6 +159,9 @@ internal object LinearMath {
     private val SUPERSCRIPTS = pairs("0123456789+\u2212=()nit*", "\u2070\u00B9\u00B2\u00B3\u2074\u2075\u2076\u2077\u2078\u2079\u207A\u207B\u207C\u207D\u207E\u207F\u2071\u1D57*")
     private val SUBSCRIPTS = pairs("0123456789+\u2212=()aeoxhklmnpstijruv", "\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089\u208A\u208B\u208C\u208D\u208E\u2090\u2091\u2092\u2093\u2095\u2096\u2097\u2098\u2099\u209A\u209B\u209C\u1D62\u2C7C\u1D63\u1D64\u1D65")
     private val SMALL = (SUPERSCRIPTS.values + SUBSCRIPTS.values).toSet() - setOf('*')
+
+    /** Marks that join into one line when each letter carries one. */
+    private const val LINES = "\u0304\u0332"
 
     private val OVER = mapOf(
         "^" to '\u0302', "\u02C6" to '\u0302', "\u0302" to '\u0302', "~" to '\u0303', "\u02DC" to '\u0303', "\u0303" to '\u0303', "\u00AF" to '\u0304', "\u203E" to '\u0304',
