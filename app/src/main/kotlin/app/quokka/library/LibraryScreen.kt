@@ -43,6 +43,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -122,17 +126,44 @@ fun LibraryScreen(shelf: Shelf, grid: LazyGridState, onOpen: (Shelved) -> Unit, 
             }
         }
 
+        RemovedBook(
+            removed = state.removed.takeIf { visible },
+            onUndo = shelf::putBack,
+            onGone = shelf::finishRemoval,
+            // Clear of the button that adds books, which an empty library doesn't have down there.
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(libraryInsets)
+                .padding(bottom = if (state.books.isNullOrEmpty() && state.adding.isEmpty()) 0.dp else ADD_BUTTON_ROOM),
+        )
+
         held?.let { book ->
             key(book.id) {
                 BookSheet(
                     book = state.books?.firstOrNull { it.id == book.id } ?: book,
                     onShare = { shareBook(context, book) },
-                    onRemove = { shelf.remove(book.id) },
+                    onRemove = { shelf.takeOut(book.id) },
                     onDismiss = { held = null },
                 )
             }
         }
     }
+}
+
+/** Says which book the reader took out and offers it back for a few seconds; longer when an accessibility service asks for it. */
+@Composable
+private fun RemovedBook(removed: Shelved?, onUndo: (String) -> Unit, onGone: (String) -> Unit, modifier: Modifier = Modifier) {
+    val snackbar = remember { SnackbarHostState() }
+    val message = removed?.let { stringResource(R.string.book_removed, it.title) }
+    val undo = stringResource(R.string.undo)
+    LaunchedEffect(removed?.id) {
+        if (removed == null || message == null) return@LaunchedEffect
+        when (snackbar.showSnackbar(message, actionLabel = undo, duration = SnackbarDuration.Long)) {
+            SnackbarResult.ActionPerformed -> onUndo(removed.id)
+            SnackbarResult.Dismissed -> onGone(removed.id)
+        }
+    }
+    SnackbarHost(snackbar, modifier.widthIn(max = SNACKBAR_MAX_WIDTH).testTag(TAG_REMOVED))
 }
 
 @Composable
@@ -287,6 +318,10 @@ private val libraryInsets: WindowInsets
 
 private const val BREATH_MS = 900
 private val TILE_MIN_WIDTH = 100.dp
+
+/** The add button and the space under it. */
+private val ADD_BUTTON_ROOM = 72.dp
+private val SNACKBAR_MAX_WIDTH = 600.dp
 private val CONTINUE_COVER_WIDTH = 100.dp
 private val CONTINUE_SHAPE = RoundedCornerShape(28.dp)
 private val BOOK_TILE_SHAPE = RoundedCornerShape(8.dp)
@@ -299,3 +334,4 @@ const val TAG_PROGRESS = "book-progress"
 const val TAG_ADDING = "adding"
 const val TAG_ADD = "add-books"
 const val TAG_EMPTY = "empty-library"
+const val TAG_REMOVED = "removed-book"

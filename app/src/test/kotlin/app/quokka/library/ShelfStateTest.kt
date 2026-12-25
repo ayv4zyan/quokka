@@ -27,6 +27,18 @@ class ShelfStateTest {
     }
 
     @Test
+    fun aBookTakenOutStaysOffTheShelfAndIsNotTheOneToContinue() {
+        val earlier = book("earlier", openedAt = 10)
+        val read = book("read", openedAt = 20)
+        val state = ShelfState(books = listOf(read, earlier)).without("read")
+        assertEquals(read, state.removed)
+        assertEquals("earlier", state.current?.id)
+        // The database still holds it until the removal is finished.
+        assertEquals(listOf(earlier), state.shelving(listOf(read, earlier)).books)
+        assertEquals(state, state.without("unknown"))
+    }
+
+    @Test
     fun timeLeftCountsTheWordsAfterTheReadersPlace() {
         // 2300 words at 230 a minute, a minute of them read.
         assertEquals(9, book("a", openedAt = 1, wordsRead = 230).minutesLeft)

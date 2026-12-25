@@ -147,6 +147,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     private suspend fun Pending.reading(id: String, resuming: Boolean = false): Screen.Reading {
         val context = currentCoroutineContext()
         context.ensureActive()
+        app.shelf.putBack(id)
         val book = app.shelf.open(id) {
             context.ensureActive()
             viewModelScope.launch {
@@ -227,6 +228,8 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         val book = (next as? Screen.Reading)?.book
         // Publish the new place on the main thread so a final save from the old book can't replace it.
         if (next is Screen.Reading && previous !== book) resumeAt = next.initialPlace
+        // Undo belongs to the library. Reading on settles what was removed there.
+        if (next is Screen.Reading) app.shelf.finishRemoval()
         if (previous?.id != book?.id) closeHighlights()
         state.value = next
         if (previous != null && previous !== book) previous.close()

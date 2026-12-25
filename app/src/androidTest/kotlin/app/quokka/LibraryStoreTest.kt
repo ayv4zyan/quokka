@@ -349,6 +349,65 @@ class LibraryStoreTest {
         assertTrue("Removed book resurrected: ${done.books}", done.books.orEmpty().none { it.id == id })
     }
 
+    @Test
+    fun aBookTakenOutIsKeptWholeUntilTheRemovalIsFinished() {
+        val (id, place) = readBook("Kept")
+        val shelf = shelf()
+        shelf.load()
+
+        shelf.takeOut(id)
+        assertEquals(id, shelf.state.value.removed!!.id)
+        assertTrue(shelf.state.value.books!!.isEmpty())
+        // Reading the database again meanwhile doesn't bring it back.
+        shelf.refresh()
+        assertTrue(shelf.state.value.books!!.isEmpty())
+        assertTrue(books.exists(id))
+
+        shelf.putBack(id)
+        assertEquals(id, Device.waitFor { shelf.state.value.books!!.singleOrNull() }.id)
+        assertNull(shelf.state.value.removed)
+        assertEquals(place, library.position(id))
+        assertEquals(listOf(highlight("Kept")), Highlights(library).inBook(id))
+
+        shelf.takeOut(id)
+        shelf.finishRemoval("another")
+        assertEquals(id, shelf.state.value.removed!!.id)
+        shelf.finishRemoval(id)
+        Device.waitFor { Unit.takeIf { id !in library && !books.exists(id) } }
+        assertNull(shelf.state.value.removed)
+        assertTrue(Highlights(library).inBook(id).isEmpty())
+    }
+
+    @Test
+    fun takingOutAnotherBookFinishesTheFirstAndAddingOneAgainPutsItBack() {
+        val (first) = readBook("First")
+        val (second, place) = readBook("Second")
+        val shelf = shelf()
+        shelf.load()
+        shelf.takeOut(first)
+        shelf.takeOut(second)
+        Device.waitFor { Unit.takeIf { first !in library && !books.exists(first) } }
+        assertEquals(second, shelf.state.value.removed!!.id)
+
+        val file = books.epub(second).copyTo(File(directory, "second.epub"))
+        shelf.add(listOf(Uri.fromFile(file)))
+        val done = Device.waitFor { shelf.state.value.takeIf { it.adding.isEmpty() } }
+        assertEquals(second, done.books!!.single().id)
+        assertNull(done.removed)
+        assertEquals(place, library.position(second))
+        assertEquals(listOf(highlight("Second")), Highlights(library).inBook(second))
+    }
+
+    /** A stored book the reader has a place and a highlight in. */
+    private fun readBook(title: String): Pair<String, ReadingState> {
+        val id = books.add(Books.epub(title, withCover = false).inputStream())
+        library.describe(id, facts(title))
+        val place = ReadingState(ReadingPlace(Locator(Position(0, 0, 3), "The", " reader")))
+        library.savePosition(id, place, 1, finished = false)
+        Highlights(library).add(id, highlight(title), emptyList())
+        return id to place
+    }
+
     private fun facts(title: String, words: Int = 1000, cover: File? = null) = BookFacts(title, "Someone", null, cover, words)
 
     private fun highlight(id: String): Highlight {

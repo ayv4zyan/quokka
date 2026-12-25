@@ -44,6 +44,12 @@ class MainActivity : ComponentActivity() {
         window.setBackgroundDrawable(getColor(R.color.reading_page).toDrawable())
     }
 
+    /** Leaving the app settles a removal, as undo is no longer on screen. */
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) QuokkaApp.of(this).shelf.finishRemoval()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

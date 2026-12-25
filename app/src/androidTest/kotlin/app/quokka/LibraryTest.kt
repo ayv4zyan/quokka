@@ -256,7 +256,7 @@ class LibraryTest {
     }
 
     @Test
-    fun removingABookDeletesItsFilesPlaceAndHighlights() {
+    fun removingABookCanBeUndoneAndThenDeletesItsFilesPlaceAndHighlights() {
         openFromAnotherApp(Books.GEORGIA)
         reader(Books.GEORGIA_TITLE)
         val id = app.library.lastOpened()!!.id
@@ -271,8 +271,25 @@ class LibraryTest {
         screenshot("book-sheet")
         ui.findObject(By.res(TAG_REMOVE)).click()
 
+        // The book goes at once, and Undo brings back all of it.
         assertNotNull("The library isn't empty", ui.wait(Until.findObject(By.res(TAG_EMPTY)), 10_000))
-        waitFor { (id !in app.library && !app.books.epub(id).parentFile!!.exists()).takeIf { it } }
+        val undo = ui.wait(Until.findObject(By.text("Undo")), 5_000)
+        assertNotNull("No way back", undo)
+        screenshot("library-removed-undo")
+        undo.click()
+        tile(Books.GEORGIA_TITLE)
+        assertTrue("Undo stayed", ui.wait(Until.gone(By.text("Undo")), 5_000))
+        assertTrue(id in app.library && app.books.exists(id))
+        assertEquals(1, app.highlights.inBook(id).size)
+        assertNotNull(app.library.position(id))
+
+        // Left alone, the offer passes and the book is gone for good.
+        tile(Books.GEORGIA_TITLE).longClick()
+        assertNotNull("No sheet", ui.wait(Until.findObject(By.res(TAG_SHEET)), 5_000))
+        ui.findObject(By.res(TAG_REMOVE)).click()
+        assertNotNull("The library isn't empty", ui.wait(Until.findObject(By.res(TAG_EMPTY)), 10_000))
+        assertTrue("The book went before the offer to undo did", id in app.library)
+        waitFor(20_000) { (id !in app.library && !app.books.epub(id).parentFile!!.exists()).takeIf { it } }
         assertTrue(app.highlights.inBook(id).isEmpty())
         assertNull(app.library.position(id))
         screenshot("library-after-remove")
