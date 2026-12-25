@@ -53,6 +53,8 @@
     <string name="access_open_contents">view contents</string>
 
     <string name="highlights">Highlights</string>
+    <string name="share_highlights">Share highlights</string>
+    <string name="highlights_of">Highlights from %1$s</string>
     <string name="no_highlights">Nothing highlighted yet. Press and hold a word, drag to the end of the passage, and tap Highlight.</string>
 
     <string name="search">Search</string>

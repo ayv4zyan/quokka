@@ -117,6 +117,7 @@ private class TextBlock(
     private val heading: Boolean,
     /** Inline pictures decode asynchronously and hide while open fullscreen, so they draw live rather than from a cached display list. */
     private val hasInlinePictures: Boolean,
+    private val readings: Readings?,
 ) : BlockLayout() {
     private val piece = TextPiece(layout, left, textTop, 0, justified)
     override val pieces = if (selectable) listOf(piece) else emptyList()
@@ -158,6 +159,7 @@ private class TextBlock(
             } else {
                 layout.draw(this)
             }
+            readings?.draw(this)
         }
     }
 
@@ -269,6 +271,7 @@ private class OrnamentBlock(
 private class TableBlock(
     val squeezed: Table?,
     private val cells: Array<StaticLayout>,
+    private val readings: Array<Readings?>,
     /** Left and top of each cell's text. */
     private val cellX: FloatArray,
     private val cellY: IntArray,
@@ -314,7 +317,10 @@ private class TableBlock(
 
     override fun draw(canvas: Canvas, top: Float) {
         for (y in rowY) canvas.drawRect(left, top + y, right, top + y + typography.ruleWidth, typography.rulePaint)
-        for (i in cells.indices) canvas.withTranslation(cellX[i], top + cellY[i]) { cells[i].draw(this) }
+        for (i in cells.indices) canvas.withTranslation(cellX[i], top + cellY[i]) {
+            cells[i].draw(this)
+            readings[i]?.draw(this)
+        }
     }
 
     override fun tap(x: Float, y: Int, slop: Int): Tap? {
@@ -604,6 +610,11 @@ class BlockFactory(
         val marker = nesting.marker?.label()
         val markerGap = typography.textSize * 0.4f
         val textLeft = box(nesting, rtl).first
+        val lines = if (justified && (layout.lineCount > 1 || (layout.lineCount == 1 && layout.getLineMax(0) > layout.width - paint.textSize))) {
+            if (paint === typography.body) justify(layout, paint, bodySpaceWidth, bodyHyphen) else justify(layout, paint)
+        } else {
+            null
+        }
         return TextBlock(
             layout = layout,
             left = textLeft.toFloat(),
@@ -616,13 +627,10 @@ class BlockFactory(
             markerPaint = typography.marker,
             typography = typography,
             selectable = passage.block(index).isSelectable(),
-            justified = if (justified && (layout.lineCount > 1 || (layout.lineCount == 1 && layout.getLineMax(0) > layout.width - paint.textSize))) {
-                if (paint === typography.body) justify(layout, paint, bodySpaceWidth, bodyHyphen) else justify(layout, paint)
-            } else {
-                null
-            },
+            justified = lines,
             heading = style == Style.HEADING,
             hasInlinePictures = styled.spans.any { it.style is InlineImage },
+            readings = Readings.of(layout, lines, paint),
         )
     }
 
@@ -753,6 +761,7 @@ class BlockFactory(
         val block = TableBlock(
             squeezed = table.takeIf { sumMin > width + 1 },
             cells = layouts.toTypedArray(),
+            readings = Array(layouts.size) { Readings.of(layouts[it], justified = null, placed[it].paint) },
             cellX = FloatArray(placed.size) { i ->
                 val cell = placed[i]
                 if (rtl) tableLeft + tableWidth - columnX[cell.column + cell.columns] + padX else tableLeft + columnX[cell.column] + padX

@@ -192,6 +192,7 @@ internal class ChapterConverter(
                 }
                 "svg" -> visitSvg(element, context)
                 "math" -> visitMath(element, context)
+                "ruby" -> visitRuby(element, context)
                 "switch" -> visitSwitch(element, context)
                 "table" -> visitTable(element, context)
                 "q" -> {
@@ -384,6 +385,78 @@ internal class ChapterConverter(
             val language = (context.lang ?: bookLanguage).orEmpty().substringBefore('-').lowercase()
             builder.formula(formula.inline(breakable = language !in rightToLeft), context.run)
         }
+    }
+
+    /** Characters that readings are set beside: a run of the text in [builder] from [start] up to [end]. */
+    private class ReadingBase(val builder: TextBuilder, val start: Int, var end: Int, val marked: Boolean)
+
+    /**
+     * Characters with their readings, as HTML pairs them: a run of `rt` belongs to the characters
+     * since the run before it, one to each `rb` where the book marks them. An `rtc` holds another
+     * set of readings for the same characters, or one reading for all of them.
+     */
+    private fun visitRuby(element: Element, context: Context) {
+        var bases = mutableListOf<ReadingBase>()
+        var next = 0
+        var readingsStarted = false
+
+        fun base(marked: Boolean, visit: () -> Unit) {
+            if (readingsStarted) {
+                bases = mutableListOf()
+                next = 0
+                readingsStarted = false
+            }
+            val before = builder
+            val from = builder.length
+            visit()
+            val start = if (builder === before) from else 0
+            if (builder.length <= start) return
+            val last = bases.lastOrNull()
+            if (!marked && last != null && !last.marked && last.builder === builder) {
+                last.end = builder.length
+            } else {
+                bases += ReadingBase(builder, start, builder.length, marked)
+            }
+        }
+
+        fun reading(rt: Element, over: List<ReadingBase>) {
+            recordEmptyAnchor(rt, context.stream)
+            val style = contextFor(rt, context)
+            if (rt.hasAttr("hidden") || style.style.display == Display.NONE || style.style.hidden) return
+            val text = rt.text().trim()
+            if (text.isEmpty()) return
+            val set = over.isNotEmpty() && over.first().builder === builder && builder.read(over.first().start, over.last().end, text)
+            if (set) return
+            // A reading with nothing under it is still the book's words.
+            startInline(style)
+            builder.append(text, style.run, preserveWhitespace = false)
+        }
+
+        fun nextReading(rt: Element) {
+            readingsStarted = true
+            reading(rt, listOfNotNull(bases.getOrNull(next) ?: bases.lastOrNull()))
+            next++
+        }
+
+        fun walk(parent: Element) {
+            for (child in parent.childNodes()) {
+                when ((child as? Element)?.localName) {
+                    "rp" -> Unit
+                    "rbc" -> walk(child)
+                    "rb" -> base(marked = true) { visit(child, context) }
+                    "rt" -> nextReading(child)
+                    "rtc" -> {
+                        next = 0
+                        readingsStarted = true
+                        val each = child.children().filter { it.localName == "rt" }
+                        if (each.isEmpty()) reading(child, bases) else each.forEach(::nextReading)
+                    }
+                    null -> if (child is TextNode && child.isBlank) visit(child, context) else base(marked = false) { visit(child, context) }
+                    else -> base(marked = false) { visit(child, context) }
+                }
+            }
+        }
+        walk(element)
     }
 
     /** Whether [math] is all its paragraph holds. In a list item, a cell or a heading it is that element's text instead. */
@@ -671,7 +744,7 @@ internal class ChapterConverter(
     companion object {
         private val skippedTags = setOf(
             "head", "script", "style", "title", "meta", "link", "template", "noscript", "audio", "video",
-            "iframe", "embed", "canvas", "input", "button", "select", "textarea", "rt", "rp", "param",
+            "iframe", "embed", "canvas", "input", "button", "select", "textarea", "rp", "param",
             "source", "track", "map", "area", "base",
         )
 

@@ -8,6 +8,7 @@ ChromeTest reader-chrome
 ReadingTimeTest reader-chrome
 NoteTest notes-pictures
 PictureTest notes-pictures
+ReadingsTest notes-pictures
 FormulaTest notes-pictures
 JustifiedTest search-selection-access-polish
 SearchTest search-selection-access-polish

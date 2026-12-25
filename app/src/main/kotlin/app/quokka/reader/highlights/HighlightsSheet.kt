@@ -42,11 +42,11 @@ import app.quokka.style.rememberSheetDismisser
 /**
  * Every highlight in [book] in reading order, each under the title of its place in the contents,
  * the title and the highlighted words set in the reader's face, [fonts], as the page sets them.
- * Tapping one goes there.
+ * Tapping one goes there, and one button shares them all.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
-fun HighlightsSheet(book: OpenBook, highlights: List<PlacedHighlight>, fonts: FaceFonts, onJump: (PlacedHighlight) -> Unit, onDismiss: () -> Unit) {
+fun HighlightsSheet(book: OpenBook, highlights: List<PlacedHighlight>, fonts: FaceFonts, onJump: (PlacedHighlight) -> Unit, onShare: () -> Unit, onDismiss: () -> Unit) {
     val sheet = rememberQuokkaSheetState(skipPartial = false)
     val dismisser = rememberSheetDismisser(sheet, onDismiss)
     QuokkaSheet(
@@ -56,7 +56,16 @@ fun HighlightsSheet(book: OpenBook, highlights: List<PlacedHighlight>, fonts: Fa
         windowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top) },
         tag = "highlights-sheet",
     ) {
-        SheetTitle(stringResource(R.string.highlights))
+        SheetTitle(
+            stringResource(R.string.highlights),
+            action = if (highlights.isEmpty()) null else {
+                {
+                    IconButton(onClick = onShare, modifier = Modifier.testTag("share-highlights")) {
+                        Icon(painterResource(R.drawable.ic_share), contentDescription = stringResource(R.string.share_highlights))
+                    }
+                }
+            },
+        )
         if (highlights.isEmpty()) {
             Text(
                 stringResource(R.string.no_highlights),

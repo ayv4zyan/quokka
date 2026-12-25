@@ -11,9 +11,10 @@ import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import app.quokka.MainActivity
 import app.quokka.QuokkaApp
+import java.io.File
 
 /**
- * Hands a book's EPUB to other apps. Every book is stored as `book.epub`, so the provider names
+ * Hands a book's EPUB, or its highlights as a text file, to other apps. Every book is stored as `book.epub`, so the provider names
  * each by its title, which is what the receiving app shows and saves it as.
  */
 class BookFileProvider : FileProvider() {
@@ -45,8 +46,13 @@ class BookFileProvider : FileProvider() {
         /** A link to [book]'s EPUB that other apps can read once granted, named "Title.epub". */
         fun uri(context: Context, book: Shelved): Uri {
             val file = QuokkaApp.of(context).books.epub(book.id)
-            val title = book.title.replace(UNSAFE, " ").trim().take(MAX_NAME).ifEmpty { "book" }
-            return getUriForFile(context, "${context.packageName}.books", file).buildUpon().appendQueryParameter(NAME, "$title.epub").build()
+            return uri(context, file, book.title, "epub")
+        }
+
+        /** A link to [file] that other apps can read once granted, named "[title].[extension]". */
+        fun uri(context: Context, file: File, title: String, extension: String): Uri {
+            val name = title.replace(UNSAFE, " ").trim().take(MAX_NAME).ifEmpty { "book" }
+            return getUriForFile(context, "${context.packageName}.books", file).buildUpon().appendQueryParameter(NAME, "$name.$extension").build()
         }
 
         private const val MAX_NAME = 120

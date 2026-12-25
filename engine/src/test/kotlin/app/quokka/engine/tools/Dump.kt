@@ -17,6 +17,7 @@ import app.quokka.engine.model.Link
 import app.quokka.engine.model.NoteRef
 import app.quokka.engine.model.Paragraph
 import app.quokka.engine.model.Preformatted
+import app.quokka.engine.model.Reading
 import app.quokka.engine.model.RelativeSize
 import app.quokka.engine.model.SceneBreak
 import app.quokka.engine.model.SmallCaps
@@ -94,6 +95,7 @@ private fun text(styled: StyledText): String {
             }
             is NoteRef -> "[^" to "->${style.target.chapter}:${style.target.stream}:${style.target.start}]"
             is Language -> "{${style.tag}:" to "}"
+            is Reading -> "{" to "|${style.text}}"
             is InlineFormula -> "⟪" to "⟫"
             is InlineImage -> "<img ${style.source}${size(style.size)}" to ">"
         }

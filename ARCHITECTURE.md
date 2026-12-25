@@ -72,6 +72,10 @@ Every book is converted once, when it is added, into Quokka's own format:
 - **Styled text** is a plain string plus style ranges (emphasis, strong, small
   caps, links, note references, superscript, and so on). It maps directly to
   Android's styled text.
+- **Readings stay beside their characters.** Ruby (Japanese furigana, Chinese pinyin) is a style
+  over the characters it reads, not part of the text, so search, selection, copying and positions
+  see only the words. The app draws readings above ordinary text at half its size, spaces the
+  characters apart when the reading is wider, and gives every line of such a block room for them.
 - **Formulas** (`engine/…/math`) are read from MathML into a small tree in which
   everything that depends on mathematics is settled: which operators grow, how much
   room each takes, what is an accent. Their text is the formula written on one line
@@ -150,6 +154,10 @@ time label's space until it has the saved answer. The shelf serializes changes
 to an atomic file per book in `noBackupFilesDir`. It holds the aggregate rates,
 incomplete group totals and last displayed references. Deleting the book deletes its record. No timestamps or text enter
 these files, and a missing or unreadable record leaves position restore intact.
+
+The highlights sheet shares all of a book's highlights at once as plain text: the book, then each
+passage under the title of its place in the contents. Text too long for Android to pass between
+apps goes as a text file from the cache instead, so none is left out.
 
 Removing a book takes it off the shelf at once and offers Undo in a snackbar. Its
 files, place and highlights are deleted only when the snackbar goes, another book is

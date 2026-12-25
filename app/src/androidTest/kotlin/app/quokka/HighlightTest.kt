@@ -1,5 +1,7 @@
 package app.quokka
 
+import android.app.Activity
+import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -73,7 +75,8 @@ class HighlightTest {
         val start = stored.start.position
 
         // The highlight is still drawn where it was.
-        assertTrue("Not highlighted after relaunch", share(view, start, highlight) > 0.8f)
+        // Highlights are read after the book is on screen, so they may come a moment later than its text.
+        Device.waitFor(what = "the highlight to be drawn after relaunch") { Unit.takeIf { share(view, start, highlight) > 0.8f } }
         screenshot("highlight-relaunch")
 
         // The highlights sheet lists it under its chapter, and a tap on it goes there.
@@ -89,6 +92,24 @@ class HighlightTest {
         val chapterTitle = contents.sections[contents.sectionAt(stream.indexAtOrAfter(start))].title
         assertTrue("No chapter title", item.text.contains(chapterTitle) || ui.findObject(By.text(chapterTitle)) != null)
         screenshot("highlights-sheet")
+
+        // One tap offers every highlight to other apps, as text under the book and the chapter.
+        var sent: Intent? = null
+        val chooser = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action != Intent.ACTION_CHOOSER) return null
+                sent = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                return Instrumentation.ActivityResult(Activity.RESULT_OK, null)
+            }
+        }
+        Device.instrumentation.addMonitor(chooser)
+        try {
+            ui.findObject(By.res("share-highlights")).click()
+            val shared = Device.waitFor(what = "the highlights to be shared") { sent }.getStringExtra(Intent.EXTRA_TEXT)!!
+            assertTrue("Shared \"$shared\"", shared.startsWith(Books.FRANKENSTEIN_TITLE) && shared.endsWith("\n\n\n$chapterTitle\n\n${stored.text}\n"))
+        } finally {
+            Device.instrumentation.removeMonitor(chooser)
+        }
         item.click()
         ui.wait(Until.gone(By.res("highlights-sheet")), 5_000)
         settled(view)

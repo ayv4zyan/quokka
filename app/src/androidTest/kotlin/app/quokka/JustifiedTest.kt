@@ -91,6 +91,19 @@ class JustifiedTest {
     }
 
     @Test
+    fun scriptsWrittenWithoutSpacesTakeNoHyphens() {
+        val paint = paint().apply { textLocale = Locale.JAPAN }
+        for (text in listOf("智に働けば角が立つ。情に棹させば流される。意地を通せば窮屈だ。とかくに人の世は住みにくい。".repeat(3), "ภาษาไทยเขียนติดกันโดยไม่เว้นวรรคระหว่างคำในประโยค".repeat(4))) {
+            val layout = layout(text, paint)
+            val lines = justify(layout, paint)
+            assertTrue("Only one line", layout.lineCount > 2)
+            for (line in 0 until layout.lineCount) {
+                assertEquals(text.substring(layout.getLineStart(line), layout.getLineEnd(line)), lines[line].text.toString())
+            }
+        }
+    }
+
+    @Test
     fun theLastLineKeepsItsNaturalSpacing() {
         val paint = paint()
         val layout = layout(PROSE, paint)

@@ -126,6 +126,7 @@ core_books=(
   gutenberg/pg33283.epub3.epub
   idpf/epub30-spec.epub
   idpf/svg-in-spine.epub
+  idpf/kusamakura-japanese-vertical-writing.epub
 )
 tour_books=(
   gutenberg/pg2701.epub3.epub

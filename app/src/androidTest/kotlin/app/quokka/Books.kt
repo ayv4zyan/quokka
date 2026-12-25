@@ -62,6 +62,10 @@ object Books {
     const val LINEAR_ALGEBRA = "linear-algebra.epub"
     const val LINEAR_ALGEBRA_TITLE = "A First Course in Linear Algebra"
 
+    /** Sōseki's novel The Three-Cornered World, whose characters carry their readings. */
+    const val KUSAMAKURA = "kusamakura-japanese-vertical-writing.epub"
+    const val KUSAMAKURA_TITLE = "草枕"
+
     /** A unique short book for tests that need their own copy. */
     fun epub(
         title: String,

@@ -65,7 +65,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Shares a book's EPUB from the library with another app. -->
+        <!-- Shares a book's EPUB, or its highlights as a file, with another app. -->
         <provider
             android:name=".library.BookFileProvider"
             android:authorities="${applicationId}.books"

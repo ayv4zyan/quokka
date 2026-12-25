@@ -7,6 +7,7 @@ import app.quokka.engine.model.InlineFormula
 import app.quokka.engine.model.InlineImage
 import app.quokka.engine.model.Language
 import app.quokka.engine.model.Link
+import app.quokka.engine.model.Reading
 import app.quokka.engine.model.RelativeSize
 import app.quokka.engine.model.SmallCaps
 import app.quokka.engine.model.Span
@@ -53,6 +54,9 @@ internal object LinkMarker {
 
 internal data class PendingImage(val offset: Int, val source: String, val alt: String, val width: Int?, val height: Int?, val size: RelativeSize?)
 
+/** A reading over the characters from [start] up to [end]. */
+internal data class PendingReading(val start: Int, val end: Int, val text: String)
+
 /** An inline formula, or a part of one, on [length] characters of the text. */
 internal data class PendingFormula(val offset: Int, val length: Int, val formula: InlineFormula)
 
@@ -66,6 +70,7 @@ internal class TextBuilder {
     private val text = StringBuilder()
     private val runs = mutableListOf<Run>()
     private val images = mutableListOf<PendingImage>()
+    private val readings = mutableListOf<PendingReading>()
     private val formulas = mutableListOf<PendingFormula>()
     private var pendingSpace = false
 
@@ -73,6 +78,9 @@ internal class TextBuilder {
     private var pendingLineBreak = false
 
     val isEmpty get() = text.isEmpty()
+
+    /** How many characters the block has so far, without a space still pending. */
+    val length get() = text.length
 
     /** True when the block has visible characters other than spaces and inline images. */
     fun hasText(): Boolean = text.any { !isInvisible(it) }
@@ -123,6 +131,30 @@ internal class TextBuilder {
         for (span in text.spans) formulas += PendingFormula(this.text.length + span.start, span.end - span.start, span.style as InlineFormula)
         add(text.text, style)
     }
+
+    /**
+     * Sets [reading] beside the characters from [start] up to [end]. Where they already have
+     * readings, as when a phrase read character by character also has a gloss, the readings join
+     * into one over all of them. Returns false when there are no characters to set it beside.
+     */
+    fun read(start: Int, end: Int, reading: String): Boolean {
+        var from = start
+        var to = minOf(end, text.length)
+        while (from < to && isInvisibleSpace(text[from])) from++
+        while (to > from && isInvisibleSpace(text[to - 1])) to--
+        if (from >= to) return false
+        val covered = readings.filter { it.start < to && it.end > from }
+        readings -= covered.toSet()
+        val joined = covered.joinToString("") { it.text }
+        readings += PendingReading(
+            minOf(from, covered.minOfOrNull { it.start } ?: from),
+            maxOf(to, covered.maxOfOrNull { it.end } ?: to),
+            if (joined.isEmpty()) reading else "$joined $reading",
+        )
+        return true
+    }
+
+    private fun isInvisibleSpace(c: Char) = c != StyledText.OBJECT_REPLACEMENT && isInvisible(c)
 
     /**
      * Cuts a heading's text into its words and the illustration it holds. A paragraph of the
@@ -178,6 +210,11 @@ internal class TextBuilder {
             if (s < e) piece.runs += Run(s - from, e - from, run.style)
         }
         for (image in images) if (image.offset in from until to) piece.images += image.copy(offset = image.offset - from)
+        for (reading in readings) {
+            val s = maxOf(reading.start, from)
+            val e = minOf(reading.end, to)
+            if (s < e) piece.readings += reading.copy(start = s - from, end = e - from)
+        }
         for (formula in formulas) if (formula.offset in from until to) piece.formulas += formula.copy(offset = formula.offset - from)
         return piece
     }
@@ -263,6 +300,11 @@ internal class TextBuilder {
         for (image in images) {
             val offset = image.offset - from
             if (offset in content.indices) spans += Span(offset, offset + 1, InlineImage(image.source, image.alt, image.size))
+        }
+        for (reading in readings) {
+            val s = (reading.start - from).coerceIn(0, content.length)
+            val e = (reading.end - from).coerceIn(0, content.length)
+            if (s < e) spans += Span(s, e, Reading(reading.text))
         }
         for (formula in formulas) {
             val offset = formula.offset - from

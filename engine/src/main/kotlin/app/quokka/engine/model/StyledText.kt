@@ -52,6 +52,15 @@ data class Language(val tag: String) : SpanStyle
 @SerialName("inline-image")
 data class InlineImage(val source: String, val alt: String = "", val size: RelativeSize? = null) : SpanStyle
 
+/**
+ * The small reading set beside characters, as Japanese furigana and Chinese pinyin (HTML ruby): [text]
+ * says how the characters it covers are read. It is not part of the block's own text, so search,
+ * selection and positions see only the words. Readings never overlap.
+ */
+@Serializable
+@SerialName("reading")
+data class Reading(val text: String) : SpanStyle
+
 @Serializable
 sealed interface LinkTarget
 
