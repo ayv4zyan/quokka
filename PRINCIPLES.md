@@ -57,9 +57,20 @@ optimized for **coming back**, not for long sessions:
 - The last line you read is gently marked, so you never wonder "where was I?"
 - Position is saved continuously and restored exactly.
 
-### 3. Your files, no store
+### 3. Your books, your marks, no store
 Quokka never sells books. An EPUB opened from Files, Downloads or a messenger just
 opens. There is no import wizard and no "all files access" permission.
+
+What the reader adds is as much theirs as the file: their library, their place and
+their highlights.
+- **Nothing is lost by accident.** Quokka does what was asked at once, then offers
+  Undo. It never asks "Are you sure?"
+- **Updates and repairs keep everything.** If a book's file is damaged, its place and
+  highlights wait for a good copy.
+- **Highlights can leave.** The reader can take all of a book's highlights with
+  them, in one step.
+- **Reading is private.** It needs no account and no connection, and Quokka tells
+  nobody what is being read.
 
 ### 4. Your style belongs to you, not to the book
 Set it up once, and it's right in every book. Quokka keeps what a book *means*
@@ -67,11 +78,16 @@ Set it up once, and it's right in every book. Quokka keeps what a book *means*
 (fonts, sizes, colors, margins, spacing) with your style. Users should never
 need an "override book styles" switch, because there's nothing to override.
 
+The words are never ours to change. A formula is drawn as a formula, not flattened
+from c² to "c2", and the small readings beside Japanese characters stay beside them.
+A damaged stylesheet can cost some italics but no words, so the book still opens. A
+damaged chapter is explained, never quietly left out.
+
 ### 5. Every setting is a decision we didn't make
 We care about the person reading, not about the number of options. The settings
 budget:
 1. **Text size:** pinch the text.
-2. **Typeface:** 3–4 curated fonts, previewed live on the page you're reading.
+2. **Typeface:** three curated fonts, previewed live on the page you're reading.
 3. **Light/dark:** follows the system and can be overridden.
 
 Before adding anything, ask: *Would a great native app (Photos, X, Chrome) have a
