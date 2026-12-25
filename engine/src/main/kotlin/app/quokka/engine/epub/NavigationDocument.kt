@@ -14,11 +14,11 @@ internal data class RawTocEntry(
 internal object NavigationDocument {
     fun read(archive: EpubArchive, pkg: PackageDocument): List<RawTocEntry> {
         pkg.navItem?.let { item ->
-            val entries = archive.read(item.path)?.let { readNav(item.path, it) }.orEmpty()
+            val entries = archive.readOptional(item.path)?.let { readNav(item.path, it) }.orEmpty()
             if (entries.isNotEmpty()) return entries
         }
         pkg.ncxItem?.let { item ->
-            val entries = archive.read(item.path)?.let { readNcx(item.path, it) }.orEmpty()
+            val entries = archive.readOptional(item.path)?.let { readNcx(item.path, it) }.orEmpty()
             if (entries.isNotEmpty()) return entries
         }
         return emptyList()

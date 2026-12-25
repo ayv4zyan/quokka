@@ -36,9 +36,20 @@ data class ShelfState(
     val unavailable: Boolean = false,
     /** Files the reader tried to open or add that Quokka can't read, until the reader has seen why. */
     val cantOpen: List<CantOpen> = emptyList(),
+    /** The book the reader just took out, kept whole until they can no longer put it back. It isn't in [books]. */
+    val removed: Shelved? = null,
 ) {
     /** The book the reader is in the middle of: the one opened last, unless they finished it. */
     val current: Shelved? get() = books?.filter { it.openedAt != null }?.maxByOrNull { it.openedAt!! }?.takeUnless { it.finished }
+
+    /** These [rows] of the database on the shelf, without the book the reader took out. */
+    internal fun shelving(rows: List<Shelved>) = copy(books = rows.filterNot { it.id == removed?.id }, unavailable = false)
+
+    /** Book [id] taken out, in place of any taken out before it. */
+    internal fun without(id: String): ShelfState {
+        val book = books?.firstOrNull { it.id == id } ?: return this
+        return copy(books = books - book, removed = book)
+    }
 }
 
 /**
@@ -103,7 +114,8 @@ class Shelf(
         val undescribed = library.undescribed().filter(books::exists)
         val rows = visibleRows()
         if (!loaded && paces != null) paces.load(rows.mapTo(mutableSetOf()) { it.id })
-        mutable.update { it.copy(books = rated(rows), unavailable = false) }
+        val rated = rated(rows)
+        mutable.update { it.shelving(rated) }
         if (undescribed.isNotEmpty()) converter.launch {
             try {
                 for (id in undescribed) {
@@ -175,6 +187,7 @@ class Shelf(
                 val id = (resolver.openInputStream(uri) ?: throw IOException("No content at $uri")).use(books::add)
                 currentCoroutineContext().ensureActive()
                 addedId = id
+                putBack(id)
                 if (needsDescription(id) || !onDisk { library.touch(id) }) {
                     facts = open(id).use { book ->
                         currentCoroutineContext().ensureActive()
@@ -247,9 +260,33 @@ class Shelf(
         return true
     }
 
-    /** Removes book [id] from the library: its files, the reader's place in it, and its highlights. */
+    /**
+     * Takes book [id] off the shelf at once. Nothing is deleted until [finishRemoval], so [putBack]
+     * returns it with the reader's place and highlights. A process that dies in between keeps the book.
+     */
+    fun takeOut(id: String) {
+        if (state.value.removed?.id != id) finishRemoval()
+        mutable.update { it.without(id) }
+    }
+
+    /** Returns book [id] to the shelf if the reader took it out: they asked for it back, or are adding or opening it again. */
+    fun putBack(id: String) {
+        if (state.value.removed?.id != id) return
+        mutable.update { if (it.removed?.id == id) it.copy(removed = null) else it }
+        write { refresh() }
+    }
+
+    /** The book taken out goes for good; only if it is still book [id], when one is given. */
+    fun finishRemoval(id: String? = null) {
+        val book = state.value.removed ?: return
+        if (id == null || id == book.id) remove(book.id)
+    }
+
+    /** Removes book [id] from the library for good: its files, the reader's place in it, and its highlights. */
     fun remove(id: String) {
-        mutable.update { state -> state.copy(books = state.books?.filterNot { it.id == id }) }
+        mutable.update { state ->
+            state.copy(books = state.books?.filterNot { it.id == id }, removed = state.removed?.takeUnless { it.id == id })
+        }
         write {
             forget(id)
             // Files go after the database: a process that dies between the two leaves files that [load] clears away.
@@ -308,7 +345,7 @@ class Shelf(
     /** Reads the books again after the database changed, applying [change] in the same step. */
     fun refresh(change: (ShelfState) -> ShelfState = { it }) {
         val books = rated(visibleRows())
-        mutable.update { state -> change(state.copy(books = books, unavailable = false)) }
+        mutable.update { state -> change(state.shelving(books)) }
     }
 
     // Keep missing rows and their annotations for an identical EPUB imported later.

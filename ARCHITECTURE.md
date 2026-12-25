@@ -54,7 +54,9 @@ manifest, spine, cover) and the table of contents (EPUB 3 nav document, falling
 back to the EPUB 2 NCX, falling back to the chapter headings).
 
 It is forgiving: wrong letter case in paths, percent-encoded paths, missing
-optional files and malformed XML must not stop a book from opening. It rejects
+optional files and malformed XML must not stop a book from opening. A damaged
+stylesheet or table of contents counts as missing. A damaged chapter stops the
+import, because its words would otherwise be lost without a sign. It rejects
 only what Quokka deliberately doesn't support: fixed-layout and DRM-encrypted
 books, each with its own error type so the app can explain it kindly.
 
@@ -140,6 +142,11 @@ time label's space until it has the saved answer. The shelf serializes changes
 to an atomic file per book in `noBackupFilesDir`. It holds the aggregate rates,
 incomplete group totals and last displayed references. Deleting the book deletes its record. No timestamps or text enter
 these files, and a missing or unreadable record leaves position restore intact.
+
+Removing a book takes it off the shelf at once and offers Undo in a snackbar. Its
+files, place and highlights are deleted only when the snackbar goes, another book is
+removed or opened, or the reader leaves the app. If the process dies first, the book
+stays in the library.
 
 ### 3. Layout engine (`app`)
 

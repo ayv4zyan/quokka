@@ -15,6 +15,8 @@
     <string name="time_left">%1$s left</string>
     <string name="share_book">Share book</string>
     <string name="remove_book">Remove from library</string>
+    <string name="book_removed">Removed %1$s</string>
+    <string name="undo">Undo</string>
     <string name="shortcut_book_removed">This book was removed from Quokka.</string>
     <string name="close_book_sheet">Close sheet</string>
     <string name="finished_book">You finished %1$s.</string>

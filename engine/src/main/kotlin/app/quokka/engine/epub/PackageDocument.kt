@@ -27,7 +27,7 @@ internal class PackageDocument(
         }
 
         private fun findPackagePath(archive: EpubArchive): String {
-            archive.read("META-INF/container.xml")?.let { bytes ->
+            archive.readOptional("META-INF/container.xml")?.let { bytes ->
                 val container = parseDocument(bytes)
                 val rootfiles = container.descendantsNamed("rootfile")
                 val preferred = rootfiles.firstOrNull { it.attr("media-type") == "application/oebps-package+xml" } ?: rootfiles.firstOrNull()
@@ -93,7 +93,7 @@ internal class PackageDocument(
         }
 
         private fun appleFixedLayout(archive: EpubArchive): Boolean {
-            val bytes = archive.read("META-INF/com.apple.ibooks.display-options.xml") ?: return false
+            val bytes = archive.readOptional("META-INF/com.apple.ibooks.display-options.xml") ?: return false
             return parseDocument(bytes).descendantsNamed("option").any {
                 it.attr("name") == "fixed-layout" && it.text().trim().equals("true", ignoreCase = true)
             }
@@ -186,7 +186,7 @@ internal class PackageDocument(
             // EPUB 2 guide: the cover page's first image.
             root.descendantsNamed("reference").firstOrNull { it.attr("type").equals("cover", ignoreCase = true) }?.let { reference ->
                 val (page, _) = EpubArchive.resolveHref(opfPath, reference.attr("href")) ?: return@let
-                val bytes = archive.read(page) ?: return@let
+                val bytes = archive.readOptional(page) ?: return@let
                 val document = parseDocument(bytes)
                 val src = document.getAllElements().firstNotNullOfOrNull { element ->
                     when (element.localName) {

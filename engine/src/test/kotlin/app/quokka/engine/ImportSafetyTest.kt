@@ -3,12 +3,14 @@ package app.quokka.engine
 import app.quokka.engine.convert.EpubConverter
 import app.quokka.engine.epub.EpubArchive
 import app.quokka.engine.epub.EpubException
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 class ImportSafetyTest {
     @Test
@@ -45,6 +47,50 @@ class ImportSafetyTest {
                 assertFailsWith<EpubException.NotAnEpub> { archive.read("chapter") }
             }
         }
+    }
+
+    @Test
+    fun aDamagedStylesheetOrContentsLeavesTheWordsReadable() {
+        val epub = TestEpub.epub3("one.xhtml" to "<h1>One</h1><p>First words</p>", "two.xhtml" to "<h1>Two</h1><p>More words</p>", css = "p { font-style: italic }")
+        for (path in listOf("OEBPS/style.css", "OEBPS/nav.xhtml", "META-INF/container.xml")) {
+            val book = EpubConverter.convert(damaged(epub, path))
+            assertEquals(listOf("One", "First words", "Two", "More words"), book.chapters.flatMap { it.blocks }.map { it.plainText() }, path)
+            assertEquals(2, book.toc.size, path)
+        }
+    }
+
+    @Test
+    fun aDamagedChapterIsNeverSilentlyLeftOut() {
+        val epub = TestEpub.epub3("one.xhtml" to "<p>First words</p>", "two.xhtml" to "<p>More words</p>")
+        assertFailsWith<EpubException.NotAnEpub> { EpubConverter.convert(damaged(epub, "OEBPS/two.xhtml")) }
+    }
+
+    @Test
+    fun damagedFilesCountAgainstTheReadBudget() {
+        val file = damaged(TestEpub().file("one", "abc").file("two", "def"), "one", atStart = false)
+        EpubArchive(file, remaining = 4).use { archive ->
+            assertNull(archive.readOptional("one"))
+            assertFailsWith<EpubException.NotAnEpub> { archive.read("two") }
+        }
+    }
+
+    /** [epub] with the entry at [path] damaged: unreadable from its first byte, or only longer than it says it is. */
+    private fun damaged(epub: TestEpub, path: String, atStart: Boolean = true): File {
+        val file = epub.build()
+        val bytes = file.readBytes()
+        val view = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val header = (0..bytes.size - 46).first {
+            view.getInt(it) == 0x02014b50 && String(bytes, it + 46, view.getShort(it + 28).toInt()) == path
+        }
+        if (atStart) {
+            val local = view.getInt(header + 42)
+            // 0xFF opens a deflate block of a type that doesn't exist.
+            bytes[local + 30 + view.getShort(local + 26) + view.getShort(local + 28)] = -1
+        } else {
+            view.putInt(header + 24, 2)
+        }
+        file.writeBytes(bytes)
+        return file
     }
 
     @Test

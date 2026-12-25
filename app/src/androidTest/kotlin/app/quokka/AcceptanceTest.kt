@@ -514,9 +514,10 @@ class AcceptanceTest {
         assertNotNull(ui.wait(Until.findObject(By.res(TAG_SHEET)), 5_000))
         ui.findObject(By.res(TAG_REMOVE)).click()
         assertTrue(ui.wait(Until.gone(By.res(TAG_SHEET)), 5_000))
-        waitFor { app.library.shelf().takeIf { books -> books.none { it.title == Books.WASTELAND_TITLE } } }
+        assertNotNull("No way back", ui.wait(Until.findObject(By.text("Undo")), 5_000))
         assertTrue("The tile stayed", waitFor { ui.findObjects(By.res(TAG_BOOK)).none { hasText(it, Books.WASTELAND_TITLE) }.takeIf { it } })
         shot("f13-removed")
+        waitFor(20_000) { app.library.shelf().takeIf { books -> books.none { it.title == Books.WASTELAND_TITLE } } }
     }
 
     @Test
