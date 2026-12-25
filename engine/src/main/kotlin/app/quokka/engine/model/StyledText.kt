@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 /**
  * Plain text plus style ranges. Maps directly to Android's styled text.
  *
- * Inline images are the object replacement character U+FFFC covered by an [InlineImage] span.
+ * An [InlineFormula] covers the formula written on one line. Inline images are the object replacement character U+FFFC covered by an [InlineImage] span.
  */
 @Serializable
 data class StyledText(

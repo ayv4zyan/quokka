@@ -91,7 +91,7 @@ data class TableCell(
 )
 
 /**
- * Content Quokka can't express as text or images (MathML, drawn SVG). The renderer shows
+ * Content Quokka can't express as text or images (drawn SVG). The renderer shows
  * [markup] in a dedicated view; [description] is its text alternative.
  */
 @Serializable
@@ -106,7 +106,7 @@ data class Fallback(
 }
 
 @Serializable
-enum class FallbackKind { MATH, SVG }
+enum class FallbackKind { SVG }
 
 @Serializable
 enum class Align { START, CENTER, END }
@@ -188,5 +188,5 @@ internal fun Block.mapTexts(transform: (StyledText) -> StyledText): Block = when
         }
         if (changed) copy(rows = mappedRows) else this
     }
-    is Image, is SceneBreak, is Fallback -> this
+    is Image, is SceneBreak, is Fallback, is Formula -> this
 }

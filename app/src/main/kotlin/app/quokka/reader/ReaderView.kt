@@ -1122,6 +1122,10 @@ class ReaderView(context: Context, private var fonts: FaceFonts, private var col
                 val wide = checkNotNull(session.cache.factory).drawWide(index, tap.table)
                 listener?.onPicture(OpenPicture(Viewable.Drawing(wide), tap.table.plainText(), inWindow(tap.bounds, session.viewport.topOf(index))))
             }
+            is Tap.Formula -> {
+                val drawing = checkNotNull(session.cache.factory).drawFormula(tap.formula)
+                listener?.onPicture(OpenPicture(Viewable.Drawing(drawing), tap.alt, inWindow(tap.bounds, session.viewport.topOf(index))))
+            }
             is Tap.Library -> {
                 session.finish.press(tap.x, tap.y)
                 listener?.onLibrary()

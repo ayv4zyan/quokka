@@ -26,7 +26,9 @@ import androidx.core.view.accessibility.AccessibilityNodeProviderCompat
 import androidx.customview.widget.ExploreByTouchHelper
 import app.quokka.R
 import app.quokka.reader.layout.BlockLayout
+import app.quokka.reader.layout.FormulaSpan
 import app.quokka.reader.layout.InlinePictureSpan
+import app.quokka.reader.layout.NO_BREAK_SPACE
 import app.quokka.reader.layout.Readable
 import app.quokka.reader.layout.Tap
 import app.quokka.reader.selection.TextPoint
@@ -239,8 +241,10 @@ internal class ReadingAccess(private val host: View, private val surface: Readin
             is Readable.Picture -> {
                 node.className = ImageView::class.java.name
                 node.contentDescription = readable.alt
-                node.isClickable = true
-                node.addAction(AccessibilityActionCompat(AccessibilityNodeInfo.ACTION_CLICK, resources.getString(R.string.access_open_full_screen)))
+                if (readable.open != null) {
+                    node.isClickable = true
+                    node.addAction(AccessibilityActionCompat(AccessibilityNodeInfo.ACTION_CLICK, resources.getString(R.string.access_open_full_screen)))
+                }
             }
             is Readable.Table -> {
                 node.className = GridView::class.java.name
@@ -320,16 +324,25 @@ internal class ReadingAccess(private val host: View, private val surface: Readin
     }
 
     /**
-     * The text a node reads: a list item's marker first, and each picture in the line, a formula
-     * as often as not, said as its description where it stands.
+     * The text a node reads: a list item's marker first, each picture in the line, a formula as
+     * often as not, said as its description where it stands, and each formula in its own characters.
      */
     private fun textOf(text: Readable.Text): CharSequence {
         val content = text.piece.layout.text
         val pictures = (content as? Spanned)?.getSpans(0, content.length, InlinePictureSpan::class.java).orEmpty().filter { it.alt.isNotBlank() }
-        if (text.marker == null && pictures.isEmpty()) return content
+        val formulas = (content as? Spanned)?.getSpans(0, content.length, FormulaSpan::class.java).orEmpty()
+        if (text.marker == null && pictures.isEmpty() && formulas.isEmpty()) return content
         val spoken = SpannableStringBuilder(content)
         for (picture in pictures) {
             spoken.setSpan(TtsSpan.TextBuilder(picture.alt).build(), spoken.getSpanStart(picture), spoken.getSpanEnd(picture), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        for (formula in formulas) {
+            val start = spoken.getSpanStart(formula)
+            spoken.removeSpan(formula)
+            spoken.replace(start, start + formula.text.length, formula.text)
+            // The space that keeps an operator on its line is an ordinary one to a listener.
+            if (start > 0 && spoken[start - 1] == NO_BREAK_SPACE) spoken.replace(start - 1, start, " ")
+            formula.spoken?.let { spoken.setSpan(TtsSpan.TextBuilder(it).build(), start, start + formula.text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
         }
         return text.marker?.let { spoken.insert(0, "$it ") } ?: spoken
     }

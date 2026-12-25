@@ -20,6 +20,7 @@ and this document gets fixed.
 | Typefaces | Literata (default), Fira Sans and Andika, all SIL Open Font License 1.1, bundled with each family's OFL.txt and built by `fonts/build.py` from pinned google/fonts files | Three real choices: a book serif made for screens, a clean humanist sans, a face made to be legible. Each has real italics, bolds and small capitals in Latin and Cyrillic; Literata and Fira Sans have Greek too. Atkinson Hyperlegible Next was the legible candidate but has no Cyrillic. Each face is sized so its lowercase is as tall as Literata's. |
 | Third-party notices | Each license's text ships in the APK: the fonts' OFL.txt files and Open English WordNet's license files (its own and Princeton WordNet's) in `assets/licenses/`, and the libraries' own license files in `META-INF/`. The only notice on screen is one line under a definition's full meanings: "Adapted from Open English WordNet · CC BY 4.0", each name a link | That is what the licenses require. The OFL, Apache 2.0, MIT and Princeton WordNet licenses ask for their texts to travel with the app, not for a screen. CC BY asks for credit where the work is used, in any reasonable manner, so the dictionary is credited with its definitions and links to the rest. |
 | SVG pictures | AndroidSVG 1.4 (Apache 2.0), the decoder Coil's SVG support is built on | Drawings, formulas most of all, must draw; the reader never sees the parser. Drawings take the text's color where they use the color around them, are sized in em or ex when the book sizes them that way, and open as vectors that stay sharp at any zoom. The last release is from 2019; fixes still land on its repository. |
+| Formulas (MathML) | Our own layout, by TeX's rules, in the reader's typeface; no math font and no WebView | A formula belongs to its sentence: same face, size and color, bold in a heading, dark on a dark page. A text face has no tall fences, braces or radicals, so those are drawn as shapes in the weight of its strokes; glyphs it lacks come from the phone's fonts, and a letter from an alphabet the phone lacks is shown plain. |
 | TalkBack | The reading surface lists each block's readables as virtual views through `ExploreByTouchHelper` (androidx.customview) | Quokka draws its own text, so it describes it: paragraphs, headings, pictures, tables cell by cell, links as clickable spans. Scrolling forward lands what follows TalkBack's focus on the reading line, so reading on follows the voice. While TalkBack explores by touch, the chrome stays shown. |
 | Light and dark | The reader's theme is the app's night mode, set with `UiModeManager.setApplicationNightMode`; the activity handles `uiMode` changes itself | The system then draws the splash screen and the window in the reader's theme, and a change re-sets the page in place, at the same line. |
 
@@ -64,13 +65,20 @@ books, each with its own error type so the app can explain it kindly.
 
 Every book is converted once, when it is added, into Quokka's own format:
 
-- **A flat list of blocks per chapter.** Paragraphs, headings, images, scene
-  breaks, tables, preformatted text and fallback content. Nesting (quotes,
+- **A flat list of blocks per chapter.** Paragraphs, headings, images, formulas,
+  scene breaks, tables, preformatted text and fallback content. Nesting (quotes,
   lists) is an attribute of a block, not a tree. A flat list is what a
   virtualized scroll renderer needs.
 - **Styled text** is a plain string plus style ranges (emphasis, strong, small
   caps, links, note references, superscript, and so on). It maps directly to
   Android's styled text.
+- **Formulas** (`engine/…/math`) are read from MathML into a small tree in which
+  everything that depends on mathematics is settled: which operators grow, how much
+  room each takes, what is an accent. Their text is the formula written on one line
+  ("x² + 1", "(a + b)/2"), so search, copying, positions and TalkBack work on
+  characters. A long inline formula is cut where a line may end, after a relation, an
+  operator or a comma. The book's own description is what TalkBack says, unless it is
+  TeX or filler.
 - **Meaning, not looks.** The converter reads just enough of the publisher's CSS
   to recover meaning (italic, bold, small caps, centered, hidden, large text
   that is really a heading) and throws everything else away.
@@ -153,6 +161,12 @@ stays in the library.
 Positions blocks; Android's text system draws the letters. Only content near the
 screen is laid out, in the background. The rest of the book has estimated
 heights, and when an estimate is corrected the text on screen never moves.
+
+Formulas are laid out as boxes by `MathLayout`, which knows no Android, and drawn by
+`FormulaDrawing`. In a line of text the first character of a formula stands for the
+drawing and the rest take no room, so offsets in the layout stay offsets in the
+block's text. A formula wider than its line is drawn smaller, and a tap opens it at
+reading size.
 
 ### 4. Reading surface (`app`)
 
