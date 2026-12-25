@@ -4,6 +4,7 @@ import app.quokka.engine.model.Block
 import app.quokka.engine.model.BlockRange
 import app.quokka.engine.model.Book
 import app.quokka.engine.model.Fallback
+import app.quokka.engine.model.Formula
 import app.quokka.engine.model.Heading
 import app.quokka.engine.model.Image
 import app.quokka.engine.model.Nesting
@@ -195,7 +196,7 @@ private fun Block.texts(): List<StyledText> = when (this) {
     is Heading -> listOf(text)
     is Preformatted -> listOf(text)
     is Table -> rows.flatMap { row -> row.cells.map { it.text } }
-    is Image, is SceneBreak, is Fallback -> emptyList()
+    is Image, is SceneBreak, is Fallback, is Formula -> emptyList()
 }
 
 private fun Block.withNesting(nesting: Nesting): Block = when (this) {
@@ -206,4 +207,5 @@ private fun Block.withNesting(nesting: Nesting): Block = when (this) {
     is Image -> copy(nesting = nesting)
     is SceneBreak -> copy(nesting = nesting)
     is Fallback -> copy(nesting = nesting)
+    is Formula -> copy(nesting = nesting)
 }

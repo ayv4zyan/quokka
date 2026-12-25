@@ -8,9 +8,9 @@ data class Word(val start: Int, val end: Int)
 
 /**
  * The words of one block's text, as the platform's word breaker for the block's language finds
- * them. Spaces and punctuation are never part of a word.
+ * them. Spaces and punctuation are never part of a word, and each of [wholes] is one, whatever is in it.
  */
-class Words(private val text: String, locale: Locale) {
+class Words(private val text: String, locale: Locale, private val wholes: List<Word> = emptyList()) {
     private val breaker = BreakIterator.getWordInstance(locale).also { it.setText(text) }
 
     /**
@@ -61,6 +61,7 @@ class Words(private val text: String, locale: Locale) {
     /** The segment of text between two word boundaries that holds character [index]. */
     private fun segment(index: Int): Word? {
         if (index !in text.indices) return null
+        whole(index)?.let { return it }
         val start = if (breaker.isBoundary(index)) index else breaker.preceding(index)
         return Word(start, breaker.following(index))
     }
@@ -79,9 +80,11 @@ class Words(private val text: String, locale: Locale) {
 
     /** [offset], or the nearer edge of the word it falls inside; a tie goes to the end when [tieToEnd]. */
     private fun toWordEdge(offset: Int, tieToEnd: Boolean): Int {
-        if (offset <= 0 || offset >= text.length || breaker.isBoundary(offset)) return offset
-        val start = breaker.preceding(offset)
-        val end = breaker.following(offset)
+        if (offset <= 0 || offset >= text.length) return offset
+        val whole = whole(offset)
+        if (whole?.start == offset || whole == null && breaker.isBoundary(offset)) return offset
+        val start = whole?.start ?: breaker.preceding(offset)
+        val end = whole?.end ?: breaker.following(offset)
         if (!isWord(Word(start, end))) return offset
         val toStart = offset - start
         val toEnd = end - offset
@@ -93,7 +96,10 @@ class Words(private val text: String, locale: Locale) {
         }
     }
 
+    private fun whole(index: Int) = wholes.firstOrNull { index >= it.start && index < it.end }
+
     private fun isWord(word: Word): Boolean {
+        if (word in wholes) return true
         var i = word.start
         while (i < word.end) {
             val codePoint = text.codePointAt(i)

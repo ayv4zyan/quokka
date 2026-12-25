@@ -369,6 +369,8 @@ private fun setLine(
     }
 
     val setText = SpannableStringBuilder(text, start, contentEnd - dropped)
+    // The line is broken already, and word spacing widens only ordinary spaces.
+    for (i in setText.indices) if (setText[i] == NO_BREAK_SPACE) setText.replace(i, i + 1, " ")
     if (trailText.isNotEmpty()) setText.appendStyled(trailText)
     if (leadText.isNotEmpty()) setText.prependStyled(leadText)
     // The line's text up to where its trailing spaces start, with its hyphen.
@@ -386,7 +388,7 @@ private fun setLine(
             width = width,
             natural = natural,
             spaceCount = spaceCount,
-            charCount = visibleSetEnd - lead,
+            charCount = (lead until visibleSetEnd).count { setText[it] != WORD_JOINER },
             space = space,
             textSize = paint.textSize,
             measureWithLetterSpacing = { ls ->
@@ -550,7 +552,6 @@ private val NO_HYPHENS = Triple("", "", 0)
 private const val SOFT_HYPHEN = '\u00AD'
 private const val MIDDLE_DOT = '\u00B7'
 private const val HYPHEN = "‐"
-private const val NO_BREAK_SPACE = '\u00A0'
 
 /** How near the column's edge, in pixels, a justified line must end. */
 private const val PRECISION = 0.25f

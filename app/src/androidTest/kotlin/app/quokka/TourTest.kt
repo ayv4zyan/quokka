@@ -10,9 +10,10 @@ import app.quokka.Device.reader
 import app.quokka.Device.screenshot
 import app.quokka.Device.settled
 import app.quokka.engine.model.Block
-import app.quokka.engine.model.Fallback
+import app.quokka.engine.model.Formula
 import app.quokka.engine.model.Heading
 import app.quokka.engine.model.Image
+import app.quokka.engine.model.InlineFormula
 import app.quokka.engine.model.InlineImage
 import app.quokka.engine.model.NoteRef
 import app.quokka.engine.model.Paragraph
@@ -40,7 +41,8 @@ class TourTest {
         "picture" to { it is Image },
         "table" to { it is Table },
         "preformatted" to { it is Preformatted },
-        "math" to { it is Fallback },
+        "formula" to { it is Formula },
+        "inline-formula" to { hasSpan(it) { style -> style is InlineFormula } },
         "ornament" to { it is SceneBreak },
         "quote" to { it.nesting.quoteDepth > 0 },
         "list" to { it.nesting.marker != null },

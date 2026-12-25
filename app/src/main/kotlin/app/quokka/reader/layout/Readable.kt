@@ -21,8 +21,8 @@ sealed class Readable(val bounds: Rect) {
         val cell: Cell? = null,
     ) : Readable(bounds)
 
-    /** A picture, which [alt] describes; [open] shows it fullscreen. */
-    class Picture(bounds: Rect, val alt: String, val open: Tap) : Readable(bounds)
+    /** A picture or a formula, which [alt] describes; [open] shows it fullscreen, when there is more to see there. */
+    class Picture(bounds: Rect, val alt: String, val open: Tap?) : Readable(bounds)
 
     /** A table of [rows] and [columns], whose cells follow it; [open] shows it fullscreen, when it is drawn smaller than its words. */
     class Table(bounds: Rect, val rows: Int, val columns: Int, val open: Tap?) : Readable(bounds)

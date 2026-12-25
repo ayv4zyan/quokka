@@ -5,6 +5,7 @@ import app.quokka.engine.model.Book
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.StructureKind
 import java.nio.ByteBuffer
 
 /**
@@ -33,7 +34,8 @@ object BookCodec {
         fun walk(descriptor: SerialDescriptor) {
             val name = descriptor.serialName.removeSuffix("?")
             out.append(name).append(':').append(descriptor.kind).append(if (descriptor.isNullable) "?" else "").append('{')
-            if (seen.add(name)) {
+            // Every list has the same name, whatever it holds, so what each one holds is always written.
+            if (descriptor.kind == StructureKind.LIST || descriptor.kind == StructureKind.MAP || seen.add(name)) {
                 for (i in 0 until descriptor.elementsCount) {
                     out.append(descriptor.getElementName(i)).append(if (descriptor.isElementOptional(i)) "=" else "").append(' ')
                     walk(descriptor.getElementDescriptor(i))
