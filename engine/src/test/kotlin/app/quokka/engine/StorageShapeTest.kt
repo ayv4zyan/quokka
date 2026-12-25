@@ -15,6 +15,7 @@ class StorageShapeTest {
     private val shapes = mapOf(
         6 to "a5f2c19c66e4efda8c4d1074581c368f5a088e20c65841dc49484204eb014983",
         7 to "a5f2c19c66e4efda8c4d1074581c368f5a088e20c65841dc49484204eb014983",
+        8 to "a5f2c19c66e4efda8c4d1074581c368f5a088e20c65841dc49484204eb014983",
     )
 
     @Test

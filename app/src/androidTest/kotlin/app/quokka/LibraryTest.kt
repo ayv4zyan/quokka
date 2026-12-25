@@ -2,6 +2,7 @@ package app.quokka
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.provider.OpenableColumns
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.toArgb
@@ -27,6 +28,7 @@ import app.quokka.engine.position.Locators
 import app.quokka.engine.position.Position
 import app.quokka.engine.position.ReadingStream
 import app.quokka.library.BookFacts
+import app.quokka.library.BookFileProvider
 import app.quokka.library.Highlight
 import app.quokka.library.TAG_ADD
 import app.quokka.library.TAG_ADDING
@@ -334,6 +336,25 @@ class LibraryTest {
         screenshot("share-book")
         ui.pressBack()
         library()
+    }
+
+    @Test
+    fun highlightsTooLongForAMessageAreHandedOverAsANamedTextFile() {
+        val context = Device.instrumentation.targetContext
+        val file = File(context.cacheDir, "highlights/test.txt")
+        try {
+            file.parentFile!!.mkdirs()
+            file.writeText("山路を登りながら")
+            val uri = BookFileProvider.uri(context, file, "Highlights from Me/You", "txt")
+            assertEquals("text/plain", context.contentResolver.getType(uri))
+            assertEquals("山路を登りながら", context.contentResolver.openInputStream(uri)!!.use { it.reader().readText() })
+            context.contentResolver.query(uri, null, null, null, null)!!.use { cursor ->
+                cursor.moveToFirst()
+                assertEquals("Highlights from Me You.txt", cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)))
+            }
+        } finally {
+            file.delete()
+        }
     }
 
     @Test

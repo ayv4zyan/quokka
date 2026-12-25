@@ -22,6 +22,7 @@ import app.quokka.engine.model.RelativeSize
 import app.quokka.engine.model.RelativeUnit
 import app.quokka.engine.model.SceneBreak
 import app.quokka.engine.model.SmallCaps
+import app.quokka.engine.model.Reading
 import app.quokka.engine.model.SpanStyle
 import app.quokka.engine.model.Stream
 import app.quokka.engine.model.Strong
@@ -423,5 +424,49 @@ class ConverterTest {
     @Test
     fun `quotes from q elements`() {
         assertEquals("“hi”", blocks("<p><q>hi</q></p>").single().plainText())
+    }
+
+    /** Each reading in the only block of [html], as the characters it covers and what it says. */
+    private fun readings(html: String): Pair<String, List<Pair<String, String>>> {
+        val text = blocks(html).single().styled()
+        return text.text to text.spans.mapNotNull { span -> (span.style as? Reading)?.let { text.text.substring(span.start, span.end) to it.text } }
+    }
+
+    @Test
+    fun `readings stay beside their characters and out of the text`() {
+        assertEquals(
+            "吾輩は猫である" to listOf("吾輩" to "わがはい", "猫" to "ねこ"),
+            readings("<p><ruby>吾輩<rp>(</rp><rt>わがはい</rt><rp>)</rp></ruby>は<ruby><rb>猫</rb><rt>ねこ</rt></ruby>である</p>"),
+        )
+    }
+
+    @Test
+    fun `readings pair with their characters however the book marks them`() {
+        val each = "東京へ" to listOf("東" to "とう", "京" to "きょう")
+        assertEquals(each, readings("<p><ruby>東<rt>とう</rt>京<rt>きょう</rt></ruby>へ</p>"))
+        assertEquals(each, readings("<p><ruby><rb>東</rb><rb>京</rb><rt>とう</rt><rt>きょう</rt></ruby>へ</p>"))
+        assertEquals(each, readings("<p><ruby><rbc><rb>東</rb><rb>京</rb></rbc><rtc><rt>とう</rt><rt>きょう</rt></rtc></ruby>へ</p>"))
+        assertEquals(each, readings("<p><ruby>\n  <rb>東</rb>\n  <rb>京</rb>\n  <rt>とう</rt>\n  <rt>きょう</rt>\n</ruby>へ</p>"))
+    }
+
+    @Test
+    fun `a second set of readings joins the first`() {
+        val both = "東南" to listOf("東南" to "とうなん southeast")
+        assertEquals(both, readings("<p><ruby><rb>東</rb><rb>南</rb><rt>とう</rt><rt>なん</rt><rtc>southeast</rtc></ruby></p>"))
+        assertEquals(both, readings("<p><ruby><ruby>東<rt>とう</rt>南<rt>なん</rt></ruby><rt>southeast</rt></ruby></p>"))
+    }
+
+    @Test
+    fun `readings survive styles, headings and tables`() {
+        assertEquals("very 漢字" to listOf("漢字" to "かんじ"), readings("<h2>very <ruby><em>漢</em>字<rt>かんじ</rt></ruby></h2>"))
+        val table = assertIs<Table>(blocks("<table><tr><td>a</td><td><ruby>字<rt>じ</rt></ruby></td></tr></table>").single())
+        assertEquals(listOf(Reading("じ")), table.rows[0].cells[1].text.spans.map { it.style })
+    }
+
+    @Test
+    fun `readings without characters are words, empty and hidden ones are nothing`() {
+        assertEquals("a b" to emptyList(), readings("<p>a <ruby><rt>b</rt></ruby></p>"))
+        assertEquals("字" to emptyList(), readings("<p><ruby>字<rt> </rt></ruby></p>"))
+        assertEquals("字" to emptyList(), readings("""<p><ruby>字<rt style="display:none">じ</rt></ruby></p>"""))
     }
 }

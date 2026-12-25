@@ -492,7 +492,8 @@ private fun Layout.breakHyphens(line: Int, visibleEnd: Int, contentEnd: Int, hyp
     val lastChar = if (contentEnd > start) text[contentEnd - 1] else ' '
     val replaced = if (lastChar == MIDDLE_DOT) 1 else 0
     val inWord = contentEnd == end && visibleEnd == end && end < text.length && Character.isLetter(text[end]) &&
-        (Character.isLetterOrDigit(lastChar) || isMark(lastChar) || lastChar == SOFT_HYPHEN || lastChar == MIDDLE_DOT)
+        (Character.isLetterOrDigit(lastChar) || isMark(lastChar) || lastChar == SOFT_HYPHEN || lastChar == MIDDLE_DOT) &&
+        !breaksWithoutHyphen(text, end)
     val trail = when {
         !inWord -> ""
         hasBreakBetweenWords(text, start, end) -> endHyphen(text, contentEnd - 1 - replaced, hyphen)
@@ -505,6 +506,26 @@ private fun Layout.breakHyphens(line: Int, visibleEnd: Int, contentEnd: Int, hyp
     if (lead.isEmpty() && trail.isEmpty()) return NO_HYPHENS
     return Triple(lead, trail, if (trail.isNotEmpty()) replaced else 0)
 }
+
+/**
+ * Whether the letters on either side of [offset] are of a script whose lines break between any two
+ * characters or between words it writes without spaces, such as Japanese or Thai, and so take no hyphen.
+ */
+private fun breaksWithoutHyphen(text: CharSequence, offset: Int): Boolean =
+    Character.UnicodeScript.of(Character.codePointBefore(text, offset)) in UNHYPHENATED ||
+        Character.UnicodeScript.of(Character.codePointAt(text, offset)) in UNHYPHENATED
+
+private val UNHYPHENATED = setOf(
+    Character.UnicodeScript.HAN,
+    Character.UnicodeScript.HIRAGANA,
+    Character.UnicodeScript.KATAKANA,
+    Character.UnicodeScript.BOPOMOFO,
+    Character.UnicodeScript.HANGUL,
+    Character.UnicodeScript.THAI,
+    Character.UnicodeScript.LAO,
+    Character.UnicodeScript.KHMER,
+    Character.UnicodeScript.MYANMAR,
+)
 
 private fun hasBreakBetweenWords(text: CharSequence, start: Int, end: Int): Boolean {
     for (i in start until end) if (isBreakBetweenWords(text[i])) return true
@@ -606,7 +627,7 @@ fun Layout.drawnSelectionPath(start: Int, end: Int, justified: JustifiedLines?, 
 private fun Layout.naturalEnd(line: Int, offset: Int): Float {
     if (offset < getLineEnd(line) || offset <= getLineStart(line) || line == lineCount - 1) return getPrimaryHorizontal(offset)
     val last = getPrimaryHorizontal(offset - 1)
-    val hyphen = if (Character.isLetter(text[offset - 1])) paint.measureText("-") else 0f
+    val hyphen = if (Character.isLetter(text[offset - 1]) && !breaksWithoutHyphen(text, offset)) paint.measureText("-") else 0f
     val advance = Layout.getDesiredWidth(text, offset - 1, offset, paint) + hyphen
     return if (isRtl(line)) last - advance else last + advance
 }

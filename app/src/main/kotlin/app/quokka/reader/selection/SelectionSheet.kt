@@ -192,7 +192,7 @@ private fun planFor(context: Context, selection: SelectionState.Settled, apps: T
     )
 
 /** The book a shared passage comes from: its title, and its author when it names one. */
-private fun source(resources: Resources, book: OpenBook): String {
+internal fun source(resources: Resources, book: OpenBook): String {
     val metadata = book.book.metadata
     val author = metadata.authors.firstOrNull()?.name ?: return metadata.title
     return resources.getString(R.string.book_by, metadata.title, author)

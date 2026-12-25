@@ -29,7 +29,9 @@ import app.quokka.engine.model.InternalTarget
 import app.quokka.engine.model.Language
 import app.quokka.engine.model.Link
 import app.quokka.engine.model.NoteRef
+import app.quokka.engine.model.Reading
 import app.quokka.engine.model.SmallCaps
+import app.quokka.engine.model.Span
 import app.quokka.engine.model.Strikethrough
 import app.quokka.engine.model.Strong
 import app.quokka.engine.model.StyledText
@@ -52,6 +54,7 @@ internal class Spans(private val typography: Typography, private val pictures: P
         val text = SpannableString(styled.text)
         var units: TextUnits? = null
         var holdsPictures = false
+        val readings = ArrayList<Span>(0)
         for (span in styled.spans) {
             if (span.start >= span.end || span.start < 0 || span.end > styled.text.length) continue
             val android: Any = when (val style = span.style) {
@@ -80,6 +83,10 @@ internal class Spans(private val typography: Typography, private val pictures: P
                     LinkSpan(Tap.Note(style.target), block)
                 }
                 is Language -> LocaleSpan(Locale.forLanguageTag(style.tag))
+                is Reading -> {
+                    readings += span
+                    continue
+                }
                 is InlineImage -> {
                     holdsPictures = true
                     val measured = units ?: TextUnits(paint.textSize, xHeight(paint)).also { units = it }
@@ -93,8 +100,17 @@ internal class Spans(private val typography: Typography, private val pictures: P
             text.setSpan(android, span.start, span.end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         if (lang != null) text.setSpan(LocaleSpan(Locale.forLanguageTag(lang)), 0, text.length, Spannable.SPAN_INCLUSIVE_INCLUSIVE)
+        if (readings.isNotEmpty()) {
+            // Last, because a reading is fitted to its characters as every other style leaves them.
+            val small = ReadingSpan.paint(paint)
+            for (span in readings) ReadingSpan.set(text, (span.style as Reading).text, span.start, span.end, paint, small)
+        }
         val height = when {
-            holdsPictures -> LineHeight(lineHeight, roomAround = paint.textSize * 0.15f)
+            holdsPictures || readings.isNotEmpty() -> LineHeight(
+                lineHeight,
+                roomAround = paint.textSize * 0.15f,
+                ascent = if (readings.isEmpty()) 0f else ReadingSpan.ascent(paint.textSize),
+            )
             lineHeight == typography.lineHeight -> bodyLineHeight
             else -> LineHeightSpan.Standard(lineHeight)
         }
@@ -114,12 +130,15 @@ internal fun xHeight(paint: TextPaint): Float {
  * Every line of text that holds pictures is [height] pixels tall, as every other line is, so a
  * superscript never makes one line taller than the others; only a picture taller than the line, as
  * a formula with a fraction, makes its line taller, with [roomAround] pixels of air above and below it.
+ * A block with readings over its characters asks for [ascent] pixels above every baseline, so its
+ * lines stay evenly spaced whether or not each of them holds one.
  */
-internal class LineHeight(private val height: Int, private val roomAround: Float) : LineHeightSpan {
+internal class LineHeight(private val height: Int, private val roomAround: Float, private val ascent: Float = 0f) : LineHeightSpan {
     private val standard = LineHeightSpan.Standard(height)
 
     override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
         standard.chooseHeight(text, start, end, spanstartv, lineHeight, fm)
+        fm.ascent = minOf(fm.ascent, -ascent.roundToInt())
         val spanned = text as? Spanned ?: return
         for (span in spanned.getSpans(start, end, InlinePictureSpan::class.java)) {
             val picture = span.picture ?: continue

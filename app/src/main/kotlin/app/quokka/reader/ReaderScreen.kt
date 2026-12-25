@@ -62,6 +62,7 @@ import app.quokka.reader.highlights.BookHighlights
 import app.quokka.reader.highlights.HighlightsButton
 import app.quokka.reader.highlights.HighlightsSheet
 import app.quokka.reader.highlights.PlacedHighlight
+import app.quokka.reader.highlights.shareHighlights
 import app.quokka.reader.layout.Typography
 import app.quokka.reader.notes.NoteSheet
 import app.quokka.reader.notes.Notes
@@ -325,6 +326,7 @@ fun Reader(book: OpenBook, viewModel: ReaderViewModel, onLibrary: () -> Unit, le
             onJump = { highlight ->
                 view?.jumpTo(book.stream.position(highlight.range.start.index, highlight.range.start.offset))
             },
+            onShare = { chromeScope.launch { shareHighlights(context, book, placed) } },
             onDismiss = viewModel::closeHighlights,
         )
     }

@@ -37,7 +37,7 @@ object EpubConverter {
      * Version of the converted format. Raise it whenever the converter's output or the way it is
      * stored changes, so stored books are converted again.
      */
-    const val FORMAT_VERSION = 7
+    const val FORMAT_VERSION = 8
 
     private const val MAX_CONVERSION_BYTES = 64L * 1024 * 1024
     private val whitespace = Regex("\\s+")

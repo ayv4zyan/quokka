@@ -50,12 +50,16 @@ val SheetLabelGap = 16.dp
  * does. The title is the app's, not the book's, so it is set like the app's other labels, in the
  * system face at a label's weight, and small enough that the book's titles below it lead.
  * TalkBack hears the title and what it says under it as the sheet's heading.
+ * [action], an icon button for the whole list, sits at the end of the title's line.
  */
 @Composable
-fun SheetTitle(title: String, subtitle: String? = null) {
-    Column(Modifier.padding(start = SheetTextInset, end = SheetTextInset, bottom = TITLE_GAP).semantics(mergeDescendants = true) { heading() }) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+fun SheetTitle(title: String, subtitle: String? = null, action: (@Composable () -> Unit)? = null) {
+    Row(Modifier.padding(start = SheetTextInset, end = if (action == null) SheetTextInset else SheetPillInset, bottom = TITLE_GAP), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        action?.invoke()
     }
 }
 
