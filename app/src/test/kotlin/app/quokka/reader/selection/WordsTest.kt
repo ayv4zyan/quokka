@@ -23,6 +23,16 @@ class WordsTest {
     }
 
     @Test
+    fun `a formula is one word whatever is in it`() {
+        val text = "Let mc² + 1 be"
+        val words = Words(text, Locale.ENGLISH, listOf(Word(4, 11)))
+        for (offset in 4..11) assertEquals(Word(4, 11), words.at(offset), "at $offset")
+        for (offset in 5..7) assertEquals(4, words.snapStart(offset))
+        for (offset in 8..10) assertEquals(11, words.snapEnd(offset))
+        assertEquals(Word(0, 3), words.at(1))
+    }
+
+    @Test
     fun `punctuation around a word is never selected`() {
         assertEquals("Hello", wordAt("“Hel|lo,” she said."))
         assertEquals("said", wordAt("“Hello,” she sa|id."))

@@ -6,8 +6,10 @@ import app.quokka.engine.model.Code
 import app.quokka.engine.model.Emphasis
 import app.quokka.engine.model.ExternalTarget
 import app.quokka.engine.model.Fallback
+import app.quokka.engine.model.Formula
 import app.quokka.engine.model.Heading
 import app.quokka.engine.model.Image
+import app.quokka.engine.model.InlineFormula
 import app.quokka.engine.model.InlineImage
 import app.quokka.engine.model.InternalTarget
 import app.quokka.engine.model.Language
@@ -69,6 +71,7 @@ private fun render(block: Block): String {
         is Image -> "IMG ${block.source} '${block.alt}' ${block.width}x${block.height}" + size(block.size)
         is SceneBreak -> "* * *"
         is Table -> "TABLE " + block.rows.joinToString(" | ") { row -> row.cells.joinToString(" ; ") { text(it.text) } }
+        is Formula -> "FORMULA ${block.text}" + (block.spoken?.let { " '$it'" } ?: "")
         is Fallback -> "FALLBACK ${block.kind} '${block.description.take(80)}' (${block.markup.length} chars)"
     }
 }
@@ -93,6 +96,7 @@ private fun text(styled: StyledText): String {
             is NoteRef -> "[^" to "->${style.target.chapter}:${style.target.stream}:${style.target.start}]"
             is Language -> "{${style.tag}:" to "}"
             is Reading -> "{" to "|${style.text}}"
+            is InlineFormula -> "⟪" to "⟫"
             is InlineImage -> "<img ${style.source}${size(style.size)}" to ">"
         }
         opens.getOrPut(span.start) { mutableListOf() } += open

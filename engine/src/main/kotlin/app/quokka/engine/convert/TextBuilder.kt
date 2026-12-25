@@ -3,6 +3,7 @@ package app.quokka.engine.convert
 import app.quokka.engine.model.Code
 import app.quokka.engine.model.Emphasis
 import app.quokka.engine.model.ExternalTarget
+import app.quokka.engine.model.InlineFormula
 import app.quokka.engine.model.InlineImage
 import app.quokka.engine.model.Language
 import app.quokka.engine.model.Link
@@ -56,6 +57,9 @@ internal data class PendingImage(val offset: Int, val source: String, val alt: S
 /** A reading over the characters from [start] up to [end]. */
 internal data class PendingReading(val start: Int, val end: Int, val text: String)
 
+/** An inline formula, or a part of one, on [length] characters of the text. */
+internal data class PendingFormula(val offset: Int, val length: Int, val formula: InlineFormula)
+
 /**
  * Builds the text of one block, collapsing whitespace the way HTML does, and tracks a style per
  * character run so that styles can be switched off as well as on (roman text inside italics).
@@ -67,6 +71,7 @@ internal class TextBuilder {
     private val runs = mutableListOf<Run>()
     private val images = mutableListOf<PendingImage>()
     private val readings = mutableListOf<PendingReading>()
+    private val formulas = mutableListOf<PendingFormula>()
     private var pendingSpace = false
 
     /** Whether the pending space came from a line break in the source. */
@@ -118,6 +123,13 @@ internal class TextBuilder {
         flushSpace(style)
         images += PendingImage(text.length, source, alt, width, height, size)
         add(StyledText.OBJECT_REPLACEMENT.toString(), style)
+    }
+
+    /** Adds a formula as its [text], whose spans are all [InlineFormula]s. */
+    fun formula(text: StyledText, style: RunStyle) {
+        flushSpace(style)
+        for (span in text.spans) formulas += PendingFormula(this.text.length + span.start, span.end - span.start, span.style as InlineFormula)
+        add(text.text, style)
     }
 
     /**
@@ -203,6 +215,7 @@ internal class TextBuilder {
             val e = minOf(reading.end, to)
             if (s < e) piece.readings += reading.copy(start = s - from, end = e - from)
         }
+        for (formula in formulas) if (formula.offset in from until to) piece.formulas += formula.copy(offset = formula.offset - from)
         return piece
     }
 
@@ -292,6 +305,10 @@ internal class TextBuilder {
             val s = (reading.start - from).coerceIn(0, content.length)
             val e = (reading.end - from).coerceIn(0, content.length)
             if (s < e) spans += Span(s, e, Reading(reading.text))
+        }
+        for (formula in formulas) {
+            val offset = formula.offset - from
+            if (offset >= 0 && offset + formula.length <= content.length) spans += Span(offset, offset + formula.length, formula.formula)
         }
         spans.sortWith(compareBy({ it.start }, { -it.end }))
         return StyledText(content, spans)

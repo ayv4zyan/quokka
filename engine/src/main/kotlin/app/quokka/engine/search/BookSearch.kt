@@ -3,6 +3,7 @@ package app.quokka.engine.search
 import app.quokka.engine.model.Block
 import app.quokka.engine.model.BlockRange
 import app.quokka.engine.model.Fallback
+import app.quokka.engine.model.Formula
 import app.quokka.engine.model.Heading
 import app.quokka.engine.model.Image
 import app.quokka.engine.model.Paragraph
@@ -224,7 +225,7 @@ class BookSearch(stream: ReadingStream, contents: Contents) {
             is Heading -> text.spans
             is Preformatted -> text.spans
             is Table -> rows.flatMap { row -> row.cells.flatMap { it.text.spans } }
-            is Image, is SceneBreak, is Fallback -> emptyList()
+            is Image, is SceneBreak, is Fallback, is Formula -> emptyList()
         }
     }
 

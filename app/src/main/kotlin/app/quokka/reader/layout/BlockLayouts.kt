@@ -16,7 +16,7 @@ import androidx.core.graphics.withTranslation
 import app.quokka.engine.model.Align
 import app.quokka.engine.model.Block
 import app.quokka.engine.model.Fallback
-import app.quokka.engine.model.FallbackKind
+import app.quokka.engine.model.Formula
 import app.quokka.engine.model.Heading
 import app.quokka.engine.model.Image
 import app.quokka.engine.model.InlineImage
@@ -198,7 +198,7 @@ private class TextBlock(
     }
 
     override fun tap(x: Float, y: Int, slop: Int): Tap? =
-        linkAt(layout, justified, x - left, y - textTop, slop) ?: pictureAt(layout, justified, x - left, y - textTop, slop)?.offsetBy(left, textTop)
+        linkAt(layout, justified, x - left, y - textTop, slop) ?: pictureAt(layout, justified, x - left, y - textTop, slop)?.offsetBy(left, textTop) ?: formulaAt(layout, justified, x - left, y - textTop, slop)?.offsetBy(left, textTop)
 
     override fun offsetAt(x: Float, y: Int): Int {
         val line = layout.getLineForVertical((y - textTop).coerceIn(0, layout.height - 1))
@@ -329,6 +329,7 @@ private class TableBlock(
             if (x < cellX[i] - slop || x > cellX[i] + cell.width + slop || y < cellY[i] - slop || y > cellY[i] + cell.height + slop) continue
             linkAt(cell, justified = null, x - cellX[i], y - cellY[i], slop)?.let { return it }
             pictureAt(cell, justified = null, x - cellX[i], y - cellY[i], slop)?.let { return it.offsetBy(cellX[i], cellY[i]) }
+            formulaAt(cell, justified = null, x - cellX[i], y - cellY[i], slop)?.let { return it.offsetBy(cellX[i], cellY[i]) }
         }
         val table = squeezed ?: return null
         if (x < left || x > right || y < rowY.first() || y > rowY.last()) return null
@@ -431,6 +432,25 @@ private fun pictureAt(layout: Layout, justified: JustifiedLines?, x: Float, y: I
     return null
 }
 
+/** The formula at ([x], [y]) in [layout] that was drawn smaller to fit its line, within [slop] pixels. */
+private fun formulaAt(layout: Layout, justified: JustifiedLines?, x: Float, y: Int, slop: Int): Tap.Formula? {
+    if (y < -slop || y > layout.height + slop) return null
+    val text = layout.text as? Spanned ?: return null
+    val line = layout.getLineForVertical(y.coerceIn(0, layout.height - 1))
+    val bounds = RectF()
+    for (span in text.getSpans(layout.getLineStart(line), layout.getLineEnd(line), FormulaSpan::class.java)) {
+        val drawing = span.drawing?.takeIf { it.shrunk } ?: continue
+        val start = text.getSpanStart(span)
+        if (start < layout.getLineStart(line) || start >= layout.getLineEnd(line)) continue
+        span.place(layout.drawnHorizontal(start, justified, line), layout.getLineBaseline(line), bounds)
+        val inside = x >= bounds.left - slop && x <= bounds.right + slop && y >= bounds.top - slop && y <= bounds.bottom + slop
+        if (inside) return Tap.Formula(drawing, span.spoken ?: span.text, RectF(bounds))
+    }
+    return null
+}
+
+private fun Tap.Formula.offsetBy(dx: Float, dy: Int) = Tap.Formula(formula, alt, RectF(bounds).apply { offset(dx, dy.toFloat()) })
+
 /** This tap with its bounds moved by ([dx], [dy]), from a piece of a block to the block. */
 private fun Tap.Picture.offsetBy(dx: Float, dy: Int) = Tap.Picture(picture, alt, RectF(bounds).apply { offset(dx, dy.toFloat()) })
 
@@ -493,6 +513,11 @@ class BlockFactory(
                 val (x, width) = box(block.nesting, bookRtl)
                 PictureBlock(picture, block.description, x + (width - picture.width) / 2f, gap, gap + picture.height + end, typography.picturePaint)
             } ?: figureText(index, block.description, gap, end, block.nesting)
+            is Formula -> {
+                val (x, width) = box(block.nesting, bookRtl)
+                val drawing = FormulaDrawing(block.content, typography.textSize, typography.body.typeface, display = true, width.toFloat())
+                FormulaBlock(drawing, block.spoken ?: block.text, x + (width - drawing.width) / 2f, gap, gap + FormulaBlock.heightOf(drawing) + end, typography.colors.text)
+            }
             is Image -> {
                 val (x, width) = box(block.nesting, bookRtl)
                 val picture = pictures.block(block.source, width, maxPictureHeight, block.size, bodyUnits)
@@ -516,9 +541,8 @@ class BlockFactory(
     /** The text's units where a picture stands as its own block. */
     private val bodyUnits = TextUnits(typography.textSize, xHeight(typography.body))
 
-    /** A drawing the book sets in its text as SVG markup, drawn like a picture; null for other content and drawings that can't be read. */
+    /** A drawing the book sets in its text as SVG markup, drawn like a picture; null when it can't be read. */
     private fun drawing(block: Fallback): Picture? {
-        if (block.kind != FallbackKind.SVG) return null
         val width = box(block.nesting, bookRtl).second
         return pictures.block(pictures.drawn(block.markup), width, maxPictureHeight)
     }
@@ -626,6 +650,9 @@ class BlockFactory(
         drawing.endRecording()
         return drawing
     }
+
+    /** [formula] at reading size on the page color: how the viewer shows one drawn smaller to fit its line. */
+    fun drawFormula(formula: FormulaDrawing): android.graphics.Picture = formula.atReadingSize(typography.colors)
 
     /**
      * [table], block [index], in the column; when [fit] and the column is narrower than its words,
@@ -764,7 +791,11 @@ class BlockFactory(
             while (start < length && text[start].isWhitespace()) start++
             var end = start
             while (end < length && !text[end].isWhitespace()) end++
-            if (end > start) maxWord = max(maxWord, paint.measureText(text, start, end))
+            if (end > start) {
+                // A drawing in the text is as wide as its span says, not as the character that stands for it.
+                val drawn = StyledText.OBJECT_REPLACEMENT in text.subSequence(start, end)
+                maxWord = max(maxWord, if (drawn) Layout.getDesiredWidth(text, start, end, paint) else paint.measureText(text, start, end))
+            }
             start = end
         }
         return maxWord
@@ -792,7 +823,7 @@ class BlockFactory(
         }
     }
 
-    private fun isFigure(block: Block) = block is Image || block is Table || block is SceneBreak || block is Fallback
+    private fun isFigure(block: Block) = block is Image || block is Table || block is SceneBreak || block is Fallback || block is Formula
 
     private fun previousVisible(index: Int): Int? {
         var i = index - 1
@@ -807,10 +838,10 @@ class BlockFactory(
             index == 0 || passage.startsChapter(index) || passage.block(index - 1) is SceneBreak ||
                 index == passage.size - 1 || passage.chapter(index + 1) != chapter
         }
-        is Fallback -> block.description.isBlank() && !(block.kind == FallbackKind.SVG && pictures.readable(pictures.drawn(block.markup)))
+        is Fallback -> block.description.isBlank() && !pictures.readable(pictures.drawn(block.markup))
         is Image -> block.alt.isBlank() && !pictures.readable(block.source)
         is Table -> block.rows.isEmpty()
-        is Paragraph, is Heading, is Preformatted -> false
+        is Paragraph, is Heading, is Preformatted, is Formula -> false
     }
 
     private companion object {

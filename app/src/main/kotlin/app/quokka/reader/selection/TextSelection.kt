@@ -420,7 +420,7 @@ internal class TextSelection(
 
     private fun words(index: Int) = words.getOrPut(index) {
         val block = surface.passage.block(index)
-        Words(if (block.isSelectable()) block.plainText() else "", locale(surface.passage.languageOf(index)))
+        Words(if (block.isSelectable()) block.plainText() else "", locale(surface.passage.languageOf(index)), block.formulas())
     }
 
     private fun settle() {

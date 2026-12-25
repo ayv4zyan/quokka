@@ -1,5 +1,6 @@
 package app.quokka.pace
 
+import app.quokka.engine.model.InlineFormula
 import app.quokka.engine.model.Paragraph
 import app.quokka.engine.model.StyledText
 import app.quokka.engine.position.Position
@@ -31,7 +32,7 @@ internal class ReadingTracker(private val stream: ReadingStream, private val pro
     private fun prose(start: Position, end: Position): Boolean {
         for (i in stream.indexAtOrAfter(start)..stream.indexAtOrAfter(end)) {
             val block = stream.block(i) as? Paragraph ?: return false
-            if (StyledText.OBJECT_REPLACEMENT in block.text.text) return false
+            if (StyledText.OBJECT_REPLACEMENT in block.text.text || block.text.spans.any { it.style is InlineFormula }) return false
         }
         return true
     }

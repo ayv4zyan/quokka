@@ -7,8 +7,6 @@ import app.quokka.engine.model.Block
 import app.quokka.engine.model.Code
 import app.quokka.engine.model.Emphasis
 import app.quokka.engine.model.ExternalTarget
-import app.quokka.engine.model.Fallback
-import app.quokka.engine.model.FallbackKind
 import app.quokka.engine.model.Heading
 import app.quokka.engine.model.Image
 import app.quokka.engine.model.InlineImage
@@ -387,15 +385,6 @@ class ConverterTest {
     fun `sloppy markup converts like clean markup`() {
         val blocks = blocks("<p>one<p>two<br>still two<div>three</div>four")
         assertEquals(listOf("one", "two\nstill two", "three", "four"), texts(blocks))
-    }
-
-    @Test
-    fun `math is inline text or a fallback block`() {
-        val blocks = blocks("""<p>Let <math alttext="x^2"><mi>x</mi></math> be.</p><math display="block" alttext="E=mc^2"><mi>E</mi></math>""")
-        assertEquals("Let x^2 be.", blocks[0].plainText())
-        val fallback = assertIs<Fallback>(blocks[1])
-        assertEquals(FallbackKind.MATH, fallback.kind)
-        assertEquals("E=mc^2", fallback.description)
     }
 
     @Test

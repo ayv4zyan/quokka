@@ -5,14 +5,18 @@ import app.quokka.engine.epub.attrLocal
 import app.quokka.engine.epub.descendantsNamed
 import app.quokka.engine.epub.localName
 import app.quokka.engine.epub.semantics
+import app.quokka.engine.math.FormulaReader
+import app.quokka.engine.math.ReadFormula
 import app.quokka.engine.model.Align
 import app.quokka.engine.model.Block
 import app.quokka.engine.model.Fallback
 import app.quokka.engine.model.FallbackKind
+import app.quokka.engine.model.Formula
 import app.quokka.engine.model.Heading
 import app.quokka.engine.model.Image
 import app.quokka.engine.model.InlineImage
 import app.quokka.engine.model.ListMarker
+import app.quokka.engine.model.MathStyled
 import app.quokka.engine.model.Nesting
 import app.quokka.engine.model.Numbering
 import app.quokka.engine.model.Paragraph
@@ -26,6 +30,7 @@ import app.quokka.engine.model.StyledText
 import app.quokka.engine.model.Table
 import app.quokka.engine.model.TableCell
 import app.quokka.engine.model.TableRow
+import org.jsoup.nodes.Comment
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
@@ -188,6 +193,7 @@ internal class ChapterConverter(
                 "svg" -> visitSvg(element, context)
                 "math" -> visitMath(element, context)
                 "ruby" -> visitRuby(element, context)
+                "switch" -> visitSwitch(element, context)
                 "table" -> visitTable(element, context)
                 "q" -> {
                     startInline(context)
@@ -362,16 +368,22 @@ internal class ChapterConverter(
     }
 
     private fun visitMath(element: Element, context: Context) {
-        val description = element.attr("alttext").trim().ifEmpty { element.text().trim() }
-        val block = element.attr("display") == "block" || builder.isEmpty && element.parent()?.let { parent ->
-            parent.childNodes().all { it === element || it is TextNode && it.isBlank }
-        } == true
-        if (block) {
+        if (context.style.hidden) return
+        val formula = FormulaReader.read(element)
+        if (formula == null) {
+            // A formula the book left empty still has its words.
+            val words = element.attr("alttext").trim()
+            if (words.isEmpty()) return
+            startInline(context)
+            builder.append(words, context.run, preserveWhitespace = false)
+        } else if (element.attr("display") == "block" || element.attr("mode") == "display" || standsAlone(element)) {
             flush()
-            emit(Fallback(FallbackKind.MATH, element.outerHtml(), description, context.nesting), context.stream, null)
+            emit(Formula(formula.content, formula.text, formula.spoken, context.nesting), context.stream, null)
         } else {
             startInline(context)
-            builder.append(description, context.run, preserveWhitespace = false)
+            // The parts of a formula run left to right, which a line running right to left would turn around.
+            val language = (context.lang ?: bookLanguage).orEmpty().substringBefore('-').lowercase()
+            builder.formula(formula.inline(breakable = language !in rightToLeft), context.run)
         }
     }
 
@@ -447,6 +459,28 @@ internal class ChapterConverter(
         walk(element)
     }
 
+    /** Whether [math] is all its paragraph holds. In a list item, a cell or a heading it is that element's text instead. */
+    private fun standsAlone(math: Element): Boolean {
+        if (!builder.isEmpty) return false
+        var element = math
+        while (true) {
+            val parent = element.parent() ?: return true
+            if (parent.childNodes().any { it !== element && !(it is TextNode && it.isBlank) && it !is Comment }) return false
+            if (defaultDisplay(parent.localName) != Display.INLINE) return parent.localName in standingTags
+            element = parent
+        }
+    }
+
+    /**
+     * A choice between notations of the same thing: the formula when there is one Quokka draws,
+     * else what the book offers instead.
+     */
+    private fun visitSwitch(element: Element, context: Context) {
+        val choice = element.children().firstOrNull { it.localName == "case" && it.descendantsNamed("math").isNotEmpty() }
+            ?: element.children().firstOrNull { it.localName == "default" }
+        visitChildren(choice ?: element, context)
+    }
+
     private fun visitTable(element: Element, context: Context) {
         val rows = element.getAllElements().filter { row ->
             row.localName == "tr" && row.parents().firstOrNull { it.localName == "table" } === element
@@ -505,6 +539,7 @@ internal class ChapterConverter(
                 is Preformatted -> block.text
                 is Image -> StyledText(StyledText.OBJECT_REPLACEMENT.toString(), listOf(Span(0, 1, InlineImage(block.source, block.alt, block.size))))
                 is Fallback -> StyledText(block.description)
+                is Formula -> ReadFormula(MathStyled(block.content, display = true), block.text, block.spoken).inline(breakable = false)
                 is Table, is SceneBreak -> continue
             }
             if (part.text.isEmpty()) continue
@@ -720,6 +755,10 @@ internal class ChapterConverter(
 
         private val codeTags = setOf("code", "kbd", "samp", "tt")
         private val externalSchemes = setOf("http", "https", "mailto")
+        private val rightToLeft = setOf("ar", "he", "iw", "fa", "ur", "yi", "ps", "sd", "ug", "dv", "ckb")
+
+        /** Blocks a formula alone in them stands on its own line in. */
+        private val standingTags = setOf("p", "div", "figure", "section", "article", "body", "center", "blockquote", "main", "aside")
         private val listTags = setOf("ol", "ul", "menu", "dir")
 
         private val noteLabel = Regex("^[\\[(]?([0-9]{1,4}|[*\u2020\u2021\u00A7\u00B6#]{1,3}|[a-z]|[ivxlc]{1,6})[\\])]?$")

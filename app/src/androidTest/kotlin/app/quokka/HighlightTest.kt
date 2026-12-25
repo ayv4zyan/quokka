@@ -75,7 +75,8 @@ class HighlightTest {
         val start = stored.start.position
 
         // The highlight is still drawn where it was.
-        assertTrue("Not highlighted after relaunch", share(view, start, highlight) > 0.8f)
+        // Highlights are read after the book is on screen, so they may come a moment later than its text.
+        Device.waitFor(what = "the highlight to be drawn after relaunch") { Unit.takeIf { share(view, start, highlight) > 0.8f } }
         screenshot("highlight-relaunch")
 
         // The highlights sheet lists it under its chapter, and a tap on it goes there.

@@ -24,6 +24,7 @@ import app.quokka.engine.model.BlockRange
 import app.quokka.engine.model.Code
 import app.quokka.engine.model.Emphasis
 import app.quokka.engine.model.ExternalTarget
+import app.quokka.engine.model.InlineFormula
 import app.quokka.engine.model.InlineImage
 import app.quokka.engine.model.InternalTarget
 import app.quokka.engine.model.Language
@@ -51,9 +52,10 @@ internal class Spans(private val typography: Typography, private val pictures: P
      * [width] pixels wide, which no picture in them is wider than.
      */
     fun spannable(styled: StyledText, paint: TextPaint, lineHeight: Int, lang: String?, block: Int, width: Int): Spannable {
-        val text = SpannableString(styled.text)
+        val formulas = styled.spans.filter { it.style is InlineFormula && it.start >= 0 && it.start < it.end && it.end <= styled.text.length }
+        val text = SpannableString(withFormulas(styled.text, formulas))
         var units: TextUnits? = null
-        var holdsPictures = false
+        var holdsPictures = formulas.isNotEmpty()
         val readings = ArrayList<Span>(0)
         for (span in styled.spans) {
             if (span.start >= span.end || span.start < 0 || span.end > styled.text.length) continue
@@ -85,6 +87,10 @@ internal class Spans(private val typography: Typography, private val pictures: P
                 is Language -> LocaleSpan(Locale.forLanguageTag(style.tag))
                 is Reading -> {
                     readings += span
+                    continue
+                }
+                is InlineFormula -> {
+                    text.setFormula(style, span.start, span.end, styled.text.substring(span.start, span.end), width)
                     continue
                 }
                 is InlineImage -> {
@@ -146,6 +152,12 @@ internal class LineHeight(private val height: Int, private val roomAround: Float
             fm.ascent = minOf(fm.ascent, -(picture.height - span.descent + roomAround).roundToInt())
             fm.descent = maxOf(fm.descent, (span.descent + roomAround).roundToInt())
         }
+        for (span in spanned.getSpans(start, end, FormulaSpan::class.java)) {
+            val formula = span.drawing ?: continue
+            if (spanned.getSpanStart(span) !in start until end) continue
+            fm.ascent = minOf(fm.ascent, -(formula.ascent - span.shift + roomAround).roundToInt())
+            fm.descent = maxOf(fm.descent, (formula.descent + span.shift + roomAround).roundToInt())
+        }
     }
 }
 
@@ -165,6 +177,9 @@ sealed interface Tap {
 
     /** A picture, as drawn at [bounds] in its block, and what it shows in words. */
     class Picture(val picture: app.quokka.reader.layout.Picture, val alt: String, val bounds: RectF) : Tap
+
+    /** A formula drawn smaller than the text to fit its line, at [bounds] in its block, and how it reads in words. */
+    class Formula(val formula: FormulaDrawing, val alt: String, val bounds: RectF) : Tap
 
     /** The [FinishCard]'s button back to the library, at ([x], [y]) inside it. */
     data class Library(val x: Float, val y: Float) : Tap

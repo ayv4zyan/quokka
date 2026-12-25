@@ -3,10 +3,13 @@ package app.quokka.reader.selection
 import app.quokka.engine.model.Book
 import app.quokka.engine.model.BookMetadata
 import app.quokka.engine.model.Chapter
+import app.quokka.engine.model.Formula
 import app.quokka.engine.model.Heading
 import app.quokka.engine.model.Image
+import app.quokka.engine.model.InlineFormula
 import app.quokka.engine.model.InlineImage
 import app.quokka.engine.model.Language
+import app.quokka.engine.model.MathText
 import app.quokka.engine.model.Paragraph
 import app.quokka.engine.model.SceneBreak
 import app.quokka.engine.model.Span
@@ -21,6 +24,17 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StreamTextTest {
+    @Test
+    fun `formulas are copied as they are written on one line`() {
+        val x = MathText("x", italic = true)
+        fun cell(text: String) = TableCell(StyledText(text, listOf(Span(0, text.length, InlineFormula(x)))))
+        val blocks = listOf(Paragraph(StyledText("So")), Formula(x, "x²"), Paragraph(StyledText("holds.")), Table(listOf(TableRow(listOf(cell("ab"), cell("c"))), TableRow(listOf(cell("d"))))))
+        val stream = ReadingStream(Book(BookMetadata(title = "Test"), listOf(Chapter(0, "c.xhtml", blocks = blocks, wordCount = 0)), toc = emptyList()))
+        assertEquals("So\n\nx²\n\nholds.", stream.text(range(0, 0, 2, 6)))
+        val table = blocks[3]
+        assertEquals(listOf("ab", "c", "d"), table.formulas().map { table.plainText().substring(it.start, it.end) })
+    }
+
     private val blocks = listOf(
         Heading(1, StyledText("Letter 1")),
         Paragraph(StyledText("You will rejoice to hear.")),
