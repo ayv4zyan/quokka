@@ -143,7 +143,7 @@ object EpubConverter {
                     if (element.attr("rel").contains("alternate", ignoreCase = true)) continue
                     val (cssPath, _) = EpubArchive.resolveHref(path, element.attr("href")) ?: continue
                     val sheet = cache.getOrPut(cssPath) {
-                        archive.read(cssPath)?.let { StyleSheet.parse(it.toString(Charsets.UTF_8)) } ?: StyleSheet.EMPTY
+                        archive.readOptional(cssPath)?.let { StyleSheet.parse(it.toString(Charsets.UTF_8)) } ?: StyleSheet.EMPTY
                     }
                     sheets += sheet
                 }

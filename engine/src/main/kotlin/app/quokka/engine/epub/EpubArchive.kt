@@ -67,29 +67,41 @@ class EpubArchive internal constructor(file: File, private var remaining: Long?)
 
     fun exists(path: String) = resolve(path) != null
 
+    /**
+     * Reads a file the book can be read without, such as a stylesheet or a table of contents. A
+     * damaged one counts as missing. Chapters go through [read], so lost words are never passed over.
+     */
+    fun readOptional(path: String): ByteArray? = try {
+        read(path)
+    } catch (_: EpubException.NotAnEpub) {
+        null
+    }
+
     fun read(path: String): ByteArray? {
         val real = resolve(path) ?: return null
         val entry = zip.getEntry(entries.getValue(real)) ?: return null
         val budget = remaining
         val limit = if (budget == null) MAX_PICTURE_BYTES else minOf(MAX_DOCUMENT_BYTES, budget)
         if (entry.size !in 0L..limit) throw EpubException.NotAnEpub("Invalid entry size for $path")
+        var count = 0
         return try {
             zip.getInputStream(entry).use { input ->
                 // Never grow a buffer on the strength of the stream. Check both short and
                 // overlong output, even when the central directory claims a small size.
                 val bytes = ByteArray(entry.size.toInt())
-                var count = 0
                 while (count < bytes.size) {
                     val read = input.read(bytes, count, bytes.size - count)
                     if (read < 0) throw EpubException.NotAnEpub("Truncated entry $path")
                     count += read
                 }
                 if (input.read() != -1) throw EpubException.NotAnEpub("Overlong entry $path")
-                if (budget != null) remaining = budget - count
                 bytes
             }
         } catch (e: IOException) {
             throw EpubException.NotAnEpub("Damaged entry $path", e)
+        } finally {
+            // A damaged file that is skipped still costs what was read of it.
+            if (budget != null) remaining = budget - count
         }
     }
 
